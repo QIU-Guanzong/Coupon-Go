@@ -694,7 +694,10 @@ UUID，不用客戶端檔名，無路徑穿越風險。上傳時已無損剝離 
 
 `GET /shop-details` 響應：`{shop, branches[], coupons[]}`，分店項為
 `{id, branch_id, shop_id, branch_name, address, phone}`。
-`GET /coupon-details-new` 響應：`{coupon, shop}`（`shop` 可為 `null`）。
+`GET /coupon-details-new` 響應包含 `coupon`、`shop`（可為 `null`）及
+`is_claimed`。普通免費券另含 `presentable_wallet_item`。登入顧客有可出示的
+未使用券時，此欄為其錢包內最新入帳的一張券，其餘情況為 `null`。詳情響應使用
+`Cache-Control: no-store`。
 找不到商户 / 券時 404，`detail` 為 `找不到此商店` /
 `找不到此優惠券` / `找不到此分店`。
 
@@ -1079,7 +1082,10 @@ reviews[]}`；`sort=latest`（默認）/ `helpful`，非法值 422
 | POST | `/points/exchange?coupon_id=` | 原子兌換；餘額不足或負數時 400 |
 
 領券：`POST /api/v3/new-favorite-coupon?coupon_id=5`，成功響應
-`{message: "已存入 Q Wallet", wallet_item_id, coupon}`；錯誤：
+`{message: "已存入 Q Wallet", wallet_item_id, wallet_item, coupon}`。
+`wallet_item` 為新領取券的摘要，與詳情的 `presentable_wallet_item` 使用同一結構：
+`id`、`coupon_id`、`coupon_name`、`shop_name`、`coupon_type`、`status`、
+`reviewed`、`valid_to`。兌換碼由出示接口另行簽發。錯誤：
 券不存在 404 `找不到此優惠券`；已失效 400 `此優惠券已失效`；
 套餐券 400 `套餐券請購買，不可免費領取`；積分券 400
 `積分券請用積分兌換`；重複領取 409 `您已領取此 Coupon`；已達

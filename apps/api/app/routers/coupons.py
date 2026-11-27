@@ -19,7 +19,7 @@ from .. import cashback_service, config, connect_service, errors, models, points
 from ..database import get_db
 from ..deps import get_current_user, require_role
 from ..permissions_line_f import can_redeem_shop, shop_member_role
-from ..serializers import coupon_branch_ids, coupon_out
+from ..serializers import coupon_branch_ids, coupon_out, wallet_item_summary
 from ..settlement_ledger import add_scanned_sale, lock_shop
 from ..settlement_basis import settlement_basis
 from ..shared import issue_wallet_item, vendor_shop_ids
@@ -130,8 +130,10 @@ def claim_coupon(coupon_id: int, user: models.User = Depends(get_current_user),
     points.award_claim_points(db, user.id, coupon.id)
     db.commit()
     db.refresh(item)
+    data = coupon_out(db, coupon, user.id)
     return {"message": "已存入 Q Wallet", "wallet_item_id": item.id,
-            "coupon": coupon_out(db, coupon, user.id)}
+            "wallet_item": wallet_item_summary(item, coupon, data["shop_name"]),
+            "coupon": data}
 
 
 @router.post("/store-scaned-qr-values", response_model=schemas.QrOut)

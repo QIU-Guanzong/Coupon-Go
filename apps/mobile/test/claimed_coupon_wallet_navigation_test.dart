@@ -11,26 +11,41 @@ class _ClaimApi extends ApiClient {
   final pages = <int>[];
   final qrRequests = <int>[];
   bool alreadyClaimed = false;
+  bool supportsDirectPresentation = true;
+  int? availableItem;
+  bool redeemed = false;
   String? claimError;
   Completer<Map<String, dynamic>>? pendingClaim;
 
   @override
   Future<Map<String, dynamic>> couponDetails(int id) async => {
         'is_claimed': alreadyClaimed,
-        'coupon': {'remaining': 3}
+        'coupon': {'remaining': 3},
+        if (supportsDirectPresentation)
+          'presentable_wallet_item': availableItem == null
+              ? null
+              : _row(availableItem!, id, 'Already in wallet'),
       };
 
   @override
   Future<Map<String, dynamic>> claimCoupon(int couponId) async {
     claims++;
     if (claimError case final code?) {
+      if (code == 'coupon_already_claimed') {
+        alreadyClaimed = true;
+        availableItem = 80;
+      }
       throw ApiException(409, 'Claim conflict', code: code);
     }
-    return pendingClaim?.future ??
-        {
-          'wallet_item_id': 81,
-          'coupon': {'remaining': 2},
-        };
+    if (pendingClaim case final pending?) return pending.future;
+    alreadyClaimed = true;
+    availableItem = 81;
+    return {
+      'wallet_item_id': 81,
+      'coupon': {'remaining': 2},
+      if (supportsDirectPresentation)
+        'wallet_item': _row(81, couponId, 'Just claimed'),
+    };
   }
 
   @override
@@ -52,6 +67,17 @@ class _ClaimApi extends ApiClient {
       'code': '043987',
       'qr_payload': 'test-issued-coupon-81',
       'expires_in_seconds': 60,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> get(String path,
+      {Map<String, String>? query}) async {
+    expect(path, '/wallet/items/80/status');
+    return {
+      'status': redeemed ? 2 : 1,
+      'has_code': !redeemed,
+      'redemption_id': redeemed ? 22 : null,
     };
   }
 }
@@ -85,26 +111,21 @@ Future<void> _open(WidgetTester tester, _ClaimApi api) async {
 }
 
 void main() {
-  testWidgets('claim then opens Q Wallet for the issued item on page two',
+  testWidgets('claim shows the issued item directly and hides it on account change',
       (tester) async {
     final api = _ClaimApi();
     await _open(tester, api);
     await tester.tap(find.text('立即領取'));
     await tester.pumpAndSettle();
-    expect(find.text('去錢包出示'), findsOneWidget);
+    expect(find.text('立即出示'), findsOneWidget);
     expect(api.qrRequests, isEmpty);
-    await tester.tap(find.text('去錢包出示'));
-    await tester.pumpAndSettle();
-    expect(find.text('Q Wallet'), findsOneWidget);
-    expect(find.text('Just claimed'), findsOneWidget);
-    expect(find.text('Unrelated offer'), findsNothing);
-    expect(find.text('Older claim'), findsNothing);
-    expect(api.pages, [1, 2]);
-    expect(api.claims, 1);
-    expect(api.qrRequests, isEmpty);
-    await tester.tap(find.text('出示'));
+    await tester.tap(find.text('立即出示'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('出示優惠券'), findsOneWidget);
+    expect(find.text('Just claimed'), findsOneWidget);
+    expect(api.pages, isEmpty);
+    expect(api.claims, 1);
     expect(api.qrRequests, [81]);
     expect(find.text('043987'), findsOneWidget);
     api.activateTrialToken('replacement-account');
@@ -114,31 +135,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('an already claimed coupon reopens its unused Q Wallet item',
+  testWidgets('an existing coupon shows its receipt and refreshes on return',
       (tester) async {
-    final api = _ClaimApi()..alreadyClaimed = true;
+    final api = _ClaimApi()
+      ..alreadyClaimed = true
+      ..availableItem = 80;
     await _open(tester, api);
+    await tester.tap(find.text('立即出示'));
+    await tester.pumpAndSettle();
+    expect(api.qrRequests, [80]);
+    expect(api.pages, isEmpty);
+    expect(api.claims, 0);
+
+    api.redeemed = true;
+    api.availableItem = null;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('核銷成功'), findsOneWidget);
+    expect(find.text('043987'), findsNothing);
+    await tester.tap(find.text('返回優惠券'));
+    await tester.pumpAndSettle();
+    expect(find.text('優惠券詳情'), findsOneWidget);
+    expect(find.text('立即出示'), findsNothing);
+    final claimed = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, '已領取'));
+    expect(claimed.onPressed, isNull);
+  });
+
+  testWidgets('an older API can still focus the exact claimed wallet item',
+      (tester) async {
+    final api = _ClaimApi()..supportsDirectPresentation = false;
+    await _open(tester, api);
+    await tester.tap(find.text('立即領取'));
+    await tester.pumpAndSettle();
     expect(find.text('去錢包出示'), findsOneWidget);
     await tester.tap(find.text('去錢包出示'));
     await tester.pumpAndSettle();
-    expect(find.text('Older claim'), findsOneWidget);
+    expect(find.text('Just claimed'), findsOneWidget);
+    expect(find.text('Older claim'), findsNothing);
     expect(find.text('Unrelated offer'), findsNothing);
-    expect(api.pages, [1]);
-    expect(api.claims, 0);
+    expect(api.pages, [1, 2]);
+    expect(api.qrRequests, isEmpty);
   });
 
-  testWidgets('only a verified duplicate claim enables the wallet action',
+  testWidgets('a duplicate claim loads the owned item for direct presentation',
       (tester) async {
     final api = _ClaimApi()..claimError = 'coupon_unavailable';
     await _open(tester, api);
     await tester.tap(find.text('立即領取'));
     await tester.pumpAndSettle();
-    expect(find.text('去錢包出示'), findsNothing);
+    expect(find.text('立即出示'), findsNothing);
     expect(api.pages, isEmpty);
     api.claimError = 'coupon_already_claimed';
     await tester.tap(find.text('立即領取'));
     await tester.pumpAndSettle();
-    expect(find.text('去錢包出示'), findsOneWidget);
+    expect(find.text('立即出示'), findsOneWidget);
   });
 
   testWidgets('late claim after changing account never exposes the old item',
@@ -150,7 +201,8 @@ void main() {
     api.activateTrialToken('another-account');
     api.pendingClaim!.complete({'wallet_item_id': 81});
     await tester.pumpAndSettle();
-    expect(find.text('去錢包出示'), findsNothing);
+    expect(find.text('立即出示'), findsNothing);
+    expect(find.text('立即領取'), findsOneWidget);
     expect(api.pages, isEmpty);
     expect(api.qrRequests, isEmpty);
   });

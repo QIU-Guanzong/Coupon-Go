@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import config, models
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
-from ..serializers import coupon_out, shop_out
+from ..serializers import coupon_out, shop_out, wallet_item_summary
 from .nearby import published_shops
 
 router = APIRouter()
@@ -224,16 +224,31 @@ def get_branches(shop_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/coupon-details-new")
-def coupon_details(coupon_id: int, db: Session = Depends(get_db),
+def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get_db),
                    user: models.User | None = Depends(get_optional_user)):
     c = db.query(models.Coupon).filter(models.Coupon.id == coupon_id).first()
     if c is None:
         raise HTTPException(status_code=404, detail="找不到此優惠券")
     shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first()
-    claimed = user is not None and db.query(models.WalletItem.id).filter_by(
-        user_id=user.id, coupon_id=c.id).first() is not None
+    response.headers["Cache-Control"] = "no-store"
+    wallet = (db.query(models.WalletItem).filter_by(user_id=user.id, coupon_id=c.id)
+              if user is not None else None)
+    presentation = {}
+    item = None
+    if (c.kind == "coupon" and c.package_id is None
+            and not c.is_points_exchange and (c.sale_price or 0) <= 0):
+        now = _now()
+        if (wallet is not None and user.role == "customer" and c.status == "active"
+                and c.valid_from <= now < c.valid_to):
+            item = (wallet.filter(models.WalletItem.status == 1,
+                                  models.WalletItem.source.in_(("claim", "gift")))
+                    .order_by(models.WalletItem.id.desc()).first())
+        presentation["presentable_wallet_item"] = (
+            wallet_item_summary(item, c, shop.name if shop else "") if item else None)
+    claimed = item is not None or (
+        wallet is not None and wallet.with_entities(models.WalletItem.id).first() is not None)
     return {"is_claimed": claimed, "coupon": coupon_out(db, c),
-            "shop": shop_out(db, shop) if shop else None}
+            "shop": shop_out(db, shop) if shop else None, **presentation}
 
 
 def public_coupon_summary(db: Session, coupon_id: int) -> dict | None:

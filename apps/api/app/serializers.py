@@ -152,6 +152,20 @@ def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
     }
 
 
+def wallet_item_summary(w: models.WalletItem, c: models.Coupon | None, shop_name: str):
+    """Wallet fields needed to present a coupon and display its receipt."""
+    return {
+        "id": w.id,
+        "coupon_id": w.coupon_id,
+        "coupon_name": c.coupon_name if c else "",
+        "shop_name": shop_name,
+        "coupon_type": c.coupon_type if c else "",
+        "status": w.status,
+        "reviewed": w.reviewed,
+        "valid_to": c.valid_to if c else None,
+    }
+
+
 def wallet_out(db: Session, w: models.WalletItem, gift=None):
     c = db.query(models.Coupon).filter(models.Coupon.id == w.coupon_id).first()
     shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first() if c else None
@@ -166,6 +180,7 @@ def wallet_out(db: Session, w: models.WalletItem, gift=None):
         order_refundable = False
         order_wallet_status = "ok"
     return {
+        **wallet_item_summary(w, c, shop.name if shop else ""),
         **wallet_gift_flags(db, w, c, shop, gift),
         "quantity": (order.quantity or 1) if order and len(items) == 1 else 1,
         "order_quantity": (order.quantity or 1) if order else None,
@@ -173,18 +188,10 @@ def wallet_out(db: Session, w: models.WalletItem, gift=None):
         "order_refundable": order_refundable,
         "order_wallet_quantity_status": order_wallet_status,
         "refund_status": order.refund_status if order else "none",
-        "id": w.id,
-        "coupon_id": w.coupon_id,
-        "coupon_name": c.coupon_name if c else "",
-        "shop_name": shop.name if shop else "",
-        "coupon_type": c.coupon_type if c else "",
-        "status": w.status,
         "code": w.code or "",
         "qr_expires_at": w.qr_expires_at,
         "claimed_at": w.claimed_at,
         "used_at": w.used_at,
-        "reviewed": w.reviewed,
-        "valid_to": c.valid_to if c else None,
         "discount_price": float(c.discount_price) if c and c.discount_price is not None else None,
         "regular_price": float(c.regular_price) if c and c.regular_price is not None else None,
         # P1-A: the price paid for this voucher (None for free claims).

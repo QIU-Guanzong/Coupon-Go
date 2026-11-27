@@ -1227,26 +1227,38 @@ Future<void> openClaimedCouponWallet(
           focusCouponId: couponId,
           focusWalletItemId: walletItemId,
           onShowQr: (item) async {
-            if (!api.isLoggedIn || api.sessionRevision != session) return;
-            await navigator.push<void>(MaterialPageRoute(
-              builder: (_) => ListenableBuilder(
-                listenable: api,
-                builder: (context, _) => api.sessionRevision == session
-                    ? QrShowScreen(api: api, item: item)
-                    : Scaffold(
-                        appBar: AppBar(title: const Text('Q Wallet')),
-                        body: Center(child: Text(context.tr(
-                          '帳戶已切換，請返回。',
-                          'The account changed. Go back.',
-                        ))),
-                      ),
-              ),
-            ));
+            if (context.mounted && api.sessionRevision == session) {
+              await openWalletCouponQr(context, api, item);
+            }
           },
         ),
       ),
     ),
   );
+}
+
+Future<void> openWalletCouponQr(
+  BuildContext context,
+  ApiClient api,
+  WalletItem item, {
+  bool fromCouponDetail = false,
+}) async {
+  if (!api.isLoggedIn) return;
+  final session = api.sessionRevision;
+  await Navigator.of(context).push<void>(MaterialPageRoute(
+    builder: (_) => ListenableBuilder(
+      listenable: api,
+      builder: (context, _) => api.sessionRevision == session
+          ? QrShowScreen(api: api, item: item, fromCouponDetail: fromCouponDetail)
+          : Scaffold(
+              appBar: AppBar(title: const Text('Q Wallet')),
+              body: Center(child: Text(context.tr(
+                '帳戶已切換，請返回。',
+                'The account changed. Go back.',
+              ))),
+            ),
+    ),
+  ));
 }
 
 class _ProfileWalletRoute extends StatelessWidget {
@@ -1669,10 +1681,12 @@ class _PointsExchangeState extends State<_PointsExchange> {
 
 /// QR screen: QR code, manual code and countdown from the issued code.
 class QrShowScreen extends StatefulWidget {
-  const QrShowScreen({super.key, required this.api, required this.item});
+  const QrShowScreen({super.key, required this.api, required this.item,
+    this.fromCouponDetail = false});
 
   final ApiClient api;
   final WalletItem item;
+  final bool fromCouponDetail;
 
   @override
   State<QrShowScreen> createState() => _QrShowScreenState();
@@ -1686,7 +1700,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
   Timer? _timer;
   Timer? _pollTimer;
   bool _justRefreshed = false;
-  bool _redeemed = false;
+  ({int? id, bool revoked, int status})? _receipt;
   bool _generating = false, _polling = false, _expired = false;
   String? _qrError;
 
@@ -1694,10 +1708,9 @@ class _QrShowScreenState extends State<QrShowScreen> {
   void initState() {
     super.initState();
     _generate();
-    // UI_SPEC §8: poll until the voucher is redeemed, then close this
-    // page and open the redemption-success page.
+    // UI_SPEC §8: replace the code with the receipt after redemption.
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
-      if (_redeemed || _polling || !mounted) return;
+      if (_receipt != null || _polling || !mounted) return;
       _polling = true;
       try {
         final result = await widget.api.get('/wallet/items/${widget.item.id}/status');
@@ -1706,16 +1719,13 @@ class _QrShowScreenState extends State<QrShowScreen> {
             result['has_code'] == false && _code != null && !_generating;
         if ((result['status'] == 2 || reversedBeforePoll) &&
             ModalRoute.of(context)?.isCurrent == true) {
-          _redeemed = true;
           _timer?.cancel();
           _pollTimer?.cancel();
-          Navigator.of(context).pushReplacement(MaterialPageRoute(
-              builder: (_) => RedemptionSuccessScreen(
-                api: widget.api, item: widget.item,
-                redemptionId: result['redemption_id'] as int?,
-                initiallyRevoked: reversedBeforePoll,
-                initialStatus: result['status'] as int,
-              )));
+          setState(() => _receipt = (
+            id: result['redemption_id'] as int?,
+            revoked: reversedBeforePoll,
+            status: result['status'] as int,
+          ));
         } else if (result['status'] == 3) {
           _timer?.cancel();
           _pollTimer?.cancel();
@@ -1742,12 +1752,12 @@ class _QrShowScreenState extends State<QrShowScreen> {
   }
 
   Future<void> _generate({bool auto = false}) async {
-    if (_generating || _redeemed || _expired) return;
+    if (_generating || _receipt != null || _expired) return;
     _timer?.cancel();
     setState(() { _generating = true; _qrError = null; _payload = null; _code = null; _secondsLeft = 0; });
     try {
       final data = await widget.api.generateQr(widget.item.id);
-      if (!mounted || _expired || _redeemed) return;
+      if (!mounted || _expired || _receipt != null) return;
       final ttl = data['expires_in_seconds'];
       final payload = data['qr_payload'];
       final code = data['code'];
@@ -1801,6 +1811,16 @@ class _QrShowScreenState extends State<QrShowScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_receipt case final receipt?) {
+      return RedemptionSuccessScreen(
+        api: widget.api,
+        item: widget.item,
+        redemptionId: receipt.id,
+        initiallyRevoked: receipt.revoked,
+        initialStatus: receipt.status,
+        fromCouponDetail: widget.fromCouponDetail,
+      );
+    }
     final progress =
         _totalSeconds == 0 ? 0.0 : _secondsLeft / _totalSeconds;
     return Scaffold(
@@ -1918,17 +1938,18 @@ class _QrShowScreenState extends State<QrShowScreen> {
   }
 }
 
-/// Redemption success (UI_SPEC §8): the QR page closes itself on
-/// redemption and lands here — voucher name, shop, cashback note,
+/// Redemption success (UI_SPEC §8): shows the voucher name, shop, cashback note,
 /// and the "去評價" entry (only for a not-yet-reviewed voucher).
 class RedemptionSuccessScreen extends StatefulWidget {
   const RedemptionSuccessScreen({super.key, required this.api, required this.item,
-    this.redemptionId, this.initiallyRevoked = false, this.initialStatus = 2});
+    this.redemptionId, this.initiallyRevoked = false, this.initialStatus = 2,
+    this.fromCouponDetail = false});
   final ApiClient api;
   final WalletItem item;
   final int? redemptionId;
   final bool initiallyRevoked;
   final int initialStatus;
+  final bool fromCouponDetail;
   @override
   State<RedemptionSuccessScreen> createState() => _ReceiptState();
 }
@@ -1979,7 +2000,12 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
                     ReviewFormScreen(api: widget.api, item: widget.item, redemptionId: widget.redemptionId)));
                 if (mounted && done == true) setState(() => _reviewed = true);
               }, child: const Text('去評價')),
-            OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('返回錢包')),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(widget.fromCouponDetail
+                  ? context.tr('返回優惠券', 'Back to coupon')
+                  : context.tr('返回錢包', 'Back to wallet')),
+            ),
           ]),
         ),
       )),
