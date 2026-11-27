@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -353,6 +354,40 @@ class ApiClient extends ChangeNotifier {
   Future<List<dynamic>> suggestions(String keyword) async =>
       (await post('/auto-suggestion-new',
           query: {'keyword': keyword}))['suggestions'] as List<dynamic>;
+
+  // Keep history reads and clears ordered with saves started from result taps.
+  Future<void> _searchHistoryWrite = Future<void>.value();
+
+  Future<List<String>> recentSearches() async {
+    final revision = sessionRevision;
+    await _searchHistoryWrite;
+    if (!isLoggedIn || revision != sessionRevision) return [];
+    final data = await get('/get-search-history');
+    if (revision != sessionRevision) return [];
+    return [
+      for (final row in data['history'] as List) row['search_value'] as String
+    ];
+  }
+
+  void rememberSearch(String keyword) {
+    if (!isLoggedIn) return;
+    unawaited(_writeSearchHistory('/search-history',
+        body: {'search_value': keyword}));
+  }
+
+  Future<void> clearSearchHistory() =>
+      _writeSearchHistory('/delete-search-history');
+
+  Future<void> _writeSearchHistory(String path, {Map<String, dynamic>? body}) {
+    final revision = sessionRevision;
+    final write = _searchHistoryWrite.then((_) async {
+      if (isLoggedIn && revision == sessionRevision) {
+        await post(path, body: body);
+      }
+    });
+    _searchHistoryWrite = write.then<void>((_) {}, onError: (Object _) {});
+    return write;
+  }
 
   // ---- wallet / points ----
   Future<Map<String, dynamic>> claimCoupon(int couponId) =>

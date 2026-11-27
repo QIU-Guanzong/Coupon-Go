@@ -258,7 +258,7 @@ VENDOR_ROLE = (
 ROLE_WRITES = tuple((verb, re.compile(path), role) for role, routes in (
     ('customer', CUSTOMER_ROLE), ('vendor', VENDOR_ROLE)) for verb, path in routes)
 WRITE_PATHS = tuple(re.compile(p) for p in (
-    r'/api/v3/auto-suggestion-new', r'/api/v3/delete-search-history',
+    r'/api/v3/auto-suggestion-new', r'/api/v3/(?:search-history|delete-search-history)',
     r'/api/v3/favorite-shop', r'/api/v3/favorite-coupon-all',
     r'/api/v3/new-favorite-coupon', r'/api/v3/store-scaned-qr-values',
     r'/api/v3/new-scan-coupon(?:/prepare|/batch)?',

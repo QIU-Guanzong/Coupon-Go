@@ -178,6 +178,7 @@ reviewed_by, reviewed_at, created_at}`。P1-D 新增：`br_number, documents{br,
 |---|---|---|
 | POST | `/auto-suggestion-new?keyword=` | 三分支建議：券 → 券詳情；有分店商户 → 分店；其餘 → 商户 |
 | GET | `/get-search-history` | 搜尋記錄 |
+| POST | `/search-history` | 登入後選擇搜尋結果時儲存關鍵字 |
 | POST | `/delete-search-history` | 刪除搜尋記錄 |
 | GET | `/new-filter-details` | 篩選（分類 + 地區） |
 | GET | `/place/autocomplete/json`、`/place/details/json`、`/place/nearbysearch/json` | Google Places 代理（需 `GOOGLE_API_KEY`，未設則 503） |
@@ -1164,6 +1165,7 @@ transactions[]}`，明細項 `{id, delta, reason, created_at, expires_at, ref_id
 |---|---|---|
 | POST | `/auto-suggestion-new?keyword=` | 三分支建議：券 → 券詳情；有分店商户 → 分店；其餘 → 商户 |
 | GET | `/get-search-history` | 搜尋記錄（最新 20 條） |
+| POST | `/search-history` | 儲存 `{"search_value":"壽司"}`，重複關鍵字移至最前，成功回應 `204` |
 | POST | `/delete-search-history?history_id=` | 刪除搜尋記錄（不傳 `history_id` 刪全部） |
 | GET | `/new-filter-details` | 篩選（分類 + 地區） |
 | GET | `/place/autocomplete/json`、`/place/details/json`、`/place/nearbysearch/json` | Google Places 代理（需 `GOOGLE_API_KEY`，未設則 503） |

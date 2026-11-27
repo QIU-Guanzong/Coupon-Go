@@ -869,8 +869,12 @@ class _NearbyCouponRow extends StatelessWidget {
 
 /// Search page: live suggestions (three branches), recent + hot searches.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.api, required this.onOpenCoupon,
-    required this.onOpenShop});
+  const SearchScreen({
+    super.key,
+    required this.api,
+    required this.onOpenCoupon,
+    required this.onOpenShop,
+  });
 
   final ApiClient api;
   final void Function(Coupon) onOpenCoupon;
@@ -882,56 +886,188 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _ctrl = TextEditingController();
-  String query = '';
-  @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  String _query = '';
+  bool _clearingHistory = false;
+  int _historyRevision = 0;
+  int _resultSelection = 0;
 
-  Future<void> open(Map row) async {
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _useSearchText(String text) {
+    _ctrl.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    setState(() => _query = text.trim());
+  }
+
+  Future<void> _clearHistory() async {
+    final revision = widget.api.sessionRevision;
+    setState(() => _clearingHistory = true);
     try {
-      final id = row['id'] as int;
-      if (row['kind'] == 'branch' || row['has_branch'] == 1) {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => BranchResults(api: widget.api, shopId: id, keyword: query, openShop: () async {
-          try {
-            final data = await widget.api.shopDetails(id);
-            if (mounted) widget.onOpenShop(Shop.fromJson(data['shop']));
-          } catch (_) {
-            if (mounted) showCgToast(context, context.tr('未能載入，請重試','Could not load. Please retry.'));
-          }
-        })));
-      } else if (row['kind'] == 'coupon') {
-        final data = await widget.api.couponDetails(id);
-        if (mounted) widget.onOpenCoupon(Coupon.fromJson(data['coupon']));
-      } else {
-        final data = await widget.api.shopDetails(id);
-        if (mounted) widget.onOpenShop(Shop.fromJson(data['shop']));
+      await widget.api.clearSearchHistory();
+      if (mounted && revision == widget.api.sessionRevision) {
+        setState(() => _historyRevision++);
       }
     } catch (_) {
-      if (mounted) showCgToast(context, context.tr('未能載入，請重試','Could not load. Please retry.'));
+      if (mounted && revision == widget.api.sessionRevision) {
+        showCgToast(
+            context,
+            context.tr('未能清除搜尋記錄，請重試',
+                'Could not clear recent searches. Please retry.'));
+      }
+    } finally {
+      if (mounted) setState(() => _clearingHistory = false);
     }
+  }
+
+  void _showResultError() {
+    if (mounted) {
+      showCgToast(
+          context, context.tr('未能載入，請重試', 'Could not load. Please retry.'));
+    }
+  }
+
+  Future<void> _openResult(Map row) async {
+    final selection = ++_resultSelection;
+    final keyword = _query;
+    final api = widget.api;
+    final revision = api.sessionRevision;
+    bool isCurrent() =>
+        mounted &&
+        _resultSelection == selection &&
+        _query == keyword &&
+        api.sessionRevision == revision &&
+        ModalRoute.isCurrentOf(context) != false;
+
+    try {
+      final id = row['id'] as int;
+      if (row['kind'] == 'coupon') {
+        final data = await api.couponDetails(id);
+        if (!isCurrent()) return;
+        final coupon = Coupon.fromJson(data['coupon']);
+        api.rememberSearch(keyword);
+        widget.onOpenCoupon(coupon);
+      } else if (row['kind'] == 'branch' || row['has_branch'] == 1) {
+        if (!isCurrent()) return;
+        api.rememberSearch(keyword);
+        await Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => BranchResults(
+                      api: api,
+                      shopId: id,
+                      keyword: keyword,
+                      openShop: () async {
+                        try {
+                          final data = await api.shopDetails(id);
+                          if (!mounted || api.sessionRevision != revision) {
+                            return;
+                          }
+                          widget.onOpenShop(Shop.fromJson(data['shop']));
+                        } catch (_) {
+                          _showResultError();
+                        }
+                      },
+                    )));
+      } else {
+        final data = await api.shopDetails(id);
+        if (!isCurrent()) return;
+        final shop = Shop.fromJson(data['shop']);
+        api.rememberSearch(keyword);
+        widget.onOpenShop(shop);
+      }
+    } catch (_) {
+      if (isCurrent()) _showResultError();
+    }
+  }
+
+  Widget _recentSearches(List<String> keywords) {
+    final t = context.tr;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+            child: Text(t('最近搜尋', 'Recent Searches'),
+                style: Theme.of(context).textTheme.titleMedium)),
+        if (keywords.isNotEmpty)
+          TextButton(
+              onPressed: _clearingHistory ? null : _clearHistory,
+              child: Text(t('清除記錄', 'Clear history'))),
+      ]),
+      if (keywords.isEmpty)
+        Text(t('沒有最近搜尋', 'No recent searches'))
+      else
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final keyword in keywords)
+            ActionChip(
+              tooltip: keyword,
+              label:
+                  Text(keyword, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onPressed: () => _useSearchText(keyword),
+            ),
+        ]),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
     return Scaffold(
-      appBar: AppBar(title: TextField(controller: _ctrl, autofocus: true,
-        decoration: InputDecoration(hintText: t('搜尋商戶或優惠','Search stores and offers'), prefixIcon: const Icon(Icons.search)),
-        onChanged: (value) => setState(() => query = value.trim()))),
-      body: query.isEmpty ? ListView(padding: const EdgeInsets.all(16), children: [
-        Text(t('最近搜尋','Recent Searches'),style: Theme.of(context).textTheme.titleMedium),
-        if (!widget.api.isLoggedIn) Text(t('沒有資料','No Data Found')) else
-          RequestView(load: () => widget.api.get('/get-search-history'), content: (data) {
-            final history = data['history'] as List;
-            if (history.isEmpty) return Text(t('沒有資料','No Data Found'));
-            return Wrap(children: [for (final item in history) ActionChip(label: Text(item['search_value']),
-              onPressed: () => setState(() { _ctrl.text = item['search_value']; query = _ctrl.text; }))]);
-          }),
-        const SizedBox(height: 16), Text(t('熱門搜尋','Popular Searches'),style: Theme.of(context).textTheme.titleMedium),
-        Text(t('沒有資料','No Data Found')),
-      ]) : RequestView(key: ValueKey(query), load: () => widget.api.suggestions(query), content: (rows) =>
-        rows.isEmpty ? Center(child: Text(t('沒有資料','No Data Found'))) : ListView(children: [
-          for (final row in rows) ListTile(title: Text(row['title']), subtitle: Text(row['subtitle'] ?? ''), onTap: () => open(row)),
-        ])),
+      appBar: AppBar(
+          title: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: t('搜尋商戶或優惠', 'Search stores and offers'),
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _ctrl.text.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: t('清除搜尋文字', 'Clear search text'),
+                  onPressed: () => _useSearchText(''),
+                ),
+        ),
+        onChanged: (value) => setState(() => _query = value.trim()),
+      )),
+      body: _query.isEmpty
+          ? ListView(padding: const EdgeInsets.all(16), children: [
+              ListenableBuilder(
+                  listenable: widget.api,
+                  builder: (context, _) {
+                    if (!widget.api.isLoggedIn) {
+                      return _recentSearches(const []);
+                    }
+                    return RequestView(
+                      key: ValueKey(
+                          (widget.api.sessionRevision, _historyRevision)),
+                      load: widget.api.recentSearches,
+                      content: _recentSearches,
+                    );
+                  }),
+              const SizedBox(height: 16),
+              Text(t('熱門搜尋', 'Popular Searches'),
+                  style: Theme.of(context).textTheme.titleMedium),
+              Text(t('沒有資料', 'No Data Found')),
+            ])
+          : RequestView(
+              key: ValueKey(_query),
+              load: () => widget.api.suggestions(_query),
+              content: (rows) => rows.isEmpty
+                  ? Center(child: Text(t('沒有資料', 'No Data Found')))
+                  : ListView(children: [
+                      for (final row in rows)
+                        ListTile(
+                          title: Text(row['title']),
+                          subtitle: Text(row['subtitle'] ?? ''),
+                          onTap: () => _openResult(row),
+                        ),
+                    ]),
+            ),
     );
   }
 }

@@ -130,6 +130,44 @@ def test_search_suggestion_three_branches(client):
     assert client.get("/api/v3/branch-details", params={"branch_id": branch_id}).json()["shop_id"] == branch["id"]
 
 
+def test_recent_searches_are_explicit_private_and_newest_first(client):
+    owner = _register_and_login(client, "search-owner@example.com")
+    other = _register_and_login(client, "search-other@example.com")
+    save = "/api/v3/search-history"
+    read = "/api/v3/get-search-history"
+    clear = "/api/v3/delete-search-history"
+
+    assert client.post(save, json={"search_value": "壽司"}).status_code == 401
+    assert client.get(read).status_code == 401
+    assert client.post("/api/v3/auto-suggestion-new", headers=owner,
+                       params={"keyword": "壽司"}).status_code == 200
+    assert client.get(read, headers=owner).json()["history"] == []
+
+    for keyword in ("  壽司 ", "火鍋", "壽司"):
+        response = client.post(save, headers=owner, json={"search_value": keyword})
+        assert response.status_code == 204, response.text
+    for invalid in ("  ", "x" * 121, "壽\x00司"):
+        assert client.post(save, headers=owner, json={"search_value": invalid}).status_code == 422
+
+    response = client.get(read, headers=owner)
+    assert response.headers["Cache-Control"] == "no-store"
+    rows = response.json()["history"]
+    assert [row["search_value"] for row in rows] == ["壽司", "火鍋"]
+    assert client.get(read, headers=other).json()["history"] == []
+    assert client.post(clear, headers=other, params={"history_id": rows[0]["id"]}).status_code == 200
+    assert client.get(read, headers=owner).json()["history"] == rows
+
+    for number in range(21):
+        assert client.post(save, headers=owner,
+                           json={"search_value": f"優惠 {number}"}).status_code == 204
+    rows = client.get(read, headers=owner).json()["history"]
+    assert [row["search_value"] for row in rows] == [f"優惠 {n}" for n in range(20, 0, -1)]
+    with TestingSession() as db:
+        assert db.query(models.SearchHistory).count() == 20
+    assert client.post(clear, headers=owner).status_code == 200
+    assert client.get(read, headers=owner).json()["history"] == []
+
+
 def test_coupon_and_shop_details(client):
     assert client.get("/api/v3/coupon-details-new",
                       params={"coupon_id": 1}).status_code == 200

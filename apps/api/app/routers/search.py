@@ -1,15 +1,24 @@
 """Search suggestions (three-branch), search history, Places proxy, filters."""
 from datetime import datetime, timezone
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import google_places, models
 from ..database import get_db
 from ..deps import get_current_user
-from ..serializers import coupon_out, shop_out
 
 router = APIRouter()
+HISTORY_LIMIT = 20
+
+
+class SearchHistoryEntry(BaseModel):
+    search_value: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00]+$",
+    )]
 
 
 def _now():
@@ -41,13 +50,30 @@ def auto_suggestion(keyword: str, db: Session = Depends(get_db)):
 
 
 @router.get("/get-search-history")
-def get_search_history(user: models.User = Depends(get_current_user),
+def get_search_history(response: Response, user: models.User = Depends(get_current_user),
                        db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
     rows = (db.query(models.SearchHistory)
             .filter(models.SearchHistory.user_id == user.id)
-            .order_by(models.SearchHistory.id.desc()).limit(20).all())
+            .order_by(models.SearchHistory.id.desc()).limit(HISTORY_LIMIT).all())
     return {"history": [{"id": r.id, "search_value": r.search_value,
                          "created_at": r.created_at} for r in rows]}
+
+
+@router.post("/search-history", status_code=204)
+def save_search_history(entry: SearchHistoryEntry,
+                        user: models.User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    # get_current_user serializes authenticated writes for this account.
+    history = models.SearchHistory
+    user_history = db.query(history).filter_by(user_id=user.id)
+    user_history.filter_by(search_value=entry.search_value).delete(synchronize_session=False)
+    db.add(history(user_id=user.id, search_value=entry.search_value))
+    db.flush()
+    latest_ids = (select(history.id).where(history.user_id == user.id)
+                  .order_by(history.id.desc()).limit(HISTORY_LIMIT))
+    user_history.filter(history.id.not_in(latest_ids)).delete(synchronize_session=False)
+    db.commit()
 
 
 @router.post("/delete-search-history")
@@ -56,7 +82,7 @@ def delete_search_history(history_id: int = None,
                           db: Session = Depends(get_db)):
     q = db.query(models.SearchHistory).filter(
         models.SearchHistory.user_id == user.id)
-    if history_id:
+    if history_id is not None:
         q = q.filter(models.SearchHistory.id == history_id)
     q.delete()
     db.commit()

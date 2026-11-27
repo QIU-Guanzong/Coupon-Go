@@ -50,6 +50,24 @@ def role(client, name):
     return {'Authorization': 'Bearer ' + response.json()['access_token']}
 
 
+def test_recent_searches_are_scoped_to_the_trial_session(gateway):
+    first, second = TestClient(gateway.app), TestClient(gateway.app)
+    for client in (first, second):
+        assert client.post('/api/v3/trial/session').status_code == 200
+    owner, other = role(first, 'customer'), role(second, 'customer')
+    save = '/api/v3/search-history'
+    read = '/api/v3/get-search-history'
+    entry = {'search_value': '壽司'}
+
+    assert first.post(save, json=entry).status_code == 401
+    assert second.post(save, headers=owner, json=entry).status_code == 401
+    assert first.post(save, headers=owner, json=entry).status_code == 204
+    assert first.get(read, headers=owner).json()['history'][0]['search_value'] == '壽司'
+    assert second.get(read, headers=other).json()['history'] == []
+    assert first.post('/api/v3/delete-search-history', headers=owner).status_code == 200
+    assert first.get(read, headers=owner).json()['history'] == []
+
+
 def test_browser_sessions_are_independent_and_complete_business_journey(gateway):
     a, b = TestClient(gateway.app), TestClient(gateway.app)
     assert a.post('/api/v3/trial/session').json()['reset'] is True
