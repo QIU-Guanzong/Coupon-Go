@@ -89,6 +89,45 @@ def endpoint(shop_id):
     return f"/api/v3/merchant/shops/{shop_id}/weekly-report"
 
 
+@pytest.mark.parametrize('period', ['0000-01', '9999-12', '2026-00', '2026-13'])
+@pytest.mark.parametrize('path', ['/api/v3/admin/settlements/generate',
+                                  '/api/v3/admin/reconciliation/run'])
+def test_invalid_statement_period_is_rejected(weekly, path, period):
+    client, headers, (shop_id, _), _ = weekly
+    response = client.post(path, headers=headers['admin'],
+                           json={'shop_id': shop_id, 'period': period})
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize('reason', [None, 42, [], {}, '', '   ', 'x' * 501])
+def test_invalid_merchant_dispute_reason_does_not_change_statement(weekly, reason):
+    client, headers, (shop_id, _), sessions = weekly
+    with sessions.begin() as db:
+        statement = Settlement(shop_id=shop_id, period='2026-09',
+                               period_start=datetime(2026, 9, 1),
+                               period_end=datetime(2026, 10, 1))
+        db.add(statement)
+        db.flush()
+        statement_id = statement.id
+    response = client.post(f'/api/v3/merchant/settlements/{statement_id}/dispute',
+                           headers=headers['owner'], json={'reason': reason})
+    assert response.status_code == 422, response.text
+    with sessions() as db:
+        assert db.get(Settlement, statement_id).status == 'pending'
+
+
+def test_empty_dashboard_and_invalid_ranges(weekly):
+    client, headers, (shop_id, _), _ = weekly
+    for path in ('/api/v3/merchant/dashboard', f'/api/v3/merchant/shops/{shop_id}/dashboard'):
+        for days in (0, -1, 91):
+            assert client.get(path, headers=headers['owner'], params={'days': days}).status_code == 422
+    result = client.get('/api/v3/merchant/dashboard', headers=headers['buyer'], params={'days': 7})
+    assert result.status_code == 200
+    assert result.json()['shops'] == []
+    assert result.json()['totals']['redeemed_orders'] == 0
+    assert result.json()['totals']['conversion_rate'] is None
+
+
 def test_weekly_matches_both_dashboard_windows_and_exposes_only_totals(weekly):
     client, headers, (a, _), sessions = weekly
     response = client.get(endpoint(a), headers=headers["owner"])

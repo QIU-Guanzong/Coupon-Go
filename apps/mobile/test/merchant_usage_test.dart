@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/language.dart';
+import 'package:coupon_go/merchant_usage_data.dart';
 import 'package:coupon_go/screens/merchant_usage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -47,7 +48,7 @@ Map<String, dynamic> dashboard(
   bool missingClaimCount = false,
 }) {
   final to = DateTime.utc(2026, 11, 24);
-  final from = to.subtract(Duration(days: empty ? 0 : days - 1));
+  final from = to.subtract(Duration(days: days - 1));
   final claims = empty ? 0 : days * 2;
   return {
     'period': {
@@ -108,6 +109,13 @@ Future<void> selectExport(WidgetTester tester) async {
 }
 
 void main() {
+  test('empty shop responses must still cover the requested date range', () {
+    final data = dashboard(30, empty: true);
+    expect(MerchantUsageData.parse(data, 30).shops, isEmpty);
+    (data['period'] as Map)['from'] = (data['period'] as Map)['to'];
+    expect(() => MerchantUsageData.parse(data, 30), throwsFormatException);
+  });
+
   testWidgets(
     'exact 7, 30 and 90-day queries update shop counts and UTC period',
     (tester) async {

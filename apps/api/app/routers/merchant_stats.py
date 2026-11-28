@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import merchant_finance as mf
 from .. import models
+from ..schemas_line_f import SettlementDisputeIn
 from ..database import get_db
 from ..deps import get_current_user
 from ..permissions_line_f import can_view_settlement_shop, get_shop_or_404
@@ -158,7 +159,7 @@ def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
 
 # ---------- merchant dispute (§2.6) ----------
 @router.post("/merchant/settlements/{settlement_id}/dispute")
-def merchant_dispute_settlement(settlement_id: int, body: dict,
+def merchant_dispute_settlement(settlement_id: int, body: SettlementDisputeIn,
                                 user: models.User = Depends(get_current_user),
                                 db: Session = Depends(get_db)):
     """Merchant-side entry to the admin dispute state machine
@@ -173,9 +174,7 @@ def merchant_dispute_settlement(settlement_id: int, body: dict,
         raise HTTPException(status_code=403, detail="沒有權限查看此結算單")
     if s.status not in ("pending", "approved"):
         raise HTTPException(status_code=400, detail="此狀態的結算單不能提出爭議")
-    reason = (body.get("reason") or "").strip()
-    if not reason:
-        raise HTTPException(status_code=400, detail="請填寫爭議原因")
+    reason = body.reason
     s.status = "disputed"
     s.dispute_reason = reason
     s.decided_by = user.id

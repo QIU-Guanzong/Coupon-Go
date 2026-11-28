@@ -55,8 +55,8 @@ class MerchantUsageData {
     final to = _date(period['to']);
     if (from == null ||
         to == null ||
-        (rows.isNotEmpty && to.difference(from).inDays != days - 1) ||
-        (rows.isEmpty && to.isBefore(from))) {
+        days < 1 ||
+        to.difference(from).inDays != days - 1) {
       throw const FormatException();
     }
     final seen = <int>{};

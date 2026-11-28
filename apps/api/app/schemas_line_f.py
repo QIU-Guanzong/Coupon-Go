@@ -4,7 +4,14 @@ from datetime import datetime
 from typing import List, Optional
 
 from decimal import Decimal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _valid_period(value: str) -> str:
+    # The exclusive end of December must also fit in datetime's range.
+    if value.startswith('0000-') or value == '9999-12':
+        raise ValueError('period is outside the supported date range')
+    return value
 
 
 # ---------- settlements ----------
@@ -17,6 +24,8 @@ class SettlementGenerateIn(BaseModel):
     # it is never adopted directly.
     commission_rate: Optional[float] = Field(default=None, ge=0, le=1)
 
+    _check_period = field_validator('period')(_valid_period)
+
 
 class CommissionRateSetIn(BaseModel):
     shop_id: int
@@ -25,6 +34,14 @@ class CommissionRateSetIn(BaseModel):
 
 class SettlementDisputeIn(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator('reason')
+    @classmethod
+    def nonblank_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError('reason must not be blank')
+        return value
 
 
 class SettlementResolveIn(BaseModel):
@@ -36,6 +53,8 @@ class SettlementResolveIn(BaseModel):
 class ReconciliationRunIn(BaseModel):
     shop_id: int
     period: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+
+    _check_period = field_validator('period')(_valid_period)
 
 
 class DiscrepancyResolveIn(BaseModel):
