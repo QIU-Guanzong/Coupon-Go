@@ -14,11 +14,14 @@ class _ClaimApi extends ApiClient {
   bool supportsDirectPresentation = true;
   int? availableItem;
   bool redeemed = false;
+  bool detailFails = false;
   String? claimError;
   Completer<Map<String, dynamic>>? pendingClaim;
 
   @override
-  Future<Map<String, dynamic>> couponDetails(int id) async => {
+  Future<Map<String, dynamic>> couponDetails(int id) async {
+    if (detailFails) throw Exception('offline');
+    return {
         'is_claimed': alreadyClaimed,
         'coupon': {'remaining': 3},
         if (supportsDirectPresentation)
@@ -26,6 +29,7 @@ class _ClaimApi extends ApiClient {
               ? null
               : _row(availableItem!, id, 'Already in wallet'),
       };
+  }
 
   @override
   Future<Map<String, dynamic>> claimCoupon(int couponId) async {
@@ -176,6 +180,27 @@ void main() {
     expect(find.text('Unrelated offer'), findsNothing);
     expect(api.pages, [1, 2]);
     expect(api.qrRequests, isEmpty);
+    api.supportsDirectPresentation = true;
+    api.availableItem = null;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('去錢包出示'), findsNothing);
+    expect(find.text('已領取'), findsOneWidget);
+  });
+
+  testWidgets('failed refresh after showing a coupon does not retain its QR action',
+      (tester) async {
+    final api = _ClaimApi()
+      ..alreadyClaimed = true
+      ..availableItem = 80;
+    await _open(tester, api);
+    await tester.tap(find.text('立即出示'));
+    await tester.pumpAndSettle();
+    api.detailFails = true;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('立即出示'), findsNothing);
+    expect(find.text('去錢包出示'), findsOneWidget);
   });
 
   testWidgets('a duplicate claim loads the owned item for direct presentation',

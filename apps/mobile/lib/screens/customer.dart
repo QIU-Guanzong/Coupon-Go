@@ -1007,7 +1007,12 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
         if (eligible is bool) _cashbackEligible = eligible;
       });
     } catch (_) {
-      // The claim operation can still confirm ownership if this read failed.
+      if (!mounted || session != _session || read != _claimRead) return;
+      // Do not offer a potentially redeemed item after a failed refresh.
+      setState(() {
+        _presentableItem = null;
+        _presentationKnown = false;
+      });
     }
   }
 
@@ -1023,8 +1028,12 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     final item = _presentableItem;
     if (item == null) {
       if (!_presentationKnown) {
+        final session = _session;
         await openClaimedCouponWallet(context, widget.api,
             couponId: widget.coupon.id, walletItemId: _claimedWalletItemId);
+        if (mounted && session == _session && widget.api.isLoggedIn) {
+          await _readClaim();
+        }
       }
       return;
     }
