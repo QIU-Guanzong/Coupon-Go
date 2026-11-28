@@ -140,7 +140,8 @@ def test_trial_restricts_real_accounts_and_external_side_effects(gateway):
 
 def test_expiry_resets_a_browser_without_touching_another(gateway, monkeypatch):
     a, b = TestClient(gateway.app), TestClient(gateway.app)
-    a.post('/api/v3/trial/session'); b.post('/api/v3/trial/session')
+    a.post('/api/v3/trial/session')
+    b.post('/api/v3/trial/session')
     a_token, b_token = role(a, 'customer'), role(b, 'customer')
     raw = a.cookies.get(gateway.COOKIE)
     sid, path = gateway._session_file(raw)
@@ -166,7 +167,11 @@ def test_restricted_coupon_requires_the_selected_branch(gateway):
         db.commit()
         branch_id = branch.id
     finally:
-        db.close(); engine.dispose()
+        db.close()
+        engine.dispose()
+    branch_details = client.get('/api/v3/branch-details', params={'branch_id': branch_id})
+    assert branch_details.status_code == 200, branch_details.text
+    assert 1 in {coupon['id'] for coupon in branch_details.json()['coupons']}
     customer = role(client, 'customer')
     claimed = client.post('/api/v3/new-favorite-coupon', params={'coupon_id': 1}, headers=customer)
     assert claimed.status_code == 200, claimed.text

@@ -695,6 +695,9 @@ UUID，不用客戶端檔名，無路徑穿越風險。上傳時已無損剝離 
 
 `GET /shop-details` 響應：`{shop, branches[], coupons[]}`，分店項為
 `{id, branch_id, shop_id, branch_name, address, phone}`。
+`GET /branch-details` 另回傳 `coupons[]`。此清單包含已核准商戶在有效期內、
+狀態為 `active` 且適用於該分店的優惠券。未指定分店的券適用於同一商戶的所有分店。
+套餐券和積分兌換券不在此清單。沒有適用優惠券時回傳空陣列。
 `GET /coupon-details-new` 響應包含 `coupon`、`shop`（可為 `null`）及
 `is_claimed`。普通免費券另含 `presentable_wallet_item`。登入顧客有可出示的
 未使用券時，此欄為其錢包內最新入帳的一張券，其餘情況為 `null`。詳情響應使用

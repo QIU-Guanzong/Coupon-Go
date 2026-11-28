@@ -962,6 +962,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       api: api,
                       shopId: id,
                       keyword: keyword,
+                      onOpenCoupon: widget.onOpenCoupon,
                       openShop: () async {
                         try {
                           final data = await api.shopDetails(id);

@@ -23,10 +23,24 @@ class GuestApi extends ApiClient {
               'branch_id': 7,
               'branch_name': 'Central',
               'address': 'First Street'
-            }
+            },
+            {'branch_id': 8, 'branch_name': 'Kowloon'},
           ]
         },
-      '/branch-details' => {'address': 'First Street', 'phone': '1234'},
+      '/branch-details' when query?['branch_id'] == '7' => {
+          'address': 'First Street',
+          'phone': '1234',
+          'coupons': [
+            {
+              'id': 9,
+              'coupon_name': 'Central tea',
+              'coupon_type': 'Gift',
+              'gift': '紅茶',
+            },
+          ],
+        },
+      '/branch-details' when query?['branch_id'] == '8' => {'coupons': []},
+      '/branch-details' => throw StateError('Unexpected branch: $query'),
       '/get-classification-coupons' || '/get-limited-time-coupons' => {
           'coupons': []
         },
@@ -153,14 +167,15 @@ void main() {
         isFalse);
   });
 
-  testWidgets('branch suggestion opens branch list then selected branch',
+  testWidgets('branch suggestion opens the selected branch and its coupon',
       (tester) async {
     final api = GuestApi();
+    final opened = <int>[];
     await tester.pumpWidget(MaterialApp(
         home: SearchScreen(
             api: api,
             onOpenShop: (_) => fail('shop route'),
-            onOpenCoupon: (_) => fail('coupon route'))));
+            onOpenCoupon: (coupon) => opened.add(coupon.id))));
     await tester.enterText(find.byType(TextField), 'shops');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Three shops'));
@@ -169,6 +184,17 @@ void main() {
     await tester.tap(find.text('Central'));
     await tester.pumpAndSettle();
     expect(find.text('1234'), findsOneWidget);
+    expect(find.text('此分店優惠券'), findsOneWidget);
+    expect(find.text('商戶詳情及優惠'), findsOneWidget);
+    await tester.tap(find.text('Central tea'));
+    expect(opened, [9]);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kowloon'));
+    await tester.pumpAndSettle();
+    expect(find.text('此分店暫時沒有優惠券。'), findsOneWidget);
+    expect(find.text('Central tea'), findsNothing);
   });
 
   testWidgets('language draft commits on submit and survives relaunch',

@@ -207,10 +207,12 @@ class BranchResults extends StatelessWidget {
       required this.api,
       required this.shopId,
       required this.openShop,
+      required this.onOpenCoupon,
       required this.keyword});
   final ApiClient api;
   final int shopId;
   final VoidCallback openShop;
+  final ValueChanged<Coupon> onOpenCoupon;
   final String keyword;
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -230,25 +232,83 @@ class BranchResults extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => Navigator.push(
                             context,
-                            MaterialPageRoute(
-                                builder: (c) => Scaffold(
-                                      appBar: AppBar(
-                                          title: Text(branch['branch_name'])),
-                                      body: RequestView(
-                                          load: () => api.get('/branch-details',
-                                                  query: {
-                                                    'branch_id':
-                                                        "${branch['branch_id']}"
-                                                  }),
-                                          content: (details) => ListView(children: [
-                                            ListTile(title: Text(details['address'] ?? ''),
-                                                subtitle: Text(details['phone'] ?? '')),
-                                            ListTile(leading: const Icon(Icons.storefront),
-                                                title: Text(c.tr('商戶詳情及優惠', 'Merchant details and offers')),
-                                                trailing: const Icon(Icons.chevron_right),
-                                                onTap: openShop),
-                                          ])),
+                            MaterialPageRoute<void>(
+                                builder: (_) => _BranchDetailScreen(
+                                      api: api,
+                                      branchId: branch['branch_id'],
+                                      branchName: branch['branch_name'],
+                                      openShop: openShop,
+                                      onOpenCoupon: onOpenCoupon,
                                     )))),
                 ])),
+      );
+}
+
+class _BranchDetailScreen extends StatelessWidget {
+  const _BranchDetailScreen({
+    required this.api,
+    required this.branchId,
+    required this.branchName,
+    required this.openShop,
+    required this.onOpenCoupon,
+  });
+
+  final ApiClient api;
+  final int branchId;
+  final String branchName;
+  final VoidCallback openShop;
+  final ValueChanged<Coupon> onOpenCoupon;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(branchName)),
+        body: RequestView(
+          load: () =>
+              api.get('/branch-details', query: {'branch_id': '$branchId'}),
+          content: (details) {
+            final address = details['address'] as String? ?? '';
+            final phone = details['phone'] as String? ?? '';
+            final coupons = (details['coupons'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .map(Coupon.fromJson);
+            return ListView(children: [
+              if (address.isNotEmpty || phone.isNotEmpty)
+                ListTile(
+                  title: Text(address.isEmpty ? phone : address),
+                  subtitle: address.isNotEmpty && phone.isNotEmpty
+                      ? Text(phone)
+                      : null,
+                ),
+              ListTile(
+                leading: const Icon(Icons.storefront),
+                title: Text(
+                    context.tr('商戶詳情及優惠', 'Merchant details and offers')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: openShop,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Text(context.tr('此分店優惠券', 'Coupons at this branch'),
+                    style: Theme.of(context).textTheme.titleMedium),
+              ),
+              if (coupons.isEmpty)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text(context.tr('此分店暫時沒有優惠券。',
+                      'This branch has no coupons right now.')),
+                ),
+              for (final coupon in coupons)
+                ListTile(
+                  leading: const Icon(Icons.local_offer_outlined),
+                  title: Text(coupon.name),
+                  subtitle: Text(
+                      context.tr(coupon.amountText, coupon.amountTextEnglish)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => onOpenCoupon(coupon),
+                ),
+            ]);
+          },
+        ),
       );
 }

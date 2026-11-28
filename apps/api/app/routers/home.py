@@ -5,21 +5,19 @@ the original misspellings: `recomandation-coupons`, `get-used-merchents-shop`,
 `get-postion-shops`, `get-nearest-branchs`.
 """
 import math
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import config, models
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
 from ..serializers import coupon_out, shop_out, wallet_item_summary
+from ..timeutil import utcnow as _now
 from .nearby import published_shops
 
 router = APIRouter()
-
-
-from ..timeutil import utcnow as _now
 
 
 def _active_coupons(db: Session):
@@ -207,12 +205,22 @@ def shop_details(shop_id: int, db: Session = Depends(get_db)):
 
 @router.get("/branch-details")
 def branch_details(branch_id: int, db: Session = Depends(get_db)):
-    b = db.query(models.Branch).filter(models.Branch.id == branch_id).first()
-    if b is None:
+    branch = db.get(models.Branch, branch_id)
+    if branch is None:
         raise HTTPException(status_code=404, detail="找不到此分店")
-    return {"id": b.id, "branch_id": b.id, "shop_id": b.shop_id,
-            "branch_name": b.name, "address": b.address or "",
-            "phone": b.phone or ""}
+    # No branch assignments means the coupon is valid at every branch.
+    assignments = select(models.CouponBranch.id).where(
+        models.CouponBranch.coupon_id == models.Coupon.id)
+    coupons = (_active_coupons(db).join(models.Shop, models.Coupon.shop_id == models.Shop.id)
+               .filter(models.Coupon.shop_id == branch.shop_id,
+                       models.Shop.is_approved.is_(True),
+                       models.Coupon.kind == "coupon",
+                       ~assignments.exists() | assignments.where(
+                           models.CouponBranch.branch_id == branch_id).exists())
+               .order_by(models.Coupon.id.desc()).all())
+    return {"id": branch.id, "branch_id": branch.id, "shop_id": branch.shop_id,
+            "branch_name": branch.name, "address": branch.address or "",
+            "phone": branch.phone or "", "coupons": [coupon_out(db, c) for c in coupons]}
 
 
 @router.get("/get-nearest-branchs")
