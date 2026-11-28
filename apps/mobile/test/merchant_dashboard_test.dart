@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 class DashboardApi extends ApiClient {
   bool fail = false;
+  bool emptyDashboard = false;
+  bool failDashboard = false;
   Completer<Map<String, dynamic>>? pendingDashboard;
   int balanceReads = 0;
   final weeklyRequests = <String>[];
@@ -76,6 +78,7 @@ class DashboardApi extends ApiClient {
   Future<Map<String, dynamic>> merchantDashboard(int days) async {
     requestedRanges.add(days);
     if (pendingDashboard case final pending?) return pending.future;
+    if (failDashboard) throw ApiException(503, '無法讀取報表');
     return {
       'period': {'from': '2026-11-01', 'to': '2026-11-22'},
       'totals': {
@@ -88,7 +91,7 @@ class DashboardApi extends ApiClient {
         'claims': 2,
         'conversion_rate': 0.5
       },
-      'shops': [
+      'shops': emptyDashboard ? [] : [
         {'shop_id': 5, 'shop_name': '測試店'}
       ],
     };
@@ -139,6 +142,28 @@ class DashboardApi extends ApiClient {
 }
 
 void main() {
+  testWidgets('empty dashboard shows refresh failure and allows retry',
+      (tester) async {
+    final api = DashboardApi()..emptyDashboard = true;
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('暫無可查看的店舖。'), findsOneWidget);
+
+    api.failDashboard = true;
+    await tester.tap(find.byTooltip('更新資料'));
+    await tester.pumpAndSettle();
+    expect(find.text('無法讀取報表'), findsOneWidget);
+    expect(find.text('重試'), findsOneWidget);
+
+    api.failDashboard = false;
+    api.emptyDashboard = false;
+    await tester.tap(find.text('重試'));
+    await tester.pumpAndSettle();
+    expect(find.text('無法讀取報表'), findsNothing);
+    expect(find.text('測試店'), findsOneWidget);
+  });
+
   testWidgets('390px English at 130% shows the date filter and applies it',
       (tester) async {
     tester.view.devicePixelRatio = 1;

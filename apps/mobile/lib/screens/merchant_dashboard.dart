@@ -207,13 +207,14 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
             children: [
               if (report == null)
                 _ReportState(error: _dashboardError, retry: _loadMetrics)
-              else if (shops.isEmpty)
-                Text(context.tr('暫無可查看的店舖。', 'No shops to show.'))
               else ...[
                 if (_metricsLoading) const LinearProgressIndicator(),
                 if (_dashboardError != null)
                   _ReportState(error: _dashboardError, retry: _loadMetrics),
-                _OperatingResults(report: report),
+                if (shops.isEmpty)
+                  Text(context.tr('暫無可查看的店舖。', 'No shops to show.'))
+                else
+                  _OperatingResults(report: report),
               ],
             ],
           ),
