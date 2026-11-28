@@ -12,10 +12,12 @@ class MerchantUsageScreen extends StatefulWidget {
   const MerchantUsageScreen({
     super.key,
     required this.api,
+    this.initialDays = 30,
     this.legacyUsageBuilder,
   });
 
   final ApiClient api;
+  final int initialDays;
   final WidgetBuilder? legacyUsageBuilder;
 
   @override
@@ -25,7 +27,7 @@ class MerchantUsageScreen extends StatefulWidget {
 enum _Failure { denied, unavailable }
 
 class _MerchantUsageScreenState extends State<MerchantUsageScreen> {
-  int _days = 30;
+  late int _days = widget.initialDays;
   int _request = 0;
   late int _session;
   MerchantUsageData? _data;

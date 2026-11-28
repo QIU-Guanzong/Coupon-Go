@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import '../language.dart';
 import '../theme.dart';
 
-enum _Metric { count, gross, net }
+enum _Metric { count, gross, net, claims, savings }
 
 class MerchantTrend extends StatefulWidget {
-  const MerchantTrend({super.key, required this.days});
+  const MerchantTrend({super.key, required this.days, this.weeks = const []});
 
-  final List<Map> days;
+  final List<Map> days, weeks;
 
   @override
   State<MerchantTrend> createState() => _MerchantTrendState();
@@ -19,6 +19,10 @@ class MerchantTrend extends StatefulWidget {
 class _MerchantTrendState extends State<MerchantTrend> {
   _Metric _metric = _Metric.count;
   int? _selected;
+  bool _weekly = false;
+
+  List<Map> get _buckets =>
+      _weekly && widget.weeks.isNotEmpty ? widget.weeks : widget.days;
 
   @override
   void didUpdateWidget(covariant MerchantTrend oldWidget) {
@@ -33,39 +37,46 @@ class _MerchantTrendState extends State<MerchantTrend> {
         _Metric.count => 'redemptions',
         _Metric.gross => 'gross_amount',
         _Metric.net => 'net_amount',
+        _Metric.claims => 'claims',
+        _Metric.savings => 'estimated_savings',
       };
 
   String _format(num? value) {
     if (value == null) return '—';
-    return _metric == _Metric.count
+    return _metric == _Metric.count || _metric == _Metric.claims
         ? value.toInt().toString()
         : formatHkd(value.toDouble());
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.days.isEmpty) return const SizedBox.shrink();
+    final buckets = _buckets;
+    if (buckets.isEmpty) return const SizedBox.shrink();
     final t = context.tr;
     final values = [
-      for (final day in widget.days)
+      for (final day in buckets)
         if (day[_field] case final num value) value.toDouble() else null,
     ];
     final finite = values.whereType<double>().where((value) => value.isFinite);
     final min = finite.fold<double>(0, math.min);
     final max = finite.fold<double>(0, math.max);
     final index = (_selected ?? values.length - 1).clamp(0, values.length - 1);
-    final day = widget.days[index];
+    final day = buckets[index];
     final previous =
         index > 0 ? () => setState(() => _selected = index - 1) : null;
     final next = index < values.length - 1
         ? () => setState(() => _selected = index + 1)
         : null;
-    final date = day['date'] as String? ?? '—';
+    final start = day['date'] as String? ?? '—';
+    final end = day['to'];
+    final date = end is String && end != start ? '$start – $end' : start;
     final value = _format(values[index]);
     final metricLabels = [
       t('核銷數', 'Redemptions'),
       t('已核銷金額', 'Redeemed amount'),
       t('扣佣後', 'After commission'),
+      t('領券', 'Claims'),
+      t('節省估算', 'Estimated savings'),
     ];
 
     return Padding(
@@ -73,11 +84,25 @@ class _MerchantTrendState extends State<MerchantTrend> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Divider(height: 1),
         const SizedBox(height: 14),
-        Text(t('每日經營趨勢', 'Daily performance'),
+        Text(t('經營趨勢', 'Performance trend'),
             style: Theme.of(context)
                 .textTheme
                 .titleMedium
                 ?.copyWith(fontWeight: FontWeight.w800)),
+        if (widget.weeks.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, children: [
+            for (final weekly in [false, true])
+              ChoiceChip(
+                label: Text(weekly ? t('按週', 'Weekly') : t('按日', 'Daily')),
+                selected: _weekly == weekly,
+                onSelected: (_) => setState(() {
+                  _weekly = weekly;
+                  _selected = null;
+                }),
+              ),
+          ]),
+        ],
         const SizedBox(height: 8),
         Wrap(spacing: 6, children: [
           for (final metric in _Metric.values)
@@ -101,11 +126,13 @@ class _MerchantTrendState extends State<MerchantTrend> {
             ]),
           )),
           IconButton(
-              tooltip: t('前一日', 'Previous day'),
+              tooltip: _weekly
+                  ? t('前一週', 'Previous week')
+                  : t('前一日', 'Previous day'),
               onPressed: previous,
               icon: const Icon(Icons.chevron_left)),
           IconButton(
-              tooltip: t('後一日', 'Next day'),
+              tooltip: _weekly ? t('後一週', 'Next week') : t('後一日', 'Next day'),
               onPressed: next,
               icon: const Icon(Icons.chevron_right)),
         ]),
@@ -123,8 +150,8 @@ class _MerchantTrendState extends State<MerchantTrend> {
                         .floor()
                         .clamp(0, values.length - 1));
                 return Semantics(
-                  label: t('逐日趨勢。可用前一日和後一日查看數字。',
-                      'Daily trend. Use Previous day and Next day for exact values.'),
+                  label: t('趨勢圖。可用左右按鈕查看各期數字。',
+                      'Trend chart. Use the arrow buttons to read each period.'),
                   child: GestureDetector(
                     excludeFromSemantics: true,
                     behavior: HitTestBehavior.opaque,
@@ -159,10 +186,10 @@ class _MerchantTrendState extends State<MerchantTrend> {
           ]),
         const SizedBox(height: 6),
         Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, children: [
-          Text('${widget.days.first['date']}',
+          Text('${buckets.first['date']}',
               style: Theme.of(context).textTheme.labelSmall),
-          if (widget.days.length > 1)
-            Text('${widget.days.last['date']}',
+          if (buckets.length > 1)
+            Text('${buckets.last['to'] ?? buckets.last['date']}',
                 style: Theme.of(context).textTheme.labelSmall),
         ]),
       ]),

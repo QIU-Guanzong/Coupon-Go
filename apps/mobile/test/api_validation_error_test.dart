@@ -31,4 +31,23 @@ void main() {
       await server.close(force: true);
     }
   });
+
+  test('an HTML gateway error preserves the HTTP status', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response
+        ..statusCode = 502
+        ..headers.contentType = ContentType.html
+        ..write('<html>Bad gateway</html>');
+      await request.response.close();
+    });
+    final api = ApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+    addTearDown(api.dispose);
+    await expectLater(
+        api.get('/merchant/dashboard'),
+        throwsA(
+          isA<ApiException>().having((e) => e.status, 'status', 502),
+        ));
+  });
 }

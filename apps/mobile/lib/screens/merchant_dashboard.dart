@@ -90,8 +90,7 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
     if (oldWidget.api == widget.api) return;
     oldWidget.api.removeListener(_onSession);
     widget.api.addListener(_onSession);
-    _session = widget.api.sessionRevision;
-    _refresh();
+    _resetSession();
   }
 
   @override
@@ -101,8 +100,12 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
   }
 
   void _onSession() {
-    if (_session == widget.api.sessionRevision) return;
+    if (_session != widget.api.sessionRevision) _resetSession();
+  }
+
+  void _resetSession() {
     _session = widget.api.sessionRevision;
+    _dashboard = null;
     _refresh();
   }
 
@@ -122,12 +125,21 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
     });
     try {
       final report = await widget.api.merchantDashboard(_days);
+      if (report['shops'] is! List || report['totals'] is! Map) {
+        throw const FormatException('Invalid merchant dashboard');
+      }
       if (mounted && request == _metricsRequest) {
         setState(() => _dashboard = report);
       }
     } catch (error) {
       if (mounted && request == _metricsRequest) {
-        setState(() => _dashboardError = _errorText(context, error));
+        setState(() {
+          if (error is ApiException &&
+              (error.status == 401 || error.status == 403)) {
+            _dashboard = null;
+          }
+          _dashboardError = _errorText(context, error);
+        });
       }
     } finally {
       if (mounted && request == _metricsRequest) {
@@ -162,7 +174,7 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
     final balances = _rows(_balance?['shops']).toList();
     final hasNoShops = report != null && shops.isEmpty && balances.isEmpty;
     return _ReportPage(
-      title: context.tr('經營與餘額', 'Business and balance'),
+      title: context.tr('經營報表與餘額', 'Reports and balance'),
       onRefresh: _refresh,
       children: [
         _ReportHero(
@@ -223,10 +235,17 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
             ],
           ),
         ),
-        if (shops.isNotEmpty) ...[
+        if (report != null && shops.isNotEmpty) ...[
           const SizedBox(height: 16),
           _ReportPanel(
             title: context.tr('各店表現', 'Shop performance'),
+            action: TextButton.icon(
+              onPressed: () => Navigator.of(context)
+                  .pushNamed('/vendor/usage', arguments: _days),
+              icon: const Icon(Icons.download_outlined),
+              label:
+                  Text(context.tr('領券與核銷 CSV', 'Claims and redemptions CSV')),
+            ),
             children: [
               for (final shop in shops)
                 _ShopLink(
@@ -245,6 +264,12 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
                 ),
             ],
           ),
+        ],
+        if (report != null && shops.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _RankedOffers(
+              rows: _reportRows(report['top_offers']),
+              showShop: shops.length > 1),
         ],
       ],
     );
@@ -276,28 +301,39 @@ class _MerchantShopDashboardScreenState
   Map? _dashboard, _entries, _balance;
   String? _dashboardError, _entriesError, _balanceError;
   int _page = 1, _overviewRequest = 0, _ledgerRequest = 0;
-  late int _session;
+  late final ApiClient _ownerApi;
+  late final int _session;
+
+  bool get _sameSession =>
+      identical(widget.api, _ownerApi) && _ownerApi.sessionRevision == _session;
 
   @override
   void initState() {
     super.initState();
-    _session = widget.api.sessionRevision;
-    widget.api.addListener(_onSession);
+    _ownerApi = widget.api;
+    _session = _ownerApi.sessionRevision;
+    _ownerApi.addListener(_onSession);
     _refresh();
   }
 
   @override
+  void didUpdateWidget(covariant MerchantShopDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _onSession();
+  }
+
+  @override
   void dispose() {
-    widget.api.removeListener(_onSession);
+    _ownerApi.removeListener(_onSession);
     _ledgerFocus.dispose();
     super.dispose();
   }
 
   void _onSession() {
-    if (_session == widget.api.sessionRevision) return;
-    _session = widget.api.sessionRevision;
-    _loadEntries(page: 1);
-    _loadOverview();
+    if (_sameSession) return;
+    ++_overviewRequest;
+    ++_ledgerRequest;
+    setState(() => _dashboard = _balance = _entries = null);
   }
 
   Future<void> _refresh() async {
@@ -305,6 +341,7 @@ class _MerchantShopDashboardScreenState
   }
 
   Future<void> _loadOverview() async {
+    if (!_sameSession) return;
     final request = ++_overviewRequest;
     setState(() {
       _dashboard = _balance = null;
@@ -336,6 +373,7 @@ class _MerchantShopDashboardScreenState
   }
 
   Future<void> _loadEntries({int? page}) async {
+    if (!_sameSession) return;
     final request = ++_ledgerRequest;
     setState(() {
       _page = page ?? _page;
@@ -364,9 +402,9 @@ class _MerchantShopDashboardScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (!_sameSession) return const _ExpiredReport();
     final dashboard = _dashboard;
     final entries = _rows(_entries?['entries']).toList();
-    final coupons = _rows(dashboard?['coupons']).toList();
     final canViewShop = dashboard != null || _balance != null;
     return _ReportPage(
       title: context.tr('店舖報告', 'Shop report'),
@@ -432,23 +470,9 @@ class _MerchantShopDashboardScreenState
         ),
         if (dashboard != null) ...[
           const SizedBox(height: 16),
-          _ReportPanel(
-            title: context.tr('優惠券表現', 'Coupon performance'),
-            children: [
-              if (coupons.isEmpty)
-                Text(context.tr('此期間沒有優惠券資料。', 'No coupons for this period.')),
-              for (final coupon in coupons)
-                _ReportLine(
-                  title:
-                      '${coupon['coupon_name'] ?? context.tr('優惠券', 'Coupon')}',
-                  detail: context.tr(
-                    '領取 ${_count(coupon['claims'])} · 核銷 ${_count(coupon['redemptions'])}',
-                    '${_count(coupon['claims'])} claims · ${_count(coupon['redemptions'])} redemptions',
-                  ),
-                  value: _money(coupon['gross_amount']),
-                ),
-            ],
-          ),
+          _RankedOffers(rows: _reportRows(dashboard['top_offers'])),
+          const SizedBox(height: 16),
+          _BranchPerformance(rows: _reportRows(dashboard['branches'])),
         ],
         const SizedBox(height: 16),
         Focus(
@@ -523,7 +547,9 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
   Map? _report;
   String? _error;
   int _request = 0;
-  late int _session;
+  late final int _session;
+
+  bool get _sameSession => widget.api.sessionRevision == _session;
 
   @override
   void initState() {
@@ -540,20 +566,20 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
   }
 
   void _onSession() {
-    if (_session == widget.api.sessionRevision) return;
-    _session = widget.api.sessionRevision;
-    _load();
+    if (_sameSession) return;
+    ++_request;
+    setState(() => _report = null);
   }
 
   Future<void> _load() async {
+    if (!_sameSession) return;
     final request = ++_request;
     setState(() {
       _report = null;
       _error = null;
     });
     try {
-      final report = await widget.api
-          .get('/merchant/shops/${widget.shopId}/weekly-report');
+      final report = await widget.api.merchantWeeklyReport(widget.shopId);
       if (report['shop_id'] != widget.shopId ||
           report['currency'] != 'HKD' ||
           report['timezone'] != 'UTC' ||
@@ -571,6 +597,7 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_sameSession) return const _ExpiredReport();
     final report = _report;
     final current = _map(report?['current']);
     final previous = _map(report?['previous']);
@@ -608,7 +635,16 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
               const SizedBox(height: 12),
               for (final (key, label, money) in [
                 ('claims', context.tr('領券', 'Claims'), false),
-                ('redemptions', context.tr('核銷', 'Redemptions'), false),
+                (
+                  'redeemed_claims',
+                  context.tr('同批領券已核銷', 'Claims redeemed'),
+                  false
+                ),
+                (
+                  'redemptions',
+                  context.tr('期間核銷', 'Period redemptions'),
+                  false
+                ),
                 ('gross_amount', context.tr('已核銷金額', 'Redeemed amount'), true),
                 ('commission', context.tr('佣金', 'Commission'), true),
                 ('net_amount', context.tr('扣佣後金額', 'After commission'), true),
@@ -635,6 +671,11 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
                         '${shift > 0 ? '+' : ''}${shift.toStringAsFixed(1)} pp')
                     : '—',
               ),
+              _WeekLine(
+                label: context.tr('顧客節省估算', 'Estimated customer savings'),
+                current: _savings(context, currentTotals),
+                previous: _savings(context, previousTotals),
+              ),
               const SizedBox(height: 10),
               Text(context.tr('撤銷及已退款的核銷不計入。到帳情況可查閱轉帳流水。',
                   'Reversed and refunded redemptions are excluded. See the transfer ledger for payment status.')),
@@ -644,6 +685,20 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
       ],
     );
   }
+}
+
+class _ExpiredReport extends StatelessWidget {
+  const _ExpiredReport();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(context.tr('經營報表', 'Business report'))),
+        body: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(context.tr('帳戶已切換，請返回並重新開啟報表。',
+              'Your account changed. Go back and reopen the report.')),
+        ),
+      );
 }
 
 class _ReportPage extends StatelessWidget {
@@ -820,53 +875,157 @@ class _OperatingResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final totals = _map(report['totals']);
     final trend = _rows(report['trend']).toList();
+    final claims = totals['claims'];
+    final redemptions = totals['redemptions'];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(_period(_map(report['period'])),
           style: Theme.of(context).textTheme.labelMedium),
       const SizedBox(height: 12),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: _yellowPaper,
-          borderRadius: BorderRadius.circular(12),
+      if (claims is! num || redemptions is! num)
+        Text(context.tr('未能讀取這段期間的經營數據。', 'Operating results are unavailable.'))
+      else if (claims == 0 && redemptions == 0)
+        Text(context.tr(
+            '這段期間未有領券或核銷。', 'No claims or redemptions in this period.'))
+      else ...[
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: _yellowPaper,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('扣佣後金額', 'After commission')),
+              const SizedBox(height: 4),
+              Text(_money(totals['net_amount']),
+                  style: Theme.of(context)
+                      .textTheme
+                      .headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800, color: _ink)),
+            ]),
+          ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(context.tr('扣佣後金額', 'After commission')),
-            const SizedBox(height: 4),
-            Text(_money(totals['net_amount']),
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w800, color: _ink)),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 12),
-      _ReportNumbers(values: [
-        (context.tr('領券', 'Claims'), _count(totals['claims'])),
-        (context.tr('核銷數', 'Redemptions'), _count(totals['redemptions'])),
-        (
-          context.tr('本期領券核銷率', 'Claim-to-redemption rate'),
-          _rate(totals['conversion_rate'], totals['claims'])
-        ),
-      ]),
-      if (trend.isNotEmpty) MerchantTrend(days: trend),
-      const Divider(height: 28),
-      MerchantAmountRow(
-          label: context.tr('已核銷金額', 'Redeemed amount'),
-          value: _money(totals['gross_amount'])),
-      MerchantAmountRow(
-          label: context.tr('佣金', 'Commission'),
-          value: _money(totals['commission'])),
-      MerchantAmountRow(
-          label: context.tr('已核銷訂單平均金額', 'Average redeemed order'),
-          value: (totals['redeemed_orders'] as num? ?? 0) > 0
-              ? _money(totals['avg_order_value'])
-              : '—'),
+        const SizedBox(height: 12),
+        _ReportNumbers(values: [
+          (context.tr('領券', 'Claims'), _count(totals['claims'])),
+          (
+            context.tr('同批領券已核銷', 'Claims redeemed'),
+            _count(totals['redeemed_claims'])
+          ),
+          (
+            context.tr('本期領券核銷率', 'Claim-to-redemption rate'),
+            _rate(totals['conversion_rate'], totals['claims'])
+          ),
+        ]),
+        Text(context.tr('轉化率按期內領取並在同一期間核銷的券計算。',
+            'Conversion counts vouchers claimed and redeemed within the selected period.')),
+        if (trend.isNotEmpty)
+          MerchantTrend(
+              days: trend, weeks: _rows(report['weekly_trend']).toList()),
+        const Divider(height: 28),
+        MerchantAmountRow(
+            label: context.tr('期間核銷', 'Period redemptions'),
+            value: _count(totals['redemptions'])),
+        MerchantAmountRow(
+            label: context.tr('已核銷金額', 'Redeemed amount'),
+            value: _money(totals['gross_amount'])),
+        MerchantAmountRow(
+            label: context.tr('佣金', 'Commission'),
+            value: _money(totals['commission'])),
+        MerchantAmountRow(
+            label: context.tr('顧客節省估算', 'Estimated customer savings'),
+            value: _savings(context, totals)),
+        if (totals['estimated_savings'] is num)
+          Text(context.tr('依優惠條款估算，只涵蓋可計算金額的核銷。',
+              'Estimated from offer terms for redemptions with calculable savings.')),
+        MerchantAmountRow(
+            label: context.tr('已核銷訂單平均金額', 'Average redeemed order'),
+            value: (totals['redeemed_orders'] as num? ?? 0) > 0
+                ? _money(totals['avg_order_value'])
+                : '—'),
+      ],
     ]);
   }
+}
+
+String _savings(BuildContext context, Map row) {
+  final amount = row['estimated_savings'];
+  if (amount is! num) return '—';
+  final coverage =
+      '${_count(row['savings_redemptions'])}/${_count(row['redemptions'])}';
+  return context.tr('${_money(amount)}（$coverage 筆）',
+      '${_money(amount)} ($coverage redemptions)');
+}
+
+List<Map>? _reportRows(Object? value) =>
+    value is List && value.every((row) => row is Map)
+        ? value.cast<Map>()
+        : null;
+
+class _RankedOffers extends StatelessWidget {
+  const _RankedOffers({required this.rows, this.showShop = false});
+  final List<Map>? rows;
+  final bool showShop;
+
+  @override
+  Widget build(BuildContext context) => _ReportPanel(
+        title: context.tr('熱門優惠', 'Top offers'),
+        children: [
+          if (rows == null)
+            Text(context.tr('暫未能讀取熱門優惠。', 'Top offers are unavailable.'))
+          else if (rows!.isEmpty)
+            Text(context.tr('這段期間未有優惠活動。', 'No offer activity in this period.'))
+          else ...[
+            Text(context.tr('按核銷數列出首五項，右側為已核銷金額。',
+                'Top five by redemptions. Values show redeemed amounts.')),
+            for (final row in rows!)
+              _ReportLine(
+                title: (row['offer_name'] as String?) ??
+                    context.tr(
+                        '優惠 #${row['offer_id']}', 'Offer #${row['offer_id']}'),
+                detail: [
+                  if (showShop) row['shop_name'],
+                  context.tr(
+                    '領取 ${_count(row['claims'])} · 核銷 ${_count(row['redemptions'])} · 轉化 ${_rate(row['conversion_rate'], row['claims'])}',
+                    '${_count(row['claims'])} claims · ${_count(row['redemptions'])} uses · ${_rate(row['conversion_rate'], row['claims'])} conversion',
+                  ),
+                ].whereType<String>().join('\n'),
+                value: _money(row['gross_amount']),
+              ),
+          ],
+        ],
+      );
+}
+
+class _BranchPerformance extends StatelessWidget {
+  const _BranchPerformance({required this.rows});
+  final List<Map>? rows;
+
+  @override
+  Widget build(BuildContext context) => _ReportPanel(
+        title: context.tr('分店表現', 'Branch performance'),
+        children: [
+          if (rows == null)
+            Text(context.tr('暫未能讀取分店表現。', 'Branch performance is unavailable.'))
+          else if (rows!.isEmpty)
+            Text(context.tr('暫無分店核銷資料。', 'No branch redemption data.'))
+          else ...[
+            Text(context.tr('按核銷地點比較。金額為扣佣後金額。',
+                'Compared by redemption location. Amounts are after commission.')),
+            for (final row in rows!)
+              _ReportLine(
+                title: row['branch_name'] as String? ??
+                    context.tr('未記錄分店', 'Branch not recorded'),
+                detail: context.tr(
+                  '核銷 ${_count(row['redemptions'])} · 節省估算 ${_savings(context, row)}',
+                  '${_count(row['redemptions'])} redemptions · ${_savings(context, row)} estimated savings',
+                ),
+                value: _money(row['net_amount']),
+              ),
+          ],
+        ],
+      );
 }
 
 class _BalanceBreakdown extends StatelessWidget {
@@ -986,8 +1145,9 @@ class _WeekLine extends StatelessWidget {
       {required this.label,
       required this.current,
       required this.previous,
-      required this.delta});
-  final String label, current, previous, delta;
+      this.delta});
+  final String label, current, previous;
+  final String? delta;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -999,7 +1159,7 @@ class _WeekLine extends StatelessWidget {
           _ReportNumbers(values: [
             (context.tr('最近一週', 'Latest week'), current),
             (context.tr('再前一週', 'Previous week'), previous),
-            (context.tr('變化', 'Change'), delta),
+            if (delta != null) (context.tr('變化', 'Change'), delta!),
           ]),
         ],
       );

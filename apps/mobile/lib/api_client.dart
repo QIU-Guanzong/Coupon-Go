@@ -229,8 +229,14 @@ class ApiClient extends ChangeNotifier {
   }
 
   Map<String, dynamic> _decode(http.Response res) {
-    final data = res.body.isEmpty ? {} : jsonDecode(res.body);
+    if (res.statusCode == 204) return {};
     if (res.statusCode >= 400) {
+      Object? data;
+      try {
+        data = jsonDecode(utf8.decode(res.bodyBytes));
+      } on FormatException {
+        // Proxies may return an HTML error page or no body.
+      }
       final detail = data is Map ? data['detail'] : null;
       var message = detail is String ? detail : '請求失敗';
       if (res.statusCode == 422 && detail is List) {
@@ -245,7 +251,11 @@ class ApiClient extends ChangeNotifier {
               ? data['code'] as String
               : null);
     }
-    return data as Map<String, dynamic>;
+    final data = jsonDecode(utf8.decode(res.bodyBytes));
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid API response');
+    }
+    return data;
   }
 
   @override
@@ -299,6 +309,8 @@ class ApiClient extends ChangeNotifier {
   Future<Map<String, dynamic>> merchantBalance() => get('/merchant/balance');
   Future<Map<String, dynamic>> merchantDashboard(int days) =>
       get('/merchant/dashboard', query: {'days': '$days'});
+  Future<Map<String, dynamic>> merchantWeeklyReport(int shopId) =>
+      get('/merchant/shops/$shopId/weekly-report');
   Future<Map<String, dynamic>> merchantShopBalance(int shopId) =>
       get('/merchant/shops/$shopId/balance');
   Future<Map<String, dynamic>> merchantShopDashboard(int shopId, int days) =>

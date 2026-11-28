@@ -188,3 +188,66 @@ def test_dashboard_trend_sums_visible_shops_without_refunds_or_revocations(weekl
             assert report["totals"][metric] == sum(day[metric] for day in report["trend"]) == expected
         assert report["trend"][3]["gross_amount"] == 0  # refunded
         assert report["trend"][-1]["redemptions"] == 1  # free accepted; revoked excluded
+
+
+def test_report_funnel_trend_top_offers_and_branches(weekly, monkeypatch):
+    from app.routers import merchant_stats
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat("2026-11-08T23:45:00+00:00")
+
+    monkeypatch.setattr(merchant_stats, "datetime", FixedDatetime)
+    monkeypatch.setattr(mf, "datetime", FixedDatetime)
+    client, headers, (a, b), sessions = weekly
+    with sessions.begin() as db:
+        busy = m.Branch(shop_id=a, name="Central")
+        quiet = m.Branch(shop_id=a, name="Kowloon")
+        other = m.Branch(shop_id=b, name="Other merchant branch")
+        db.add_all([busy, quiet, other])
+        db.flush()
+        busy_id, quiet_id = busy.id, quiet.id
+        first = db.query(m.Redemption).filter_by(shop_id=a,
+            scanned_at=datetime.fromisoformat("2026-11-02T00:00:00")).one()
+        first.branch_id = busy.id
+        coupon = db.get(m.Coupon, first.coupon_id)
+        coupon.coupon_name = "Dinner offer"
+        coupon.discount_price = 60
+        coupon.regular_price = 100
+        second = db.query(m.Redemption).filter_by(shop_id=a,
+            scanned_at=datetime.fromisoformat("2026-11-04T09:00:00")).one()
+        second.branch_id = busy.id
+        db.query(m.Redemption).filter_by(shop_id=a,
+            scanned_at=datetime.fromisoformat("2026-11-08T23:59:59")).one().branch_id = other.id
+
+    path = f"/api/v3/merchant/shops/{a}/dashboard"
+    response = client.get(path, params={"days": 9}, headers=headers["staff"])
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    report = response.json()
+    totals = report["totals"]
+    assert totals["claims"] == 5 and totals["redeemed_claims"] == 3
+    assert totals["conversion_rate"] == .6
+    assert totals["redemptions"] == 3 and totals["gross_amount"] == 160
+    assert totals["estimated_savings"] == 40 and totals["savings_redemptions"] == 1
+    assert sum(d["claims"] for d in report["trend"]) == totals["claims"]
+    first_week, second_week = report["weekly_trend"]
+    assert (first_week["date"], first_week["to"], first_week["claims"]) == (
+        "2026-10-31", "2026-11-01", 1)
+    assert first_week["estimated_savings"] is None
+    assert (second_week["date"], second_week["to"], second_week["claims"]) == (
+        "2026-11-02", "2026-11-08", 4)
+    assert second_week["estimated_savings"] == 40
+    assert [(r["branch_id"], r["redemptions"], r["net_amount"]) for r in report["branches"]] == [
+        (busy_id, 2, 149), (quiet_id, 0, 0), (None, 1, 0),
+    ]
+    assert "Other merchant branch" not in response.text
+    assert report["top_offers"][1]["offer_name"] == "Dinner offer"
+    assert report["top_offers"][1]["estimated_savings"] == 40
+    assert client.get(path, headers=headers["other"]).status_code == 403
+
+    overall = client.get("/api/v3/merchant/dashboard", params={"days": 9},
+                         headers=headers["staff"]).json()
+    for key in ("totals", "trend", "weekly_trend", "top_offers"):
+        assert overall[key] == report[key]

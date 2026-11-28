@@ -19,7 +19,7 @@ from .models_line_f import (
     MerchantCommissionRate, Settlement, SettlementItem,
     SettlementReversal, SettlementTransfer,
 )
-from .models_packages import Order
+from .models_packages import Order, Package
 from .settlement_basis import settlement_basis, settlement_basis_note
 from .settlement_ledger import CENT, cash_totals, lock_shop, lock_statement, redemption_commission_rate
 
@@ -214,130 +214,224 @@ def balance_entries(db: Session, shop: models.Shop,
 
 
 # ---------- dashboard (§2.4) ----------
+def _activity():
+    return {
+        "redemptions": 0, "gross_amount": Decimal("0"), "net_amount": Decimal("0"),
+        "estimated_savings": Decimal("0"), "savings_redemptions": 0,
+    }
+
+
+def _record_activity(row, amount, fee, savings):
+    row["redemptions"] += 1
+    row["gross_amount"] += amount
+    row["net_amount"] += amount - fee
+    if savings is not None:
+        row["estimated_savings"] += savings
+        row["savings_redemptions"] += 1
+
+
+def activity_totals(rows):
+    result = _activity()
+    for row in rows:
+        for key in result:
+            result[key] += (Decimal(str(row[key] or 0))
+                            if isinstance(result[key], Decimal) else row[key])
+    for key in ("gross_amount", "net_amount", "estimated_savings"):
+        result[key] = _money(result[key])
+    if not result["savings_redemptions"]:
+        result["estimated_savings"] = None
+    return result
+
+
+def _offer_savings(coupon, amount, order_id):
+    """Estimate from recorded offer terms. No basket price is stored at scan."""
+    if coupon.kind != "package" and (order_id is not None or coupon.sale_price):
+        # A paid voucher's order amount alone does not capture in-store spend.
+        return None
+    kind = (coupon.coupon_type or "").strip().lower()
+    if kind == "cash":
+        return coupon.cash_amount
+    if kind != "price" or coupon.regular_price is None:
+        return None
+    if coupon.kind != "package" and coupon.discount_price is None:
+        return None
+    return max(Decimal("0"), coupon.regular_price - amount)
+
+
+def weekly_trend(trend):
+    """Group the selected UTC date window into Monday–Sunday buckets."""
+    weeks = {}
+    for row in trend:
+        day = datetime.fromisoformat(row["date"]).date()
+        monday = day - timedelta(days=day.weekday())
+        weeks.setdefault(monday, []).append(row)
+    return [
+        {"date": rows[0]["date"], "to": rows[-1]["date"],
+         "claims": sum(row["claims"] for row in rows), **activity_totals(rows)}
+        for rows in weeks.values()
+    ]
+
+
+def rank_offers(rows):
+    return sorted(rows, key=lambda row: (
+        -row["redemptions"], -row["claims"], -row["gross_amount"],
+        row["shop_id"], row["offer_type"], row["offer_id"],
+    ))[:5]
+
+
 def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
                    end: datetime = None) -> dict:
-    """Redemption trend (daily), revenue, average order value and
-    per-coupon conversion for one shop. All amounts are settlement
-    basis amounts — the same numbers the merchant will be settled on.
-    """
-    end_date = (end or datetime.now(timezone.utc)).date()
+    """UTC activity, settlement-basis revenue and same-window claim conversion."""
+    end = end or datetime.now(timezone.utc)
+    end_date = (end.astimezone(timezone.utc) if end.tzinfo else end).date()
     start_date = end_date - timedelta(days=days - 1)
-    start = datetime(start_date.year, start_date.month, start_date.day)
-    stop = datetime(end_date.year, end_date.month, end_date.day) + timedelta(days=1)
+    start = datetime.combine(start_date, datetime.min.time())
+    stop = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
     rate = effective_commission_rate(db, shop.id)
+    coupons = {c.id: c for c in db.query(models.Coupon).filter_by(shop_id=shop.id)}
+    branch_rows = {
+        branch.id: {"branch_id": branch.id, "branch_name": branch.name, **_activity()}
+        for branch in db.query(models.Branch).filter_by(shop_id=shop.id).order_by(models.Branch.id)
+    }
     redemptions = (db.query(models.Redemption)
                    .filter(models.Redemption.shop_id == shop.id,
                            models.Redemption.scanned_at >= start,
                            models.Redemption.scanned_at < stop,
                            models.Redemption.revoked_at.is_(None))
-                   .order_by(models.Redemption.scanned_at).all())
-    by_day: dict[str, dict] = {}
-    for i in range(days):
-        d = (start_date + timedelta(days=i)).strftime("%Y-%m-%d")
-        by_day[d] = {"date": d, "redemptions": 0, "gross_amount": Decimal("0"),
-                     "net_amount": Decimal("0")}
-    by_coupon: dict[int, dict] = {}
-    wallet_ids = {r.wallet_item_id for r in redemptions if r.wallet_item_id}
-    wallets = {item.id: item for item in db.query(models.WalletItem)
-               .filter(models.WalletItem.id.in_(wallet_ids)).all()} if wallet_ids else {}
+                   .order_by(models.Redemption.scanned_at, models.Redemption.id).all())
+    by_day = {
+        (start_date + timedelta(days=i)).isoformat(): {"claims": 0, **_activity()}
+        for i in range(days)
+    }
+    by_coupon = {}
+
+    def coupon_row(coupon_id):
+        return by_coupon.setdefault(coupon_id, {
+            "claims": 0, "redeemed_claims": 0, "expired": 0, **_activity(),
+        })
+
+    wallet_ids = {r.wallet_item_id for r in redemptions}
+    wallets = {}
+    gift_origins = {}
+    if wallet_ids:
+        wallets = {item.id: item for item in db.query(models.WalletItem)
+                   .join(models.Coupon, models.Coupon.id == models.WalletItem.coupon_id)
+                   .filter(models.Coupon.shop_id == shop.id,
+                           models.WalletItem.id.in_(wallet_ids))}
+        gift_ids = [item.id for item in wallets.values() if item.source == "gift"]
+        if gift_ids:
+            gift_origins = dict(
+                db.query(models.CouponGift.recipient_wallet_item_id, models.WalletItem)
+                .join(models.WalletItem, models.WalletItem.id == models.CouponGift.sender_wallet_item_id)
+                .filter(models.CouponGift.recipient_wallet_item_id.in_(gift_ids)).all()
+            )
+
     order_keys = set()
     redeemed_claim_ids = set()
-    gross = Decimal("0")
-    net = Decimal("0")
     for red in redemptions:
         item = wallets.get(red.wallet_item_id)
-        amount = settlement_basis(db, redemption=red, wallet_item=item)
+        if item is None or item.coupon_id != red.coupon_id:
+            continue
+        coupon = coupons[red.coupon_id]
+        amount = settlement_basis(db, coupon=coupon, redemption=red, wallet_item=item)
         if amount is None:
             continue
-        order_keys.add(('order', item.order_id) if item and item.order_id
-                       else ('voucher', red.wallet_item_id or red.id))
+        order_keys.add(('order', item.order_id) if item.order_id else ('voucher', item.id))
         fee = (amount * redemption_commission_rate(red, rate)).quantize(CENT)
-        gross += amount
-        net += amount - fee
-        day = red.scanned_at.strftime("%Y-%m-%d")
-        bucket = by_day.get(day)
-        if bucket is not None:
-            bucket["redemptions"] += 1
-            bucket["gross_amount"] += amount
-            bucket["net_amount"] += amount - fee
-        row = by_coupon.setdefault(red.coupon_id, {
-            "coupon_id": red.coupon_id, "claims": 0, "redemptions": 0,
-            "redeemed_claims": 0, "expired": 0, "gross_amount": Decimal("0")})
-        row["redemptions"] += 1
-        if (item and item.claimed_at and start <= item.claimed_at < stop
-                and item.id not in redeemed_claim_ids):
+        savings = _offer_savings(coupon, amount, item.order_id)
+        branch_id = red.branch_id if red.branch_id in branch_rows else None
+        branch = branch_rows.setdefault(
+            branch_id, {"branch_id": branch_id, "branch_name": None, **_activity()})
+        row = coupon_row(red.coupon_id)
+        for bucket in (by_day[red.scanned_at.date().isoformat()], branch, row):
+            _record_activity(bucket, amount, fee, savings)
+        origin = gift_origins.get(item.id) if item.source == "gift" else item
+        if (origin is not None and origin.source != "gift" and origin.coupon_id == item.coupon_id
+                and origin.claimed_at and start <= origin.claimed_at < stop
+                and origin.claimed_at <= red.scanned_at and origin.id not in redeemed_claim_ids):
             row["redeemed_claims"] += 1
-            redeemed_claim_ids.add(item.id)
-        row["gross_amount"] += amount
-    coupon_ids = [c.id for c in db.query(models.Coupon.id)
-                  .filter(models.Coupon.shop_id == shop.id).all()]
-    claims = (db.query(models.WalletItem.coupon_id,
-                       func.count(models.WalletItem.id))
-              .filter(models.WalletItem.coupon_id.in_(coupon_ids),
+            redeemed_claim_ids.add(origin.id)
+
+    claim_date = func.date(models.WalletItem.claimed_at)
+    cohort = (db.query(models.WalletItem)
+              .join(models.Coupon, models.Coupon.id == models.WalletItem.coupon_id)
+              .filter(models.Coupon.shop_id == shop.id,
                       models.WalletItem.source != "gift",
                       models.WalletItem.claimed_at >= start,
-                      models.WalletItem.claimed_at < stop)
-              .group_by(models.WalletItem.coupon_id).all()) if coupon_ids else []
-    for coupon_id, count in claims:
-        row = by_coupon.setdefault(coupon_id, {
-            "coupon_id": coupon_id, "claims": 0, "redemptions": 0,
-            "redeemed_claims": 0, "expired": 0, "gross_amount": Decimal("0")})
-        row["claims"] = count
-    expired = (db.query(models.WalletItem.coupon_id,
-                        func.count(models.WalletItem.id))
-               .filter(models.WalletItem.coupon_id.in_(coupon_ids),
-                       models.WalletItem.claimed_at >= start,
-                       models.WalletItem.claimed_at < stop,
-                       models.WalletItem.status == 3,
-                       ~db.query(models.CouponGift).filter(
-                           models.CouponGift.sender_wallet_item_id == models.WalletItem.id,
-                           models.CouponGift.recipient_wallet_item_id.is_not(None)).exists())
-               .group_by(models.WalletItem.coupon_id).all()) if coupon_ids else []
+                      models.WalletItem.claimed_at < stop))
+    claims = cohort.with_entities(models.WalletItem.coupon_id, claim_date,
+                                  func.count(models.WalletItem.id)).group_by(
+                                      models.WalletItem.coupon_id, claim_date)
+    for coupon_id, day, count in claims:
+        coupon_row(coupon_id)["claims"] += count
+        by_day[str(day)]["claims"] += count
+
+    expired = (cohort.filter(
+        models.WalletItem.status == 3,
+        ~db.query(models.CouponGift).filter(
+            models.CouponGift.sender_wallet_item_id == models.WalletItem.id,
+            models.CouponGift.recipient_wallet_item_id.is_not(None)).exists())
+        .with_entities(models.WalletItem.coupon_id, func.count(models.WalletItem.id))
+        .group_by(models.WalletItem.coupon_id))
     for coupon_id, count in expired:
-        row = by_coupon.setdefault(coupon_id, {
-            "coupon_id": coupon_id, "claims": 0, "redemptions": 0,
-            "redeemed_claims": 0, "expired": 0, "gross_amount": Decimal("0")})
-        row["expired"] = count
-    coupons = []
+        coupon_row(coupon_id)["expired"] = count
+
+    def conversion(row):
+        return row["redeemed_claims"] / row["claims"] if row["claims"] else None
+
+    coupon_results = []
+    offer_groups = {}
     for coupon_id, row in sorted(by_coupon.items()):
-        coupon = db.get(models.Coupon, coupon_id)
-        claims_n = row["claims"]
-        coupons.append({
-            "coupon_id": coupon_id,
-            "coupon_name": coupon.coupon_name if coupon else "",
-            "claims": claims_n,
-            "redemptions": row["redemptions"],
-            "redeemed_claims": row["redeemed_claims"],
-            "expired": row["expired"],
-            "conversion_rate": (row["redeemed_claims"] / claims_n
-                                if claims_n else 0),
-            "gross_amount": _money(row["gross_amount"]),
+        coupon = coupons[coupon_id]
+        result = {**row, **activity_totals([row]), "conversion_rate": conversion(row)}
+        coupon_results.append({
+            "coupon_id": coupon.id, "coupon_name": coupon.coupon_name, **result,
         })
-    count = sum(b["redemptions"] for b in by_day.values())
-    trend = [{"date": b["date"], "redemptions": b["redemptions"],
-              "gross_amount": _money(b["gross_amount"]),
-              "net_amount": _money(b["net_amount"])}
-             for b in by_day.values()]
+        # Package edits create a new voucher template for the same offer.
+        offer_type = "package" if coupon.package_id is not None else "coupon"
+        offer_id = coupon.package_id if offer_type == "package" else coupon.id
+        offer_groups.setdefault((offer_type, offer_id), []).append(result)
+
+    package_ids = [offer_id for kind, offer_id in offer_groups if kind == "package"]
+    package_names = dict(db.query(Package.id, Package.name).filter(
+        Package.shop_id == shop.id, Package.id.in_(package_ids)).all()) if package_ids else {}
+    offers = []
+    for (kind, offer_id), rows in offer_groups.items():
+        offer = {
+            "shop_id": shop.id, "shop_name": shop.name, "offer_type": kind,
+            "offer_id": offer_id,
+            "offer_name": package_names.get(offer_id) if kind == "package"
+            else coupons[offer_id].coupon_name,
+            "claims": sum(row["claims"] for row in rows),
+            "redeemed_claims": sum(row["redeemed_claims"] for row in rows),
+            **activity_totals(rows),
+        }
+        offers.append({**offer, "conversion_rate": conversion(offer)})
+
+    trend = [{"date": day, "claims": row["claims"], **activity_totals([row])}
+             for day, row in by_day.items()]
+    activity = activity_totals(by_day.values())
+    totals = {
+        **activity, "redeemed_orders": len(order_keys),
+        "commission": _money(sum(row["gross_amount"] - row["net_amount"]
+                                for row in by_day.values())),
+        "avg_order_value": _money(Decimal(str(activity["gross_amount"])) / len(order_keys))
+        if order_keys else 0,
+        "claims": sum(row["claims"] for row in coupon_results),
+        "redeemed_claims": len(redeemed_claim_ids),
+    }
     return {
-        "shop_id": shop.id,
-        "shop_name": shop.name,
-        "period": {"from": start_date.strftime("%Y-%m-%d"),
-                   "to": end_date.strftime("%Y-%m-%d"), "days": days},
-        "totals": {
-            "redemptions": count,
-            "redeemed_orders": len(order_keys),
-            "gross_amount": _money(gross),
-            "commission": _money(gross - net),
-            "net_amount": _money(net),
-            "avg_order_value": _money(gross / len(order_keys)) if order_keys else 0,
-            "claims": sum(c["claims"] for c in coupons),
-            "redeemed_claims": sum(c["redeemed_claims"] for c in coupons),
-            "conversion_rate": (
-                sum(c["redeemed_claims"] for c in coupons) / sum(c["claims"] for c in coupons)
-                if sum(c["claims"] for c in coupons) else 0),
-        },
-        "trend": trend,
-        "coupons": coupons,
+        "shop_id": shop.id, "shop_name": shop.name,
+        "period": {"from": start_date.isoformat(), "to": end_date.isoformat(), "days": days},
+        "totals": {**totals, "conversion_rate": conversion(totals)},
+        "trend": trend, "weekly_trend": weekly_trend(trend),
+        "coupons": coupon_results, "top_offers": rank_offers(offers),
+        "branches": [
+            {"branch_id": row["branch_id"], "branch_name": row["branch_name"],
+             **activity_totals([row])}
+            for row in sorted(branch_rows.values(), key=lambda row: (
+                row["branch_id"] is None, -row["redemptions"], row["branch_id"] or 0))
+        ],
     }
 
 
@@ -359,11 +453,7 @@ def shop_weekly_report(db: Session, shop: models.Shop, *, as_of: datetime = None
     def period_ending(sunday):
         dashboard = shop_dashboard(db, shop, days=7,
                                    end=datetime.combine(sunday, datetime.min.time()))
-        totals = dict(dashboard["totals"])
-        # Zero claims is missing evidence for a conversion rate, not 0%.
-        if not totals["claims"]:
-            totals["conversion_rate"] = None
-        return {"period": dashboard["period"], "totals": totals}
+        return {"period": dashboard["period"], "totals": dashboard["totals"]}
 
     current = period_ending(current_end)
     previous = period_ending(previous_end)

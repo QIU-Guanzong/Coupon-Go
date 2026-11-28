@@ -88,13 +88,14 @@ def shop_balance_entries(shop_id: int, page: int = Query(1, ge=1),
 
 # ---------- dashboard (§2.4) ----------
 @router.get("/merchant/shops/{shop_id}/dashboard")
-def shop_dashboard_endpoint(shop_id: int,
+def shop_dashboard_endpoint(shop_id: int, response: Response,
                             days: int = Query(30, ge=1, le=90),
                             user: models.User = Depends(get_current_user),
                             db: Session = Depends(get_db)):
     shop = get_shop_or_404(db, shop_id)
     if not can_view_settlement_shop(db, user, shop):
         raise HTTPException(status_code=403, detail="沒有權限查看此商户")
+    response.headers["Cache-Control"] = "no-store"
     return mf.shop_dashboard(db, shop, days=days)
 
 
@@ -110,7 +111,7 @@ def shop_weekly_report_endpoint(shop_id: int, response: Response,
 
 
 @router.get("/merchant/dashboard")
-def merchant_dashboard(days: int = Query(30, ge=1, le=90),
+def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
                        user: models.User = Depends(get_current_user),
                        db: Session = Depends(get_db)):
     """Aggregate dashboard across the caller's shops, with a per-shop
@@ -125,16 +126,13 @@ def merchant_dashboard(days: int = Query(30, ge=1, le=90),
         for rows in zip(*(shop["trend"] for shop in per_shop), strict=True):
             trend.append({
                 "date": rows[0]["date"],
-                "redemptions": sum(row["redemptions"] for row in rows),
-                **{key: _sum_money(row[key] for row in rows)
-                   for key in ("gross_amount", "net_amount")},
+                "claims": sum(row["claims"] for row in rows),
+                **mf.activity_totals(rows),
             })
     totals = {
-        "redemptions": sum(s["totals"]["redemptions"] for s in per_shop),
+        **mf.activity_totals(s["totals"] for s in per_shop),
         "redeemed_orders": sum(s["totals"]["redeemed_orders"] for s in per_shop),
-        "gross_amount": _sum_money(s["totals"]["gross_amount"] for s in per_shop),
         "commission": _sum_money(s["totals"]["commission"] for s in per_shop),
-        "net_amount": _sum_money(s["totals"]["net_amount"] for s in per_shop),
         "claims": sum(s["totals"]["claims"] for s in per_shop),
         "redeemed_claims": sum(s["totals"]["redeemed_claims"] for s in per_shop),
     }
@@ -143,14 +141,16 @@ def merchant_dashboard(days: int = Query(30, ge=1, le=90),
         if totals["redeemed_orders"] else 0)
     totals["conversion_rate"] = (
         totals["redeemed_claims"] / totals["claims"]
-        if totals["claims"] else 0)
+        if totals["claims"] else None)
+    response.headers["Cache-Control"] = "no-store"
     return {
         "period": per_shop[0]["period"] if per_shop else {
             "from": (as_of.date() - timedelta(days=days - 1)).isoformat(),
             "to": as_of.date().isoformat(),
             "days": days},
         "totals": totals,
-        "trend": trend,
+        "trend": trend, "weekly_trend": mf.weekly_trend(trend),
+        "top_offers": mf.rank_offers(offer for shop in per_shop for offer in shop["top_offers"]),
         "shops": [{"shop_id": s["shop_id"], "shop_name": s["shop_name"],
                    "totals": s["totals"]} for s in per_shop],
     }

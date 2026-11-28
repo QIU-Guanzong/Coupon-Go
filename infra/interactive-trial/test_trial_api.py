@@ -99,6 +99,17 @@ def test_browser_sessions_are_independent_and_complete_business_journey(gateway)
         vendor = role(client, 'vendor')
         scan = client.post('/api/v3/new-scan-coupon', headers=vendor, json={'code': qr.json()['code']})
         assert scan.status_code == 200, scan.text
+        report_path = '/api/v3/merchant/shops/1/dashboard'
+        report_response = client.get(report_path, params={'days': 7}, headers=vendor)
+        assert report_response.status_code == 200, report_response.text
+        assert report_response.headers['cache-control'] == 'no-store'
+        report = report_response.json()
+        assert report['totals']['redemptions'] == report['totals']['redeemed_claims'] == 1
+        assert report['totals']['gross_amount'] == 298
+        assert report['top_offers'][0]['offer_type'] == 'package'
+        assert sum(row['redemptions'] for row in report['weekly_trend']) == 1
+        assert client.get(report_path, headers=customer).status_code == 403
+        assert (b if client is a else a).get(report_path, headers=vendor).status_code == 401
         balance = client.get('/api/v3/merchant/connect/balance', params={'shop_id': 1}, headers=vendor)
         assert balance.status_code == 200, balance.text
         assert balance.json()['connect_mode'] == 'simulated'

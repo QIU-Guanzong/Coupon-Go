@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/language.dart';
 import 'package:coupon_go/screens/merchant_dashboard.dart';
@@ -7,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 class DashboardApi extends ApiClient {
   bool fail = false;
+  Completer<Map<String, dynamic>>? pendingDashboard;
   int balanceReads = 0;
   final weeklyRequests = <String>[];
   final requestedRanges = <int>[];
@@ -72,6 +75,7 @@ class DashboardApi extends ApiClient {
   @override
   Future<Map<String, dynamic>> merchantDashboard(int days) async {
     requestedRanges.add(days);
+    if (pendingDashboard case final pending?) return pending.future;
     return {
       'period': {'from': '2026-11-01', 'to': '2026-11-22'},
       'totals': {
@@ -99,18 +103,29 @@ class DashboardApi extends ApiClient {
           'redemptions': 1,
           'gross_amount': 100,
           'claims': 2,
-          'conversion_rate': 0.5
+          'redeemed_claims': 1,
+          'conversion_rate': 0.5,
+          'estimated_savings': 30,
+          'savings_redemptions': 1,
         },
         'trend': [
           {'date': '2026-11-21', 'redemptions': 1, 'gross_amount': 100}
         ],
-        'coupons': [
+        'weekly_trend': [
+          {'date': '2026-11-16', 'to': '2026-11-22', 'redemptions': 1},
+        ],
+        'top_offers': [
           {
-            'coupon_name': '測試券',
+            'offer_name': '晚市套餐',
             'claims': 2,
             'redemptions': 1,
-            'gross_amount': 100
-          }
+            'conversion_rate': 0.5,
+            'gross_amount': 100,
+          },
+        ],
+        'branches': [
+          {'branch_name': '中環分店', 'redemptions': 1, 'net_amount': 90},
+          {'branch_name': null, 'redemptions': 1, 'net_amount': 0},
         ],
       };
   @override
@@ -233,5 +248,65 @@ void main() {
     expect(find.text('50.0%'), findsOneWidget);
     expect(find.text('0.0%'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shop report shows funnel, weekly trend, offers and branches',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = DashboardApi();
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: MerchantShopDashboardScreen(
+          api: api, shopId: 5, shopName: '測試店', days: 30),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('同批領券已核銷'), findsOneWidget);
+    final scrollable = find.byType(Scrollable).first;
+    Future<void> reveal(String label) async {
+      await tester.dragUntilVisible(
+          find.text(label), scrollable, const Offset(0, -240));
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await reveal('按週');
+    await tester.tap(find.text('按週'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026-11-16 – 2026-11-22 · UTC'), findsOneWidget);
+    await reveal('HK\$30.00（1/1 筆）');
+    await reveal('晚市套餐');
+    await reveal('中環分店');
+    await reveal('未記錄分店');
+    expect(tester.takeException(), isNull);
+
+    api.activateTrialToken('another-account');
+    await tester.pumpAndSettle();
+    expect(find.text('測試店'), findsNothing);
+    expect(find.text('晚市套餐'), findsNothing);
+    expect(find.text('帳戶已切換，請返回並重新開啟報表。'), findsOneWidget);
+  });
+
+  testWidgets('switching accounts clears the visible dashboard before reload',
+      (tester) async {
+    final api = DashboardApi();
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('測試店'), findsOneWidget);
+    api.pendingDashboard = Completer();
+    api.activateTrialToken('another-account');
+    await tester.pump();
+    expect(find.text('測試店'), findsNothing);
+    api.pendingDashboard!.complete({
+      'period': {'from': '2026-11-01', 'to': '2026-11-22'},
+      'totals': {},
+      'shops': [],
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('暫無可查看的店舖。'), findsOneWidget);
   });
 }

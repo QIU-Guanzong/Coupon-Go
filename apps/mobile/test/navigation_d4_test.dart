@@ -135,6 +135,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar)).currentIndex, 0);
   });
+  testWidgets('finance staff enter analytics with settlement permission',
+      (tester) async {
+    final api = _NavApi(role: 'merchant-admin')
+      ..shops = [
+        {'id': 1, 'can_view_settlement': true, 'is_owner': false}
+      ];
+    addTearDown(api.dispose);
+    await tester.pumpWidget(_app(_home(api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Analytics'));
+    await tester.pumpAndSettle();
+    expect(find.text('Business overview'), findsOneWidget);
+    expect(
+      tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar)).currentIndex,
+      2,
+    );
+  });
   test('cashback is hidden by default and can be explicitly enabled', () {
     const hasOverride = bool.hasEnvironment('COUPON_CASHBACK_ENABLED');
     const optedIn = bool.fromEnvironment('COUPON_CASHBACK_ENABLED');

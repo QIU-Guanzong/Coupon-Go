@@ -244,11 +244,11 @@ def vendor_coupons(status: str = Query(None),
         query = query.filter(models.Coupon.shop_id.in_(ids))
     if status:
         query = query.filter(models.Coupon.status == status)
+    # The merchant home and paginated coupon workspace use the same catalogue.
+    query = query.filter(models.Coupon.kind != "package")
     if page is None:
         coupons = query.order_by(models.Coupon.id.desc()).all()
         return {"coupons": [coupon_out(db, c) for c in coupons]}
-    # Mirror rows belong to the package workspace, not to coupon management.
-    query = query.filter(models.Coupon.kind != "package")
     term = (q or "").strip()
     if term:
         query = query.filter(or_(

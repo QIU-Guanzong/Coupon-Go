@@ -84,11 +84,20 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
   @override
   void didUpdateWidget(covariant VendorHomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) unawaited(_refresh());
+    if (!identical(oldWidget.api, widget.api)) {
+      oldWidget.api.removeListener(_sessionChanged);
+      widget.api.addListener(_sessionChanged);
+      _resetSession();
+    } else if (widget.active && !oldWidget.active) {
+      unawaited(_refresh());
+    }
   }
 
   void _sessionChanged() {
-    if (_session == widget.api.sessionRevision) return;
+    if (_session != widget.api.sessionRevision) _resetSession();
+  }
+
+  void _resetSession() {
     _session = widget.api.sessionRevision;
     _filterRequest++;
     _reviewCountRequest++;
@@ -129,10 +138,9 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
     try {
       final data = await widget.api.get('/merchant/shops');
       if (!current()) return;
-      final shops = (data['shops'] as List? ?? [])
-          .whereType<Map>()
-          .map((s) => Map<String, dynamic>.from(s))
-          .toList();
+      final rows = data['shops'];
+      if (rows is! List) throw const FormatException('Missing merchant shops');
+      final shops = rows.map((row) => row as Map<String, dynamic>).toList();
       final isOwner =
           widget.showAdmin || shops.any((s) => s['is_owner'] == true);
       final canManage =
@@ -431,7 +439,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.insights_outlined),
-                label: _toolLabel(context.tr('經營與餘額', 'Overview')),
+                label: _toolLabel(context.tr('經營報表', 'Reports')),
               ),
             if (_allows('is_owner'))
               OutlinedButton.icon(
@@ -2117,10 +2125,45 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
 }
 
 /// Usage data: totals + per-coupon downloads / redemptions.
-class UsageScreen extends StatelessWidget {
+class UsageScreen extends StatefulWidget {
   const UsageScreen({super.key, required this.api});
 
   final ApiClient api;
+
+  @override
+  State<UsageScreen> createState() => _UsageScreenState();
+}
+
+class _UsageScreenState extends State<UsageScreen> {
+  late Future<Map<String, dynamic>> _usage;
+
+  @override
+  void initState() {
+    super.initState();
+    _usage = widget.api.usageData();
+    widget.api.addListener(_reload);
+  }
+
+  @override
+  void didUpdateWidget(covariant UsageScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.api, widget.api)) return;
+    oldWidget.api.removeListener(_reload);
+    widget.api.addListener(_reload);
+    _reload();
+  }
+
+  void _reload() {
+    setState(() {
+      _usage = widget.api.usageData();
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.api.removeListener(_reload);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2129,16 +2172,33 @@ class UsageScreen extends StatelessWidget {
         title: Text(context.tr('使用數據', 'Usage statistics')),
       ),
       body: FutureBuilder<Map<String, dynamic>>(
-        future: api.usageData(),
+        future: _usage,
         builder: (context, snap) {
-          if (!snap.hasData) {
+          if (snap.connectionState != ConnectionState.done) {
             return const Padding(
               padding: EdgeInsets.all(CgTheme.pageInset),
               child: Column(children: [SkeletonBox(height: 120)]),
             );
           }
-          final data = snap.data!;
-          final coupons = (data['coupons'] as List?) ?? [];
+          final data = snap.data;
+          final coupons = data?['coupons'];
+          if (data == null || coupons is! List) {
+            final error = snap.error;
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(CgTheme.pageInset),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(error is ApiException
+                        ? error.message
+                        : context.tr('未能載入優惠券記錄。', 'Could not load coupon activity.')),
+                    TextButton(onPressed: _reload, child: Text(context.tr('重試', 'Retry'))),
+                  ],
+                ),
+              ),
+            );
+          }
           return Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: CgTheme.listMaxWidth),
@@ -2208,7 +2268,18 @@ class SubscriptionScreen extends StatelessWidget {
       body: FutureBuilder<List<dynamic>>(
         future: api.subscriptionPlans(),
         builder: (context, snap) {
-          if (!snap.hasData) {
+          if (snap.hasError) {
+            return Center(
+              child: Text(context.tr('未能載入訂閱計劃。', 'Could not load subscription plans.')),
+            );
+          }
+          final plans = snap.data;
+          if (plans?.isEmpty == true) {
+            return Center(
+              child: Text(context.tr('暫無可查看的訂閱計劃。', 'No subscription plans are available.')),
+            );
+          }
+          if (plans == null) {
             return const Padding(
               padding: EdgeInsets.all(CgTheme.pageInset),
               child: Column(children: [SkeletonBox(height: 120)]),
@@ -2225,7 +2296,7 @@ class SubscriptionScreen extends StatelessWidget {
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox()),
                   const SizedBox(height: CgTheme.space12),
-                  ...snap.data!.map((p) => Card(
+                  ...plans.map((p) => Card(
                         margin: const EdgeInsets.only(top: CgTheme.space8),
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(
@@ -2241,18 +2312,6 @@ class SubscriptionScreen extends StatelessWidget {
                                   const TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       )),
-                  Padding(
-                    padding: const EdgeInsets.only(top: CgTheme.space12),
-                    child: Text(
-                        context.tr(
-                          '月費計劃可隨時取消，每月從帳戶扣除，無隱藏費用。',
-                          'Cancel anytime. Monthly fees are charged to your account, with no hidden fees.',
-                        ),
-                        style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
-                  ),
                 ],
               ),
             ),

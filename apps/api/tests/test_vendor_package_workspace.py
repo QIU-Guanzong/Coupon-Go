@@ -43,6 +43,10 @@ def test_workspace_lists_only_owned_shops_and_all_listing_states(client, monkeyp
     own = {p['name']: p['status'] for p in data['packages']}
     assert own['上架套餐'] == 'active' and own['待審套餐'] == 'pending_review'
     assert '他人套餐' not in own
+    for params in ({}, {'page': 1}, {'status': 'active'}):
+        coupons = client.get('/api/v3/get-vendor-coupon-list', params=params, headers=vendor)
+        assert coupons.status_code == 200
+        assert all(row['package_id'] is None for row in coupons.json()['coupons'])
     other_data = client.get('/api/v3/vendor/package-workspace', headers=other).json()
     assert [p['name'] for p in other_data['packages']] == ['他人套餐']
 

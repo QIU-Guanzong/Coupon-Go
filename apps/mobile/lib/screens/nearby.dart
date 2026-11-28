@@ -57,6 +57,16 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant NearbyScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.api, widget.api)) return;
+    oldWidget.api.reviewSubmitted.removeListener(_onReview);
+    widget.api.reviewSubmitted.addListener(_onReview);
+    _shops = [];
+    _load();
+  }
+
+  @override
   void dispose() {
     widget.api.reviewSubmitted.removeListener(_onReview);
     super.dispose();
@@ -81,13 +91,19 @@ class _NearbyScreenState extends State<NearbyScreen> {
           lat: _lat, lng: _lng, radiusKm: _radiusKm, sort: _sort.name,
           byBranch: true);
       if (!isCurrent()) return;
-      setState(() {
-        _shops = ((data['shops'] as List?) ?? [])
-            .map((e) => Shop.fromJson(e as Map<String, dynamic>))
-            .toList();
-      });
-    } on ApiException catch (_) {
-      if (isCurrent()) setState(() => _error = '網絡不穩定，請重試');
+      final rows = data['shops'];
+      if (rows is! List) throw const FormatException('Missing nearby shops');
+      final shops = rows
+          .map((e) => Shop.fromJson(e as Map<String, dynamic>))
+          .toList();
+      setState(() => _shops = shops);
+    } catch (_) {
+      if (isCurrent()) {
+        setState(() {
+          _shops = [];
+          _error = context.tr('網絡不穩定，請重試', 'Could not load nearby shops. Try again.');
+        });
+      }
     } finally {
       if (isCurrent()) setState(() => _loading = false);
     }
@@ -201,9 +217,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Text('網絡不穩定，請重試'),
+          Text(_error!, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          ElevatedButton(onPressed: _load, child: const Text('重試')),
+          ElevatedButton(onPressed: _load, child: Text(context.tr('重試', 'Retry'))),
         ],
       ),
     );

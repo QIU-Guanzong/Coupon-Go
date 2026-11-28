@@ -2,6 +2,7 @@ import 'screens/vendor_coupon_workspace.dart';
 import 'screens/merchant_onboarding.dart';
 import 'screens/merchant_reviews.dart';
 import 'screens/merchant_usage.dart';
+import 'screens/merchant_dashboard.dart';
 import 'screens/trial_banner.dart';
 import 'dart:async';
 
@@ -306,9 +307,11 @@ class _CouponGoAppState extends State<CouponGoApp> {
           case '/vendor/scan':
             return MaterialPageRoute(builder: (_) => ScanScreen(api: _api));
           case '/vendor/usage':
+            final days = settings.arguments;
             return MaterialPageRoute(
               builder: (_) => MerchantUsageScreen(
                 api: _api,
+                initialDays: days is int && const [7, 30, 90].contains(days) ? days : 30,
                 legacyUsageBuilder: (_) => UsageScreen(api: _api),
               ),
             );
@@ -576,8 +579,10 @@ class _HomeShellState extends State<HomeShell> {
     if (!widget.vendorMode) {
       if (widget.api.isLoggedIn) {
         try {
-          final user = await widget.api.get('/me');
-          if (!mounted) return;
+          final api = widget.api;
+          final session = api.sessionRevision;
+          final user = await api.get('/me');
+          if (!mounted || widget.api != api || api.sessionRevision != session) return;
           if (!['vendor', 'admin', 'merchant-admin'].contains(user['role']) && !await _authenticate(vendor: true)) return;
         } catch (_) {
           if (mounted) showCgToast(context, context.tr('未能確認企業帳戶，請重試', 'Could not verify your business account. Please retry.'));
@@ -594,7 +599,7 @@ class _HomeShellState extends State<HomeShell> {
         if (!mounted || session != widget.api.sessionRevision) return;
         setState(() {
           _canRedeem = shops.any((shop) => shop is Map && shop['can_redeem'] == true);
-          _canAnalytics = values[1]['role'] == 'admin' || shops.any((shop) => shop is Map && shop['is_owner'] == true);
+          _canAnalytics = values[1]['role'] == 'admin' || shops.any((shop) => shop is Map && shop['can_view_settlement'] == true);
         });
       } catch (_) {
         if (mounted && session == widget.api.sessionRevision) {
@@ -616,7 +621,7 @@ class _HomeShellState extends State<HomeShell> {
         if (shops is! List) throw const FormatException();
         if (!mounted || session != widget.api.sessionRevision || request != _vendorTabRequest) return;
         final canRedeem = shops.any((shop) => shop is Map && shop['can_redeem'] == true);
-        final canAnalytics = values[1]['role'] == 'admin' || shops.any((shop) => shop is Map && shop['is_owner'] == true);
+        final canAnalytics = values[1]['role'] == 'admin' || shops.any((shop) => shop is Map && shop['can_view_settlement'] == true);
         setState(() { _canRedeem = canRedeem; _canAnalytics = canAnalytics; });
       } catch (_) {
         if (mounted && session == widget.api.sessionRevision && request == _vendorTabRequest) showCgToast(context, context.tr('未能確認店舖權限，請重試。', 'Could not verify shop permissions. Try again.'));
@@ -900,10 +905,7 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   switch (_vendorIndex) {
                     1 => ScanScreen(api: widget.api),
-                    2 => MerchantUsageScreen(
-                        api: widget.api,
-                        legacyUsageBuilder: (_) => UsageScreen(api: widget.api),
-                      ),
+                    2 => MerchantDashboardScreen(api: widget.api),
                     3 => VendorAccountScreen(api: widget.api),
                     _ => const SizedBox.shrink(),
                   },
