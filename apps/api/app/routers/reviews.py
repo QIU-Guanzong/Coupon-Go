@@ -266,6 +266,8 @@ def _resolve_redemption(db: Session, user: models.User,
             models.WalletItem.id == red.wallet_item_id).first()
         if item is None or item.user_id != user.id:
             raise HTTPException(status_code=403, detail="只能評價自己的已核銷優惠券")
+        if body.wallet_item_id is not None and body.wallet_item_id != item.id:
+            raise HTTPException(status_code=400, detail="優惠券與核銷記錄不符")
         return item, red
     if body.wallet_item_id is not None:
         item = db.query(models.WalletItem).filter(

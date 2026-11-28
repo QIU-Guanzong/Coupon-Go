@@ -135,6 +135,19 @@ def _rating(client, shop_id):
     return client.get(f"/api/v3/shops/{shop_id}/rating").json()
 
 
+def test_review_revision_and_mismatched_wallet_item(client):
+    h, wid, rid = _redeem(client, "review-revision@example.com", 2)
+    revision_url = "/api/v3/wallet/revision"
+    before = client.get(revision_url, headers=h).json()["revision"]
+    invalid = client.post("/api/v3/reviews", headers=h,
+                          json=_review_body(wid + 100000, redemption_id=rid))
+    assert invalid.status_code == 400
+    assert client.get(revision_url, headers=h).json()["revision"] == before
+    assert client.post("/api/v3/reviews", headers=h,
+                       json=_review_body(wid, redemption_id=rid)).status_code == 200
+    assert client.get(revision_url, headers=h).json()["revision"] != before
+
+
 # ---------- M7 req 1: points reviews count toward the rating ----------
 def test_m7_points_review_counts_toward_rating(client):
     h, wid, rid = _redeem(client, "m7-points@example.com", 2)

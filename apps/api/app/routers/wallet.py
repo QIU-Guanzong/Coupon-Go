@@ -65,7 +65,8 @@ def wallet_revision(user: models.User = Depends(get_current_user), db: Session =
              models.CouponGift.recipient_wallet_item_id.is_not(None)).count()
     received = db.query(models.WalletItem).filter_by(user_id=user.id, source="gift").count()
     gifts = f":g{sent}:{received}" if sent or received else ""
-    return {"revision": f"{counts[0]}:{counts[1]}" + (f":{changes}" if changes else "") + suffix + gifts}
+    reviewed = db.query(models.WalletItem).filter_by(user_id=user.id, reviewed=True).count()
+    return {"revision": f"{counts[0]}:{counts[1]}" + (f":{changes}" if changes else "") + suffix + gifts + f":r{reviewed}"}
 
 
 @router.get("/wallet/items/{item_id}/status")
