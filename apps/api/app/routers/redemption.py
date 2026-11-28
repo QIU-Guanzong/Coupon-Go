@@ -146,15 +146,29 @@ def prepare_scan(body: dict,
             "expires_in_seconds": config.PREPARE_TOKEN_TTL_SECONDS}
 
 
+def _can_revoke_redemption(db: Session, vendor: models.User, redemption) -> bool:
+    if vendor.role == "admin":
+        return True
+    shop = db.get(models.Shop, redemption.shop_id)
+    if shop is None:
+        return False
+    if vendor.role == "vendor" and shop.vendor_id == vendor.id:
+        return True
+    return (vendor.role == "merchant-admin"
+            and redemption.scanned_by_vendor_id == vendor.id
+            and can_redeem_shop(db, vendor, shop))
+
+
 def _revoke_redemption(db: Session, redemption_id: int, vendor: models.User,
                        acknowledge_existing: bool = False, force_reason: str | None = None):
     # Discover identity without locking, then use the same customer -> order
     # -> wallet -> redemption order as scan/refund before rechecking state.
-    candidate = (db.query(models.Redemption.wallet_item_id, models.Redemption.shop_id)
+    candidate = (db.query(models.Redemption.wallet_item_id, models.Redemption.shop_id,
+                          models.Redemption.scanned_by_vendor_id)
                  .filter_by(id=redemption_id).first())
     if candidate is None:
         raise errors.redemption_not_found()
-    if force_reason is None and vendor.role != "admin" and candidate.shop_id not in vendor_shop_ids(db, vendor):
+    if force_reason is None and not _can_revoke_redemption(db, vendor, candidate):
         raise errors.forbidden()
     owner = (db.query(models.WalletItem.user_id, models.WalletItem.order_id)
              .filter_by(id=candidate.wallet_item_id).first())
@@ -173,7 +187,7 @@ def _revoke_redemption(db: Session, redemption_id: int, vendor: models.User,
         .with_for_update(key_share=True).populate_existing().first())
     if red is None:
         raise errors.redemption_not_found()
-    if force_reason is None and vendor.role != "admin" and red.shop_id not in vendor_shop_ids(db, vendor):
+    if force_reason is None and not _can_revoke_redemption(db, vendor, red):
         raise errors.forbidden()
     now = _now()
     if red.revoked_at is not None:
@@ -236,7 +250,7 @@ def _revoke_redemption(db: Session, redemption_id: int, vendor: models.User,
 
 @router.post("/redemptions/{redemption_id}/revoke")
 def revoke_redemption(redemption_id: int, acknowledge_existing: bool = False,
-                      vendor: models.User = Depends(require_role("vendor", "admin")),
+                      vendor: models.User = Depends(require_role("vendor", "admin", "merchant-admin")),
                       db: Session = Depends(get_db)):
     return _revoke_redemption(db, redemption_id, vendor, acknowledge_existing)
 
