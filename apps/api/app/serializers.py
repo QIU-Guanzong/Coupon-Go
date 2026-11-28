@@ -5,8 +5,10 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from . import models
+from .cashback_service import dinein_offer_eligible
 from .coupon_gifts import wallet_gift_flags
 from .geo import haversine_km
+from .models_line_b import ShopRating
 
 
 def _json_value(text, default):
@@ -100,6 +102,10 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
         # §3.1 calibre (P1-A compatible): sale_price > 0 = paid coupon.
         "sale_price": float(c.sale_price) if getattr(c, "sale_price", None) is not None else None,
         "is_paid": bool(getattr(c, "sale_price", None) or 0) > 0,
+        "cashback_eligible": bool(
+            shop and shop.is_approved and c.kind == "coupon" and not c.is_points_exchange
+            and c.status == "active"
+            and dinein_offer_eligible(c.sale_price if (c.sale_price or 0) > 0 else c.discount_price)),
         "refund_policy": c.refund_policy or "anytime",
         # §3.4: max claims per user; None (legacy row) = 1.
         "per_user_limit": c.per_user_limit if getattr(c, "per_user_limit", None) else 1,
@@ -124,6 +130,7 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
 
 
 def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
+    rating = None
     if related is None:
         vendor = db.get(models.User, s.vendor_id)
         cat = db.get(models.Category, s.category_id) if s.category_id else None
@@ -131,6 +138,7 @@ def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
         related = (vendor.name if vendor else "", cat.name if cat else "",
                    area.name if area else "",
                    db.query(models.Branch).filter(models.Branch.shop_id == s.id).count())
+        rating = db.get(ShopRating, s.id)
     vendor_name, category_name, area_name, branches = related
     fav = False
     if user_id:
@@ -157,6 +165,8 @@ def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
         "latitude": float(s.latitude) if s.latitude is not None else None,
         "longitude": float(s.longitude) if s.longitude is not None else None,
         "branch_count": branches,
+        "rating": rating.overall if rating else None,
+        "review_count": rating.review_count if rating else 0,
         "is_shop_favorite": fav,
         "is_approved": bool(s.is_approved),
         # Dianping §1.4: merchant-maintained shop profile fields.
@@ -171,6 +181,7 @@ def wallet_item_summary(w: models.WalletItem, c: models.Coupon | None, shop_name
     return {
         "id": w.id,
         "coupon_id": w.coupon_id,
+        "shop_id": c.shop_id if c else None,
         "coupon_name": c.coupon_name if c else "",
         "shop_name": shop_name,
         "coupon_type": c.coupon_type if c else "",

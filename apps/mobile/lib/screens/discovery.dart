@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../language.dart';
 import '../models.dart';
+import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/favorite_control.dart';
 import '../widgets/shop_discovery_card.dart';
+import 'packages.dart' show PackageDetailScreen;
 
 /// Keeps one request alive across rebuilds. A changed filter supplies a new key.
 class RequestView<T> extends StatefulWidget {
@@ -322,7 +324,10 @@ class BranchOffersScreen extends StatelessWidget {
             final map = location.mapUri ?? branch.mapUri;
             final coupons = (details['coupons'] as List? ?? const [])
                 .whereType<Map<String, dynamic>>()
-                .map(Coupon.fromJson);
+                .map(Coupon.fromJson).toList();
+            final packages = (details['packages'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .map(Package.fromJson).toList();
             return ListView(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
@@ -345,19 +350,31 @@ class BranchOffersScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: openShop,
                   ),
-                SectionHeader(title: context.tr('此分店優惠券', 'Coupons at this branch')),
-                if (coupons.isEmpty)
+                if (coupons.isEmpty && packages.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Text(context.tr('此分店暫時沒有優惠券。',
-                        'This branch has no coupons right now.')),
+                    child: Text(context.tr('此分店暫時沒有可用優惠。',
+                        'This branch has no available offers right now.')),
                   ),
+                if (coupons.isNotEmpty)
+                  SectionHeader(title: context.tr('此分店優惠券', 'Coupons at this branch')),
                 for (final coupon in coupons)
                   CouponCard(
                     coupon: coupon,
                     compact: true,
                     branchName: branch.name,
                     onTap: () => onOpenCoupon(coupon),
+                  ),
+                if (packages.isNotEmpty)
+                  SectionHeader(title: context.tr('此分店套餐', 'Packages at this branch')),
+                for (final package in packages)
+                  ListTile(
+                    title: Text(package.name),
+                    subtitle: Text(formatHkd(package.packagePrice)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => PackageDetailScreen(api: api, packageId: package.id),
+                    )),
                   ),
               ],
             );

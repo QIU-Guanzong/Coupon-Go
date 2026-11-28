@@ -64,6 +64,25 @@ class CashbackError(ValueError):
     """Business-rule failure; router maps to 400 with this message."""
 
 
+def _dinein_earning(paid):
+    rate = Decimal(str(config.CASHBACK_DINEIN_RATE))
+    if not 0 < rate <= 1:
+        raise CashbackError("返現比例須在 0–1 之間")
+    earned = money(money(paid) * rate)
+    cap = Decimal(str(config.CASHBACK_MAX_PER_TXN_HKD))
+    return (min(earned, cap) if cap > 0 else earned), rate
+
+
+def dinein_offer_eligible(price) -> bool:
+    if not config.CASHBACK_ENABLED or price is None or price <= 0:
+        return False
+    try:
+        earned, _ = _dinein_earning(price)
+    except CashbackError:
+        return False
+    return earned > 0
+
+
 def _tx_out(db: Session, t: CashbackTransaction) -> dict:
     shop = db.query(models.Shop).filter(models.Shop.id == t.merchant_id).first()
     if t.status == "pending" and t.channel == "dinein":
@@ -91,14 +110,20 @@ def _tx_out(db: Session, t: CashbackTransaction) -> dict:
         "status": t.status,
         "status_text": status_text,
         "funded_by": t.funded_by,
-        "expected_confirm_at": t.expected_confirm_at.isoformat() if t.expected_confirm_at else None,
-        "expires_at": t.expires_at.isoformat() if t.expires_at else None,
+        "expected_confirm_at": _cashback_timestamp(t.expected_confirm_at),
+        "expires_at": _cashback_timestamp(t.expires_at),
         "confirmed_at": t.confirmed_at.isoformat() if t.confirmed_at else None,
         "withdrawn_amount": float(t.withdrawn_amount or 0),
         "remaining_amount": float(money(t.amount) - money(t.withdrawn_amount or 0)),
         "void_reason": t.void_reason,
         "created_at": t.created_at.isoformat() if t.created_at else None,
     }
+
+
+def _cashback_timestamp(value):
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
 
 
 def _withdrawal_out(w: CashbackWithdrawal) -> dict:
@@ -389,13 +414,7 @@ def record_spend(db: Session,
         # nothing. The dine-in unlock above has already run — this
         # valid redemption still unlocks earlier pending earnings.
         return None
-    rate = Decimal(str(config.CASHBACK_DINEIN_RATE))
-    if rate <= 0 or rate > 1:
-        raise CashbackError("返現比例須在 0–1 之間")
-    earned = money(paid * rate)
-    cap = Decimal(str(config.CASHBACK_MAX_PER_TXN_HKD))
-    if cap > 0 and earned > cap:
-        earned = cap
+    earned, rate = _dinein_earning(paid)
     if earned <= 0:
         return None
 

@@ -8,7 +8,7 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/shop_discovery_card.dart';
 import 'customer.dart';
-import 'discovery.dart' show BranchResults;
+import 'discovery.dart' show BranchOffersScreen, BranchResults;
 
 enum _NearbyView { list, map }
 
@@ -35,22 +35,36 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   double _lat = 22.2845;
   double _lng = 114.1580;
-  String _place = '中環';
+  String? _anchorRegion = '中環';
+  int _anchorRevision = 0;
   double _radiusKm = 5;
   List<Shop> _shops = [];
   bool _loading = false;
   int _loadGeneration = 0;
   String? _error;
-  int? _selectedShopId;
+  (int, int?)? _selectedLocation;
   bool _locating = false;
   _NearbyView _view = _NearbyView.list;
   _NearbySort _sort = _NearbySort.distance;
   int? _categoryId;
+  bool _offersOnly = false;
 
   @override
   void initState() {
     super.initState();
+    widget.api.reviewSubmitted.addListener(_onReview);
     _load();
+  }
+
+  @override
+  void dispose() {
+    widget.api.reviewSubmitted.removeListener(_onReview);
+    super.dispose();
+  }
+
+  void _onReview() {
+    final shopId = widget.api.reviewSubmitted.value?.shopId;
+    if (_shops.any((shop) => shop.id == shopId)) _load();
   }
 
   Future<void> _load() async {
@@ -64,7 +78,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
     });
     try {
       final data = await widget.api.nearbyShops(
-          lat: _lat, lng: _lng, radiusKm: _radiusKm, sort: _sort.name);
+          lat: _lat, lng: _lng, radiusKm: _radiusKm, sort: _sort.name,
+          byBranch: true);
       if (!isCurrent()) return;
       setState(() {
         _shops = ((data['shops'] as List?) ?? [])
@@ -80,17 +95,17 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   Future<void> _requestLocation() async {
     if (_locating) return;
-    final generation = _loadGeneration;
+    final generation = _anchorRevision;
     setState(() => _locating = true);
     try {
       final position = await findDiscoveryPosition();
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted || generation != _anchorRevision) return;
       if (position != null) {
         setState(() {
           _lat = position.lat;
           _lng = position.lng;
-          _place = context.tr('我的位置', 'My location');
-          _selectedShopId = null;
+          _anchorRegion = null;
+          _selectedLocation = null;
         });
         await _load();
         return;
@@ -100,7 +115,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     } finally {
       if (mounted) setState(() => _locating = false);
     }
-    if (mounted && generation == _loadGeneration) {
+    if (mounted && generation == _anchorRevision) {
       showCgToast(
           context,
           context.tr('未能取得位置，可手動選擇地區。',
@@ -122,13 +137,31 @@ class _NearbyScreenState extends State<NearbyScreen> {
     ));
   }
 
+  void _openBranch(Shop shop, OfferBranch branch) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => BranchOffersScreen(
+        api: widget.api,
+        branch: branch,
+        openShop: () => _openShop(shop),
+        onOpenCoupon: _openCoupon,
+      ),
+    ));
+  }
+
   Widget _shopCard(Shop shop) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: ShopDiscoveryCard(
           shop: shop,
           apiBaseUrl: widget.api.baseUrl,
-          onOpen: () => _openShop(shop),
-          onOpenBranches: shop.branchCount > 0
+          nearby: true,
+          onOpen: () {
+            if (shop.nearbyBranch case final branch?) {
+              _openBranch(shop, branch);
+            } else {
+              _openShop(shop);
+            }
+          },
+          onOpenBranches: shop.nearbyBranch == null && shop.branchCount > 0
               ? () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => BranchResults(
                       api: widget.api, shopId: shop.id, keyword: shop.name,
@@ -137,23 +170,26 @@ class _NearbyScreenState extends State<NearbyScreen> {
                     ),
                   ))
               : null,
-          selected: shop.id == _selectedShopId,
+          selected: shop.nearbyKey == _selectedLocation,
         ),
       );
 
   Widget _emptyState() {
+    final t = context.tr;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Text('此範圍內暫無商戶'),
+          Text(_offersOnly
+              ? t('此範圍內暫無可用優惠', 'No available offers in this area')
+              : t('此範圍內暫無商戶', 'No shops in this area')),
           const SizedBox(height: 12),
-          ElevatedButton(
+          if (_radiusKm < 10) ElevatedButton(
             onPressed: () {
               setState(() => _radiusKm = 10);
               _load();
             },
-            child: const Text('擴大範圍至 10 公里'),
+            child: Text(t('擴大範圍至 10 公里', 'Expand to 10 km')),
           ),
         ],
       ),
@@ -195,11 +231,12 @@ class _NearbyScreenState extends State<NearbyScreen> {
           if (shop.categoryName.isNotEmpty) id: shop.categoryName,
     };
     final filter = categories.containsKey(_categoryId) ? _categoryId : null;
-    final shops = filter == null
-        ? _shops
-        : _shops.where((shop) => shop.categoryId == filter).toList();
+    final shops = _shops.where((shop) =>
+        (filter == null || shop.categoryId == filter) &&
+        (!_offersOnly || shop.hasCoupon || shop.hasPackage)).toList();
     final selectedShop =
-        shops.where((shop) => shop.id == _selectedShopId).firstOrNull;
+        shops.where((shop) => shop.nearbyKey == _selectedLocation).firstOrNull;
+    final anchor = _anchorRegion;
     return Scaffold(
       appBar: AppBar(title: Text(t('附近商戶', 'Nearby shops'))),
       body: Center(
@@ -212,7 +249,10 @@ class _NearbyScreenState extends State<NearbyScreen> {
                     child: Row(children: [
                       Expanded(
                           child: Text(
-                              '$_place · ${t('直線距離', 'Straight-line distance')}',
+                              anchor == null
+                                  ? t('距離以我的位置為起點', 'Distances from my location')
+                                  : t('距離以所選地區 $anchor 為起點',
+                                      'Distances from selected area: $anchor'),
                               style: Theme.of(context).textTheme.titleMedium)),
                       IconButton(
                         onPressed: _locating ? null : _requestLocation,
@@ -237,14 +277,15 @@ class _NearbyScreenState extends State<NearbyScreen> {
                         final entry = _presets.entries.elementAt(index);
                         return ChoiceChip(
                           label: Text(entry.key),
-                          selected: _place == entry.key,
+                          selected: anchor == entry.key,
                           onSelected: (selected) {
                             if (!selected) return;
                             setState(() {
                               _lat = entry.value.$1;
                               _lng = entry.value.$2;
-                              _place = entry.key;
-                              _selectedShopId = null;
+                              _anchorRegion = entry.key;
+                              _anchorRevision++;
+                              _selectedLocation = null;
                             });
                             _load();
                           },
@@ -293,6 +334,16 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                 child: Text(t('最新', 'Newest'))),
                           ],
                         ),
+                        FilterChip(
+                          label: Text(t('有可用優惠', 'Available offers')),
+                          selected: _offersOnly,
+                          onSelected: (selected) {
+                            setState(() {
+                              _offersOnly = selected;
+                              _selectedLocation = null;
+                            });
+                          },
+                        ),
                         SegmentedButton<_NearbyView>(
                           showSelectedIcon: false,
                           segments: [
@@ -334,7 +385,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                   onSelected: (selected) => setState(() {
                                         _categoryId =
                                             selected ? entry.key : null;
-                                        _selectedShopId = null;
+                                        _selectedLocation = null;
                                       })),
                             ),
                         ],
@@ -358,9 +409,10 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                               shops: shops,
                                               centerLat: _lat,
                                               centerLng: _lng,
-                                              selectedShopId: _selectedShopId,
+                                              usingDevicePosition: anchor == null,
+                                              selectedLocation: _selectedLocation,
                                               onSelect: (s) => setState(
-                                                  () => _selectedShopId = s.id),
+                                                  () => _selectedLocation = s.nearbyKey),
                                             ),
                                           ),
                                           if (selectedShop != null)
@@ -410,19 +462,21 @@ class _MarkerMap extends StatelessWidget {
       {required this.shops,
       required this.centerLat,
       required this.centerLng,
-      required this.selectedShopId,
+      required this.usingDevicePosition,
+      required this.selectedLocation,
       required this.onSelect});
 
   final List<Shop> shops;
   final double centerLat;
   final double centerLng;
-  final int? selectedShopId;
+  final bool usingDevicePosition;
+  final (int, int?)? selectedLocation;
   final void Function(Shop) onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final lats = shops.map((s) => s.latitude ?? centerLat).toList();
-    final lngs = shops.map((s) => s.longitude ?? centerLng).toList();
+    final lats = shops.map((s) => s.nearbyLatitude ?? centerLat).toList();
+    final lngs = shops.map((s) => s.nearbyLongitude ?? centerLng).toList();
     var minLat = [...lats, centerLat].reduce((a, b) => a < b ? a : b);
     var maxLat = [...lats, centerLat].reduce((a, b) => a > b ? a : b);
     var minLng = [...lngs, centerLng].reduce((a, b) => a < b ? a : b);
@@ -467,24 +521,24 @@ class _MarkerMap extends StatelessWidget {
               Positioned(
                 left: px(centerLng),
                 top: py(centerLat),
-                child: const Icon(Icons.my_location,
+                child: Icon(usingDevicePosition ? Icons.my_location : Icons.adjust,
                     color: CgColors.primary, size: 22),
               ),
               for (final s in shops)
-                if (s.latitude != null && s.longitude != null)
+                if (s.nearbyLatitude != null && s.nearbyLongitude != null)
                   Positioned(
-                    left: px(s.longitude!),
-                    top: py(s.latitude!),
+                    left: px(s.nearbyLongitude!),
+                    top: py(s.nearbyLatitude!),
                     child: Semantics(
-                      label: '商戶 ${s.name}',
+                      label: s.nearbyBranch?.name ?? s.name,
                       button: true,
                       child: GestureDetector(
                         onTap: () => onSelect(s),
                         child: Icon(Icons.place,
-                            color: s.id == selectedShopId
+                            color: s.nearbyKey == selectedLocation
                                 ? CgColors.primary
                                 : _categoryColor(s.categoryName),
-                            size: s.id == selectedShopId ? 30 : 24),
+                            size: s.nearbyKey == selectedLocation ? 30 : 24),
                       ),
                     ),
                   ),

@@ -40,6 +40,7 @@ class ShopDiscoveryCard extends StatelessWidget {
     required this.apiBaseUrl,
     required this.onOpen,
     this.onOpenBranches,
+    this.nearby = false,
     this.selected = false,
   });
 
@@ -47,15 +48,27 @@ class ShopDiscoveryCard extends StatelessWidget {
   final String apiBaseUrl;
   final VoidCallback onOpen;
   final VoidCallback? onOpenBranches;
+  final bool nearby;
   final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
-    final map = shopMapsUri(shop);
+    final branch = shop.nearbyBranch;
+    final name = branch?.name ?? shop.name;
+    final address = branch?.address ?? shop.address;
+    final map = branch == null ? shopMapsUri(shop) : branch.mapUri;
+    final km = shop.distanceKm;
+    final distance = km == null ? null : t(
+      formatDistance(km),
+      km < 1 ? '${(km * 1000).round()} m' : '${km.toStringAsFixed(1)} km',
+    );
     final labels = [
       if (shop.categoryName.isNotEmpty) shop.categoryName,
-      if (shop.distanceKm != null) formatDistance(shop.distanceKm),
+      if (distance != null)
+        if (!nearby) distance
+        else if (branch == null) t('商戶直線距離 $distance', 'Merchant straight-line distance $distance')
+        else t('分店直線距離 $distance', 'Branch straight-line distance $distance'),
       if (shop.rating case final rating?)
         '★ ${rating.toStringAsFixed(1)}'
             '${shop.reviewCount > 0 ? ' (${t('${shop.reviewCount} 則評價', '${shop.reviewCount} reviews')})' : ''}',
@@ -75,14 +88,15 @@ class ShopDiscoveryCard extends StatelessWidget {
                 url: shop.image, height: 52, apiBaseUrl: apiBaseUrl),
           ),
         ),
-        title: Text(shop.name,
+        title: Text(name,
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (branch != null && name != shop.name) Text(shop.name),
             if (labels.isNotEmpty) Text(labels.join(' · ')),
-            if (shop.address.isNotEmpty)
-              Text(shop.address, maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (address.isNotEmpty)
+              Text(address, maxLines: 2, overflow: TextOverflow.ellipsis),
             if (shop.hasCoupon || shop.hasPackage)
               Text(
                   [
@@ -101,9 +115,9 @@ class ShopDiscoveryCard extends StatelessWidget {
         trailing: map == null
             ? const Icon(Icons.chevron_right)
             : IconButton(
-                tooltip: shop.latitude != null && shop.longitude != null
-                    ? t('導航至${shop.name}', 'Directions to ${shop.name}')
-                    : t('在地圖查看${shop.name}', 'Show ${shop.name} on map'),
+                tooltip: shop.nearbyLatitude != null && shop.nearbyLongitude != null
+                    ? t('導航至$name', 'Directions to $name')
+                    : t('在地圖查看$name', 'Show $name on map'),
                 icon: const Icon(Icons.directions_outlined),
                 onPressed: () => openShopMap(context, map),
               ),

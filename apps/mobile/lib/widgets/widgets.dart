@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../app_config.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
@@ -58,6 +59,83 @@ class FavoriteGlyph extends StatelessWidget {
   }
 }
 
+class EligibleCashbackBadge extends StatelessWidget {
+  const EligibleCashbackBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => _OfferBadge(
+    label: context.tr('合資格回贈', 'Cashback eligible'),
+    icon: Icons.savings_outlined,
+  );
+}
+
+class VerifiedUseBadge extends StatelessWidget {
+  const VerifiedUseBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => _OfferBadge(
+    label: context.tr('已到店使用', 'Verified in-store use'),
+    icon: Icons.verified_outlined,
+  );
+}
+
+class _OfferBadge extends StatelessWidget {
+  const _OfferBadge({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: colors.onSecondaryContainer),
+          const SizedBox(width: 4),
+          Flexible(child: Text(label, style: TextStyle(
+            color: colors.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w600,
+          ))),
+        ]),
+      ),
+    );
+  }
+}
+
+class DineInCashbackTerms extends StatelessWidget {
+  const DineInCashbackTerms({super.key, required this.api, this.payAtStore = false});
+
+  final ApiClient api;
+  final bool payAtStore;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<AppConfig>(
+    valueListenable: api.appConfig,
+    builder: (context, rules, _) {
+      final days = rules.cashbackUnlockDays;
+      final terms = [
+        payAtStore
+            ? context.tr('回贈按用券後的到店優惠價計算。',
+                'Cashback is based on the in-store price after applying this coupon.')
+            : context.tr('回贈按折扣後實付金額計算，使用優惠券後入帳為待解鎖。',
+                'Cashback is based on the amount paid after discounts and is pending after redemption.'),
+        if (days != null)
+          context.tr('用券後 $days 天內在同一商戶再次消費並用券，即可解鎖這筆回贈。',
+              'Redeem another offer after shopping at the same merchant within $days days to unlock this cashback.')
+        else
+          context.tr('請在解鎖期限內到同一商戶再次消費並用券。期限可在回贈錢包查看。',
+              'Redeem another offer after shopping at the same merchant by the deadline in your cashback wallet.'),
+      ];
+      return Text(terms.join(' '), style: Theme.of(context).textTheme.bodySmall);
+    },
+  );
+}
+
 /// Two-column coupon card (home grid / lists). Photo on top, name, price row
 /// (discount large, original struck through), orange CTA, heart top-right.
 class OfferCardSummary extends StatelessWidget {
@@ -68,10 +146,12 @@ class OfferCardSummary extends StatelessWidget {
     this.originalPrice,
     this.location = '',
     this.condition = '',
+    this.cashbackEligible = false,
   });
 
   final String title, price, location, condition;
   final double? originalPrice;
+  final bool cashbackEligible;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -94,6 +174,8 @@ class OfferCardSummary extends StatelessWidget {
                   Text(formatHkd(original),
                       style: const TextStyle(color: CgColors.textSecondary,
                           fontSize: 12, decoration: TextDecoration.lineThrough)),
+                if (cashbackEnabled && cashbackEligible)
+                  const EligibleCashbackBadge(),
               ],
             ),
           ],
@@ -163,6 +245,7 @@ class CouponCard extends StatelessWidget {
             }
           : context.tr(coupon.amountText, coupon.amountTextEnglish),
       originalPrice: coupon.comparableOriginalPrice,
+      cashbackEligible: coupon.cashbackEligible,
       location: location,
       condition: condition,
     );

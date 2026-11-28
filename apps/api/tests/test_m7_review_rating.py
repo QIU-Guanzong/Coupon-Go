@@ -196,6 +196,13 @@ def test_m7_revoke_claws_back_review_points_and_hides_review(client):
     review_id = r.json()["review"]["id"]
     assert _balance(client, h) == bal_after_redeem + 15
     assert _rating(client, 1)["review_count"] == rating_before["review_count"] + 1
+    details = client.get("/api/v3/shop-details", params={"shop_id": 1}).json()
+    assert details["shop"]["review_count"] == rating_before["review_count"] + 1
+    assert details["shop"]["rating"] == _rating(client, 1)["overall"]
+    assert details["latest_reviews"][0]["content"] == _review_body(wid)["content"]
+    assert details["latest_reviews"][0]["verified_use"] is True
+    public = client.get("/api/v3/shops/1/reviews").json()["reviews"]
+    assert public[0]["id"] == review_id and public[0]["verified_use"] is True
 
     r = client.post(f"/api/v3/redemptions/{rid}/revoke", headers=vh)
     assert r.status_code == 200, r.text
@@ -204,6 +211,9 @@ def test_m7_revoke_claws_back_review_points_and_hides_review(client):
     assert r.json()["review"]["review_id"] == review_id
     assert r.json()["review"]["points_clawed_back"] == 15
     assert r.json()["review"]["status"] == "hidden"
+    details = client.get("/api/v3/shop-details", params={"shop_id": 1}).json()
+    assert details["shop"]["review_count"] == rating_before["review_count"]
+    assert len(details["latest_reviews"]) == min(3, rating_before["review_count"])
     # points: +15 review points AND +20 redeem points are both reversed
     assert _balance(client, h) == bal_after_redeem - 20
     # the ledger shows the clawback row (same book as the redeem reversal)

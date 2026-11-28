@@ -13,6 +13,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/wallet_updates.dart';
+import 'customer.dart' show CouponDetailScreen, ShopDetailScreen;
 
 /// UI_SPEC §5 — 返現：餘額、明細、提現、提現記錄、漏記申訴。
 ///
@@ -25,8 +26,6 @@ import '../widgets/wallet_updates.dart';
 /// * 註冊姓名無接口可取（登錄接口只返回 token / user_id / role /
 ///   email）：提現只校驗姓名必填；註冊姓名可傳入時才比對一致性。
 /// 用戶端不調用已刪除的記返現接口（FIX-2）；返現只由核銷產生。
-/// 核銷成功頁不編返現金額：/new-scan-coupon 不返回返現金額字段，
-/// account.dart 的核銷成功頁已只寫「本次消費的返現待確認」，保持不變。
 class CashbackLimits {
   /// 兜底默認值（與後端 config 一致）；接口返回字段時以接口值為準。
   static const double minWithdrawHkd = 50;
@@ -36,15 +35,6 @@ class CashbackLimits {
 }
 
 String _dateYmd(DateTime d) => '${d.year}年${d.month}月${d.day}日';
-
-String _monthDay(DateTime d) => '${d.month}月${d.day}日';
-
-/// 線下 pending 剩餘天數（向上取整；當天到期為 0）。
-int _daysLeft(DateTime expiresAt) {
-  final hours = expiresAt.difference(DateTime.now()).inHours;
-  if (hours <= 0) return 0;
-  return (hours / 24).ceil();
-}
 
 Color _positiveColor(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -272,7 +262,8 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
         _unreconciled = (data['withdrawal_unreconciled'] as num?)?.toDouble() ?? 0;
         _held = (data['withdrawal_held'] as num?)?.toDouble() ?? 0;
         _paid = (data['withdrawal_paid'] as num?)?.toDouble() ?? 0;
-        _pending = (data['pending_balance'] as num?)?.toDouble() ?? 0;
+        _pending = ((data['pending_balance'] as num?)?.toDouble() ?? 0) +
+            ((data['tracked_balance'] as num?)?.toDouble() ?? 0);
         _adjustment = (data['adjustment_total'] as num?)?.toDouble() ?? 0;
         _totalEarned = (data['total_earned'] as num?)?.toDouble() ?? 0;
         _minWithdraw = (data['min_withdraw_hkd'] as num?)?.toDouble() ??
@@ -322,6 +313,22 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
 
   bool get _canWithdraw => _withdrawable >= _minWithdraw;
 
+  Future<void> _openMerchantOffers(CashbackTransaction transaction) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => ShopDetailScreen(
+        api: widget.api,
+        shop: Shop.fromJson({
+          'shop_id': transaction.merchantId,
+          'shop_name': transaction.shopName,
+        }),
+        onOpenCoupon: (coupon) => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
+        )),
+      ),
+    ));
+    if (mounted) await _load(quiet: true);
+  }
+
   Future<void> _openWithdraw() async {
     await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => WithdrawScreen(
@@ -329,13 +336,13 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
             balance: _withdrawable,
             minWithdrawHkd: _minWithdraw,
             dailyWithdrawLimitHkd: _dailyLimit)));
-    _load();
+    if (mounted) await _load();
   }
 
   Future<void> _openMissing() async {
     await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => MissingCashbackScreen(api: widget.api)));
-    _load();
+    if (mounted) await _load();
   }
 
   @override
@@ -419,7 +426,14 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
                   onAction: () => Navigator.of(context).pushNamed('/nearby'),
                 )
               else
-                ..._shown.map((t) => _TxnCard(txn: t)),
+                for (final txn in _shown)
+                  _TxnCard(
+                    txn: txn,
+                    onOpenOffers: txn.status == 'pending' &&
+                            txn.channel == 'dinein' && txn.merchantId > 0
+                        ? () => _openMerchantOffers(txn)
+                        : null,
+                  ),
             ],
           ],
         ),
@@ -443,8 +457,8 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('可提現',
-                      style: TextStyle(color: CgColors.textSecondary)),
+                  Text(context.tr('可提現', 'Available to withdraw'),
+                      style: const TextStyle(color: CgColors.textSecondary)),
                   const SizedBox(height: 4),
                   Text(formatHkd(_withdrawable),
                       style: amountStyle(_positiveColor(context))),
@@ -459,8 +473,8 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('待確認',
-                      style: TextStyle(color: CgColors.textSecondary)),
+                  Text(context.tr('待確認或解鎖', 'Pending or locked'),
+                      style: const TextStyle(color: CgColors.textSecondary)),
                   const SizedBox(height: 4),
                   Text(formatHkd(_pending),
                       style: amountStyle(_pendingColor(context))),
@@ -489,8 +503,8 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
             child: Padding(
               padding: const EdgeInsets.only(top: 10, bottom: 10),
               child: Text(context.tr(
-                '$days 天內在同一商戶再次消費，上一筆返現即到帳。',
-                'Shop again at the same merchant within $days days to unlock the previous cashback.'),
+                '到店用券後 $days 天內，再到同一商戶消費並用券，待解鎖回贈便會轉為可提現。',
+                'Redeem another offer at the same merchant within $days days of your visit to move locked cashback to your withdrawable balance.'),
                   style: const TextStyle(fontSize: 13)),
             ),
           ),
@@ -536,24 +550,28 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
 
 /// 返現明細行（UI_SPEC §5.1）：商戶名、消費日期、返現金額、狀態膠囊。
 class _TxnCard extends StatelessWidget {
-  const _TxnCard({required this.txn});
+  const _TxnCard({required this.txn, this.onOpenOffers});
 
   final CashbackTransaction txn;
+  final VoidCallback? onOpenOffers;
 
-  String get _capsuleLabel {
+  bool get _awaitingVisit => txn.status == 'pending' && txn.channel == 'dinein';
+
+  String _capsuleLabel(BuildContext context) {
+    final t = context.tr;
     switch (txn.status) {
       case 'pending':
       case 'tracked':
-        return txn.channel == 'dinein' ? '再來一次即可到帳' : '待確認';
+        return _awaitingVisit ? t('待解鎖', 'Locked') : t('待確認', 'Pending confirmation');
       case 'confirmed':
       case 'withdrawable':
-        return '可提現';
+        return t('可提現', 'Withdrawable');
       case 'withdrawn':
-        return '已撥作提現';
+        return t('已撥作提現', 'Allocated to withdrawal');
       case 'void':
-        return '已失效';
+        return t('已失效', 'Voided');
       default:
-        return txn.statusText.isEmpty ? '待確認' : txn.statusText;
+        return txn.statusText.isEmpty ? t('待確認', 'Pending confirmation') : txn.statusText;
     }
   }
 
@@ -572,17 +590,22 @@ class _TxnCard extends StatelessWidget {
   }
 
   /// 狀態補充行：線下 pending 倒計時 / 線上 pending 預計到帳日 / 失效原因。
-  String? get _detailLine {
-    if ((txn.status == 'pending' || txn.status == 'tracked')) {
-      if (txn.channel == 'dinein') {
-        final exp = txn.expiresAt;
-        if (exp == null) return null;
-        final days = _daysLeft(exp);
-        return days <= 0 ? '今天到期' : '還剩 $days 天';
-      }
-      final exp = txn.expectedConfirmAt;
-      if (exp != null) return '預計 ${_monthDay(exp)} 到帳';
-      return null;
+  String? _detailLine(BuildContext context) {
+    final t = context.tr;
+    if (_awaitingVisit) {
+      final deadline = txn.expiresAt?.toUtc().add(const Duration(hours: 8));
+      final visit = t('到同一商戶再次消費並用券，即可解鎖。',
+          'Redeem another offer at the same merchant to unlock this cashback.');
+      if (deadline == null) return visit;
+      final day = deadline.toIso8601String().split('T').first;
+      final time = '${deadline.hour.toString().padLeft(2, '0')}:${deadline.minute.toString().padLeft(2, '0')}';
+      return t('請於 $day $time（香港時間）前$visit',
+          '$visit Deadline: $day $time Hong Kong time.');
+    }
+    if ((txn.status == 'pending' || txn.status == 'tracked') && txn.expectedConfirmAt != null) {
+      final expected = txn.expectedConfirmAt!.toUtc().add(const Duration(hours: 8));
+      final day = expected.toIso8601String().split('T').first;
+      return t('預計 $day 確認後可提現', 'Expected to be confirmed and withdrawable on $day');
     }
     if (txn.status == 'void') return _voidReasonText(txn.voidReason);
     return null;
@@ -590,7 +613,7 @@ class _TxnCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final detail = _detailLine;
+    final detail = _detailLine(context);
     final date = txn.createdAt;
     return Card(
       margin: const EdgeInsets.only(top: 8),
@@ -626,7 +649,7 @@ class _TxnCard extends StatelessWidget {
                   ),
                 ),
                 _StatusCapsule(
-                    label: _capsuleLabel, color: _capsuleColor(context)),
+                    label: _capsuleLabel(context), color: _capsuleColor(context)),
               ],
             ),
             if (detail != null) ...[
@@ -635,6 +658,11 @@ class _TxnCard extends StatelessWidget {
                   style: const TextStyle(
                       color: CgColors.textSecondary, fontSize: 12)),
             ],
+            if (onOpenOffers != null)
+              TextButton(
+                onPressed: onOpenOffers,
+                child: Text(context.tr('查看同商戶優惠', 'View offers from this merchant')),
+              ),
           ],
         ),
       ),

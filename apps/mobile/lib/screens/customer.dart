@@ -663,6 +663,7 @@ class _PackageHomeCard extends StatelessWidget {
               child: OfferCardSummary(
                 title: package.name,
                 price: formatHkd(package.packagePrice),
+                cashbackEligible: package.cashbackEligible,
                 originalPrice: package.originalPrice > package.packagePrice &&
                         package.originalPrice.isFinite
                     ? package.originalPrice : null,
@@ -912,6 +913,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
   bool _openingQr = false;
   WalletItem? _presentableItem;
   int? _remaining, _claimedWalletItemId;
+  bool? _cashbackEligible;
   int _claimRead = 0;
   late int _session;
   late String _purchaseRef;
@@ -1001,6 +1003,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
         _presentationKnown = detail.containsKey('presentable_wallet_item');
         _presentableItem = item;
         _remaining = detail['coupon']?['remaining'] as int?;
+        final eligible = detail['coupon']?['cashback_eligible'];
+        if (eligible is bool) _cashbackEligible = eligible;
       });
     } catch (_) {
       // The claim operation can still confirm ownership if this read failed.
@@ -1038,6 +1042,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     final validDate = c.validTo;
     final validText = validDate?.toLocal().toString().split(' ').first;
     final remaining = _remaining ?? c.remaining;
+    final eligibleCashback = cashbackEnabled && !widget.readOnly &&
+        (_cashbackEligible ?? c.cashbackEligible);
     final benefit = context.tr(c.amountText, c.amountTextEnglish);
     final amount = !c.isPaid ? benefit : switch (c.salePrice) {
       final price? when price > 0 => formatHkd(price),
@@ -1105,6 +1111,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                     style: const TextStyle(
                         decoration: TextDecoration.lineThrough,
                         color: CgColors.textSecondary)),
+              if (eligibleCashback) const EligibleCashbackBadge(),
               if (validDate != null)
                 Chip(label: Text(c.daysLeft > 0
                   ? context.tr('剩 ${c.daysLeft} 日', '${c.daysLeft} days left')
@@ -1115,6 +1122,11 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
           ),
           if (c.isPaid && benefit != c.name && benefit != amount)
             Text(benefit),
+          if (eligibleCashback)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: DineInCashbackTerms(api: widget.api, payAtStore: !c.isPaid),
+            ),
           const Divider(height: 24),
           Text(context.tr('適用分店', 'Valid branches'),
               style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1183,7 +1195,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                           final result = await widget.api.purchasePaidCoupon(c.id, 'card', clientRef: _purchaseRef);
                           final order = PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
                           if (!context.mounted) return;
-                          final done = await showPaymentSheet(context, widget.api, order);
+                          final done = await showPaymentSheet(context, widget.api, order,
+                              cashbackEligible: eligibleCashback);
                           if (done == true && context.mounted) {
                             _purchaseRef = 'coupon-${c.id}-${DateTime.now().microsecondsSinceEpoch}';
                             await Navigator.of(context).push(MaterialPageRoute(
@@ -1338,6 +1351,22 @@ class ShopDetailScreen extends StatefulWidget {
 class _ShopDetailScreenState extends State<ShopDetailScreen> {
   late Future<Map<String, dynamic>> _detail = widget.api.shopDetails(widget.shop.id);
 
+  @override
+  void initState() {
+    super.initState();
+    widget.api.reviewSubmitted.addListener(_onReview);
+  }
+
+  @override
+  void dispose() {
+    widget.api.reviewSubmitted.removeListener(_onReview);
+    super.dispose();
+  }
+
+  void _onReview() {
+    if (widget.api.reviewSubmitted.value?.shopId == widget.shop.id) _reload();
+  }
+
   void _reload() {
     final result = widget.api.shopDetails(widget.shop.id);
     setState(() { _detail = result; });
@@ -1398,6 +1427,12 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
               .map((e) => Coupon.fromJson(e))
               .toList();
           final branches = (data['branches'] as List?) ?? [];
+          final recentReviews = (data['latest_reviews'] as List? ?? const [])
+              .whereType<Map<String, dynamic>>().map(Review.fromJson);
+          final score = shop.rating?.toStringAsFixed(1);
+          void openReviews() => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ShopReviewsScreen(api: api, shop: shop),
+              ));
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -1437,12 +1472,40 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
               ListTile(
                 leading: const Icon(Icons.star, color: CgColors.amber),
                 title: Text(context.tr('評分與評價', 'Ratings and reviews')),
-                subtitle: Text(context.tr('口味、環境及服務', 'Taste, ambience and service')),
+                subtitle: Text(score == null || shop.reviewCount == 0
+                    ? context.tr('暫無評價', 'No reviews yet')
+                    : context.tr('$score / 5 · ${shop.reviewCount} 則評價',
+                        '$score / 5 · ${shop.reviewCount} reviews')),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) =>
-                        ShopReviewsScreen(api: api, shop: shop))),
+                onTap: openReviews,
               ),
+              if (recentReviews.isNotEmpty) ...[
+                Text(context.tr('近期評價', 'Recent reviews'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                for (final review in recentReviews)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${review.userName.isEmpty ? context.tr('顧客', 'Customer') : review.userName}'
+                        ' · ${review.overall.toStringAsFixed(1)} / 5'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (review.verifiedUse) const VerifiedUseBadge(),
+                        if (review.content.isNotEmpty)
+                          Text(review.content, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        if (review.images.isNotEmpty)
+                          Wrap(spacing: 6, runSpacing: 6, children: [
+                            for (final image in review.images.take(3))
+                              SizedBox.square(dimension: 52, child: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: CatalogPhoto(url: image, apiBaseUrl: api.baseUrl),
+                              )),
+                          ]),
+                      ],
+                    ),
+                    onTap: openReviews,
+                  ),
+              ],
               const SizedBox(height: 8),
               if (branches.isNotEmpty) ...[
                 Text(context.tr('分店', 'Branches'),

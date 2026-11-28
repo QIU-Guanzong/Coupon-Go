@@ -131,9 +131,11 @@ void main() {
 
     await tester.pumpWidget(wallet(guest: true));
     await tester.pumpAndSettle();
-    final entry = find.text('返現（可提現）');
+    final entry = find.text('回贈可提現');
+    final action = find.text('查看回贈明細');
     expect(find.byIcon(Icons.chevron_right), findsNothing);
     expect(entry, cashbackEnabled ? findsOneWidget : findsNothing);
+    expect(action, findsNothing);
     if (cashbackEnabled) {
       final guestRow = tester.widget<InkWell>(find.ancestor(
           of: entry, matching: find.byType(InkWell)).first);
@@ -145,6 +147,7 @@ void main() {
     expect(find.byIcon(Icons.chevron_right),
         cashbackEnabled ? findsOneWidget : findsNothing);
     expect(entry, cashbackEnabled ? findsOneWidget : findsNothing);
+    expect(action, cashbackEnabled ? findsOneWidget : findsNothing);
     if (cashbackEnabled) {
       final memberRow = tester.widget<InkWell>(find.ancestor(
           of: entry, matching: find.byType(InkWell)).first);

@@ -113,7 +113,7 @@ def _review_labels(db: Session, review_ids) -> dict:
             .outerjoin(coupon, and_(coupon.id == redemption.coupon_id,
                                     coupon.shop_id == redemption.shop_id,
                                     coupon.kind == "coupon"))
-            .filter(Review.id.in_(review_ids)).all())
+            .filter(Review.id.in_(review_ids), redemption.revoked_at.is_(None)).all())
     # Redemption.scanned_at is produced by the shared naive-UTC clock.
     # HK is UTC+08:00 throughout the operating period of this application.
     hkt = timezone(timedelta(hours=8), "HKT")
@@ -125,7 +125,7 @@ def _review_labels(db: Session, review_ids) -> dict:
             scanned_at = scanned_at.replace(tzinfo=timezone.utc)
         return scanned_at.astimezone(hkt).date().isoformat()
 
-    return {rid: {"coupon_name": (name or "").strip() or None,
+    return {rid: {"verified_use": True, "coupon_name": (name or "").strip() or None,
                   "redeemed_on": day(scanned_at)}
             for rid, scanned_at, name in rows}
 
@@ -163,12 +163,37 @@ def review_out(db: Session, r: Review, helpful_counts=None,
     }
 
 
+def _public_reviews_out(db, rows, user_id=None):
+    ids = [row.id for row in rows]
+    counts = _helpful_counts(db, ids)
+    helped = _helped_ids(db, ids, user_id)
+    names = _review_user_names(db, rows)
+    labels = _review_labels(db, ids)
+    return [
+        {**review_out(db, row, counts, helped, user_names=names),
+         **labels.get(row.id, {"verified_use": False, "coupon_name": None, "redeemed_on": None})}
+        for row in rows
+    ]
+
+
+def recent_shop_reviews(db, shop_id):
+    rows = (db.query(Review).filter_by(shop_id=shop_id, status="visible")
+            .order_by(Review.created_at.desc(), Review.id.desc()).limit(3).all())
+    names = _review_user_names(db, rows)
+    receipts = _review_labels(db, [row.id for row in rows])
+    return [{"user_name": names.get(row.user_id, ""), "overall": row.overall,
+             "content": row.content or "", "images": row.images_list,
+             "verified_use": row.id in receipts} for row in rows]
+
+
 def recompute_rating(db: Session, shop_id: int) -> ShopRating:
     """Rebuild the ShopRating row from all visible reviews (M7).
 
     Points and stars are decoupled: every visible review counts,
     whether or not it took the review points.
     """
+    # A shop's concurrent submissions and reversals share one aggregate.
+    db.query(models.Shop.id).filter_by(id=shop_id).with_for_update(key_share=True).one()
     counted = (db.query(Review)
                .filter(Review.shop_id == shop_id,
                        Review.status == "visible").all())
@@ -346,20 +371,10 @@ def list_shop_reviews(shop_id: int, page: int = Query(1, ge=1),
     if has_images:
         all_reviews = [r for r in all_reviews if r.images_list]
     out = paginate(all_reviews, page, page_size)
-    page_items = out["items"]
-    ids = [r.id for r in page_items]
-    counts = _helpful_counts(db, ids)
-    helped = _helped_ids(db, ids, user.id if user else None)
-    user_names = _review_user_names(db, page_items)
-    labels = _review_labels(db, ids)
     return {"shop_id": shop_id, "current_page": out["current_page"],
             "total_pages": out["total_pages"], "total": out["total"],
             "rating_distribution": _rating_distribution(db, shop_id),
-            "reviews": [
-                {**review_out(db, r, counts, helped, user_names=user_names),
-                 **labels.get(r.id, {"coupon_name": None, "redeemed_on": None})}
-                for r in page_items
-            ]}
+            "reviews": _public_reviews_out(db, out["items"], user.id if user else None)}
 
 
 def _review_management_shops(db: Session, user: models.User, shop_id: int | None):

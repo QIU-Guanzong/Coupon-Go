@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_client.dart';
+import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
 import '../stripe_test_bridge.dart';
@@ -448,6 +449,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
                       fontFeatures: [FontFeature.tabularFigures()])),
+              if (!_shared && cashbackEnabled && p.cashbackEligible)
+                const EligibleCashbackBadge(),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(formatHkd(p.originalPrice),
@@ -470,6 +473,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 ),
             ],
           ),
+          if (!_shared && cashbackEnabled && p.cashbackEligible)
+            DineInCashbackTerms(api: widget.api),
           const SizedBox(height: 8),
           // 退款规则：固定放价格区下方一行字，来自接口字段，不可退不允许隐藏。
           Container(
@@ -938,6 +943,11 @@ class _PackageCheckoutScreenState extends State<PackageCheckoutScreen> {
                       fontFeatures: [FontFeature.tabularFigures()])),
             ],
           ),
+          if (cashbackEnabled && p.cashbackEligible)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: DineInCashbackTerms(api: widget.api),
+            ),
           const Divider(height: 24),
           Row(
             children: [
@@ -1578,7 +1588,8 @@ class _DetailRow extends StatelessWidget {
 /// 支付页（跳转/对话框）完成后的确认入口：用户在支付页完成支付后
 /// 点「我已完成支付」，调用方随即进入 [PaymentResultScreen] 轮询结果。
 /// 返回 true 表示进入轮询，false/null 表示用户取消，订单留在待支付状态。
-Future<bool?> showPaymentSheet(BuildContext context, ApiClient api, PackageOrder order) async {
+Future<bool?> showPaymentSheet(BuildContext context, ApiClient api, PackageOrder order,
+    {bool cashbackEligible = false}) async {
   if (const bool.fromEnvironment('PUBLIC_TRIAL') && !order.demoPayment) {
     showCgToast(context, context.tr('未能確認訂單，請稍後重試。', 'Could not confirm the order. Try again later.'));
     return false;
@@ -1589,10 +1600,16 @@ Future<bool?> showPaymentSheet(BuildContext context, ApiClient api, PackageOrder
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
       title: Text(ctx.tr('確認訂單', 'Confirm order')),
-      content: Text(ctx.tr(
-        '訂單 #${order.id} · ${formatHkd(order.amount)}\n確認此訂單不會扣款。',
-        'Order #${order.id} · ${formatHkd(order.amount)}\nConfirming this order will not charge you.',
-      )),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(ctx.tr(
+          '訂單 #${order.id} · ${formatHkd(order.amount)}\n確認此訂單不會扣款。',
+          'Order #${order.id} · ${formatHkd(order.amount)}\nConfirming this order will not charge you.',
+        )),
+        if (cashbackEnabled && cashbackEligible) ...[
+          const SizedBox(height: 8),
+          DineInCashbackTerms(api: api),
+        ],
+      ]),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(false),

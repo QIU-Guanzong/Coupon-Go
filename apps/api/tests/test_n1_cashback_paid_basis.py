@@ -207,6 +207,8 @@ def test_free_coupon_with_threshold_earns_nothing(client):
     vh = _vendor_headers(client)
     c = _make_coupon(shop_id=1, min_spend=200, discount_price=None,
                      name="N1 免費券")
+    offer = client.get("/api/v3/coupon-details-new", params={"coupon_id": c}).json()["coupon"]
+    assert offer["cashback_eligible"] is False
     scan = _redeem(client, h, vh, c)
     assert _txns(client, h) == []
     bal = _balances(client, h)

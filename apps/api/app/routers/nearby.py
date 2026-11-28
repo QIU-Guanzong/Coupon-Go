@@ -7,6 +7,8 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..branch_catalog import (coupon_applies_to_branch, live_coupons, live_packages,
+                              package_applies_to_branch)
 from ..database import get_db
 from ..geo import (google_maps_directions_url, google_maps_search_url,
                    haversine_km)
@@ -21,20 +23,22 @@ SORTS = ("distance", "rating", "newest")
 
 def published_shops(db, *, center=None, radius_km=DEFAULT_RADIUS_KM,
                     area_terms=(), category_terms=(), shop_terms=(), offer=None,
-                    sort="distance", limit=None, category_id=None, after_id=0):
+                    sort="distance", limit=None, category_id=None, after_id=0,
+                    by_branch=False):
     """Filter and fetch catalogue metadata together, then rank using exact distance."""
     shop, area, cat = models.Shop, models.Area, models.Category
-    voucher, package = models.Coupon, models.Package
+    voucher, package, branch = models.Coupon, models.Package, models.Branch
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    active_coupons = db.query(voucher.id).filter(
-        voucher.shop_id == shop.id, voucher.status == "active",
-        voucher.valid_from <= now, voucher.valid_to > now, voucher.remaining > 0,
-        voucher.kind != "package", voucher.is_points_exchange.is_(False)).exists()
-    active_packages = db.query(package.id).filter(
-        package.shop_id == shop.id, package.status == "active",
-        package.valid_from <= now, package.valid_to > now, package.stock_left > 0).exists()
-    branches = db.query(func.count(models.Branch.id)).filter(
-        models.Branch.shop_id == shop.id).scalar_subquery()
+    coupons = live_coupons(db, now).filter(
+        voucher.shop_id == shop.id, voucher.remaining > 0, voucher.kind == "coupon")
+    packages = live_packages(db, now).filter(package.shop_id == shop.id)
+    if by_branch:
+        coupons = coupons.filter(or_(branch.id.is_(None),
+                                    coupon_applies_to_branch(voucher.id, branch.id)))
+        packages = packages.filter(package_applies_to_branch(branch.id, allow_merchant_pin=True))
+    active_coupons, active_packages = coupons.exists(), packages.exists()
+    branches = (db.query(func.count(branch.id)).filter(branch.shop_id == shop.id)
+                .correlate(shop).scalar_subquery())
     rows = (db.query(shop, models.User.name, cat.name, area.name, branches,
                      ShopRating.overall, ShopRating.review_count, active_coupons, active_packages)
             .outerjoin(models.User, models.User.id == shop.vendor_id)
@@ -42,18 +46,26 @@ def published_shops(db, *, center=None, radius_km=DEFAULT_RADIUS_KM,
             .outerjoin(area, area.id == shop.area_id)
             .outerjoin(ShopRating, ShopRating.shop_id == shop.id)
             .filter(shop.is_approved.is_(True)))
+    lat_col, lng_col = shop.latitude, shop.longitude
+    if by_branch:
+        # A merchant pin is a fallback only when it has no geocoded branch.
+        rows = rows.outerjoin(branch, and_(branch.shop_id == shop.id,
+                                           branch.latitude.is_not(None),
+                                           branch.longitude.is_not(None))).add_columns(branch)
+        lat_col = func.coalesce(branch.latitude, shop.latitude)
+        lng_col = func.coalesce(branch.longitude, shop.longitude)
     if center is not None:
         lat, lng = center
         # Conservative bounding box before exact Haversine filtering. At the
         # poles or date line, latitude alone remains a safe pre-filter.
         delta_lat = radius_km / 110
-        rows = rows.filter(shop.latitude.between(lat - delta_lat, lat + delta_lat),
-                           shop.longitude.is_not(None))
+        rows = rows.filter(lat_col.between(lat - delta_lat, lat + delta_lat),
+                           lng_col.is_not(None))
         extreme_lat = abs(lat) + delta_lat
         if extreme_lat < 89:
             delta_lng = delta_lat / cos(radians(extreme_lat))
             if -180 < lng - delta_lng <= lng + delta_lng < 180:
-                rows = rows.filter(shop.longitude.between(lng - delta_lng, lng + delta_lng))
+                rows = rows.filter(lng_col.between(lng - delta_lng, lng + delta_lng))
     if category_id is not None:
         rows = rows.filter(shop.category_id == category_id, cat.is_active.is_(True))
     if after_id:
@@ -82,29 +94,38 @@ def published_shops(db, *, center=None, radius_km=DEFAULT_RADIUS_KM,
         if limit is not None:
             rows = rows.limit(limit)
     matches = []
-    for item, vendor, category, district, count, rating, reviews, coupons, packages in rows:
+    for item, vendor, category, district, count, rating, reviews, coupons, packages, *locations in rows:
+        location = locations[0] if locations else None
+        pin = location or item
         distance = None
         if center is not None:
-            distance = haversine_km(*center, float(item.latitude), float(item.longitude))
+            distance = haversine_km(*center, float(pin.latitude), float(pin.longitude))
             if distance > radius_km:
                 continue
-        matches.append((item, (vendor, category, district, count), rating, reviews, coupons, packages, distance))
+        matches.append((item, (vendor, category, district, count), rating, reviews,
+                        coupons, packages, location, distance))
     if center is not None:
-        matches.sort(key=lambda row: (row[-1], row[0].id))
+        matches.sort(key=lambda row: (row[-1], row[0].id, row[-2].id if row[-2] else 0))
     if sort == "rating":
         matches.sort(key=lambda row: (row[2] is None, -(row[2] or 0)))
     elif sort == "newest":
         matches.sort(key=lambda row: row[0].created_at or datetime.min, reverse=True)
 
     out = []
-    for item, related, rating, reviews, coupons, packages, distance in matches[:limit]:
+    for item, related, rating, reviews, coupons, packages, location, distance in matches[:limit]:
         result = shop_out(db, item, related=related)
         result.update(rating=rating, review_count=reviews or 0,
                       distance_km=round(distance, 2) if distance is not None else None,
                       has_coupons=bool(coupons), has_packages=bool(packages),
                       created_at=item.created_at.isoformat() if item.created_at else None)
-        if item.latitude is not None and item.longitude is not None:
-            lat, lng = float(item.latitude), float(item.longitude)
+        if location is not None:
+            result["branch"] = {"branch_id": location.id, "branch_name": location.name,
+                                "address": location.address or "",
+                                "latitude": float(location.latitude),
+                                "longitude": float(location.longitude)}
+        pin = location or item
+        if pin.latitude is not None and pin.longitude is not None:
+            lat, lng = float(pin.latitude), float(pin.longitude)
             result.update(google_maps_url=google_maps_search_url(lat, lng),
                           directions_url=google_maps_directions_url(lat, lng))
         out.append(result)
@@ -125,14 +146,16 @@ def discover_shops(category_id: int = Query(..., gt=0), after_id: int = Query(0,
 @router.get("/nearby-shops")
 def nearby_shops(lat: float = Query(None), lng: float = Query(None),
                  radius_km: float = Query(DEFAULT_RADIUS_KM, gt=0, le=MAX_RADIUS_KM),
-                 sort: str = Query("distance"), db: Session = Depends(get_db)):
+                 sort: str = Query("distance"), by_branch: bool = Query(False),
+                 offers_only: bool = Query(False), db: Session = Depends(get_db)):
     if lat is None or lng is None:
         raise HTTPException(status_code=400, detail="需要定位（lat/lng）才能列出附近商户")
     if sort not in SORTS:
         raise HTTPException(status_code=400, detail="sort 只支援 distance / rating / newest")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         raise HTTPException(status_code=400, detail="經緯度超出範圍")
-    shops = published_shops(db, center=(lat, lng), radius_km=radius_km, sort=sort)
+    shops = published_shops(db, center=(lat, lng), radius_km=radius_km, sort=sort,
+                            by_branch=by_branch, offer="any" if offers_only else None)
     return {"center": {"lat": lat, "lng": lng}, "radius_km": radius_km,
             "sort": sort, "total": len(shops), "shops": shops}
 

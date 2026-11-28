@@ -33,7 +33,9 @@ class _NearbyApi extends ApiClient {
     required double lng,
     double radiusKm = 10,
     String sort = 'distance',
+    bool byBranch = false,
   }) {
+    expect(byBranch, isTrue);
     final request = Completer<Map<String, dynamic>>();
     requests.add(request);
     return request.future;
@@ -173,6 +175,42 @@ void main() {
     expect(find.byTooltip('在地圖查看附近商戶'), findsOneWidget);
     await tester.tap(find.text('分店優惠'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('中環店'));
+    await tester.pumpAndSettle();
+    expect(find.text('中環店茶飲券'), findsOneWidget);
+  });
+
+  testWidgets('the area anchor remains explicit without permission and the filter selects eligible branches',
+      (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(locationChannel, (call) async {
+      expect(call.method, 'checkPermission');
+      return 1; // deniedForever
+    });
+    final api = await open(tester);
+    api.requests.single.complete({
+      'shops': [
+        {
+          'shop_id': 1, 'shop_name': '茶室', 'distance_km': 0.5, 'has_coupons': true,
+          'branch': {'branch_id': 5, 'branch_name': '中環店', 'address': '皇后大道中'},
+        },
+        {
+          'shop_id': 1, 'shop_name': '茶室', 'distance_km': 0.7,
+          'branch': {'branch_id': 6, 'branch_name': '上環店'},
+        },
+      ],
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('上環店'), findsOneWidget);
+    expect(find.textContaining('分店直線距離 500 米'), findsOneWidget);
+    await tester.tap(find.byTooltip('使用我的位置'));
+    await tester.pumpAndSettle();
+    expect(find.text('距離以所選地區 中環 為起點'), findsOneWidget);
+    expect(api.requests, hasLength(1));
+
+    await tester.tap(find.text('有可用優惠'));
+    await tester.pumpAndSettle();
+    expect(find.text('上環店'), findsNothing);
     await tester.tap(find.text('中環店'));
     await tester.pumpAndSettle();
     expect(find.text('中環店茶飲券'), findsOneWidget);

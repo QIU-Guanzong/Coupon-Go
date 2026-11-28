@@ -17,6 +17,7 @@ class Coupon {
         discountPrice = (j['discount_price'] as num?)?.toDouble(),
         salePrice = (j['sale_price'] as num?)?.toDouble(),
         isPaid = j['is_paid'] == true || ((j['sale_price'] as num?) ?? 0) > 0,
+        cashbackEligible = j['cashback_eligible'] == true,
         regularPrice = (j['regular_price'] as num?)?.toDouble(),
         minSpend = (j['min_spend'] as num?)?.toDouble() ?? 0,
         image = j['image'] as String? ?? '',
@@ -57,6 +58,7 @@ class Coupon {
   final double? discountPrice;
   final double? salePrice;
   final bool isPaid;
+  final bool cashbackEligible;
   final double? regularPrice;
   final double minSpend;
   final String image;
@@ -178,6 +180,9 @@ class Shop {
         latitude = (j['latitude'] as num?)?.toDouble(),
         longitude = (j['longitude'] as num?)?.toDouble(),
         distanceKm = (j['distance_km'] as num?)?.toDouble(),
+        nearbyBranch = j['branch'] is Map<String, dynamic>
+            ? OfferBranch.fromJson(j['branch'] as Map<String, dynamic>)
+            : null,
         branchCount = j['branch_count'] as int? ?? 0,
         isFavorite = j['is_shop_favorite'] as bool? ?? false,
         // Gap 8: /nearby-shops now sends rating / has_coupons /
@@ -206,6 +211,10 @@ class Shop {
   final double? latitude; // line A: map position (null = no coordinates)
   final double? longitude;
   final double? distanceKm; // line A: Haversine distance from /nearby-shops
+  final OfferBranch? nearbyBranch;
+  (int, int?) get nearbyKey => (id, nearbyBranch?.id);
+  double? get nearbyLatitude => nearbyBranch?.latitude ?? latitude;
+  double? get nearbyLongitude => nearbyBranch?.longitude ?? longitude;
   final int branchCount;
   final bool isFavorite;
   final double? rating; // UI_SPEC §6: overall stars, when the server sends it
@@ -219,6 +228,7 @@ class WalletItem {
   WalletItem.fromJson(Map<String, dynamic> j)
       : id = j['id'] as int? ?? 0,
         couponId = j['coupon_id'] as int? ?? 0,
+        shopId = j['shop_id'] as int? ?? 0,
         couponName = j['coupon_name'] as String? ?? '',
         shopName = j['shop_name'] as String? ?? '',
         type = j['coupon_type'] as String? ?? '',
@@ -242,6 +252,7 @@ class WalletItem {
 
   final int id;
   final int couponId;
+  final int shopId;
   final String couponName;
   final String shopName;
   final String type;
@@ -316,6 +327,8 @@ class Review {
         replyEdited = j['reply_edited'] == true,
         couponName = j['coupon_name'] as String?,
         redeemedOn = _reviewCalendarDate(j['redeemed_on']),
+        verifiedUse = j['verified_use'] == true ||
+            (!j.containsKey('verified_use') && _reviewCalendarDate(j['redeemed_on']) != null),
         createdAt = _reviewInstant(j['created_at']),
         helpfulCount = j['helpful_count'] as int? ?? 0,
         // Gap 9: whether the current user voted this review helpful.
@@ -339,6 +352,7 @@ class Review {
   final bool replyEdited;
   final String? couponName;
   final String? redeemedOn;
+  final bool verifiedUse;
   final DateTime? createdAt;
   final int helpfulCount; // Gap 9: server-side vote count, drives "最有用"
   final bool helpedByMe; // Gap 9: current user already voted this review
@@ -749,6 +763,7 @@ class Package {
         personCount = j['person_count'] as int? ?? 2,
         originalPrice = (j['original_price'] as num?)?.toDouble() ?? 0,
         packagePrice = (j['package_price'] as num?)?.toDouble() ?? 0,
+        cashbackEligible = j['cashback_eligible'] == true,
         saveAmount = (j['save_amount'] as num?)?.toDouble() ?? 0,
         savePercent = (j['save_percent'] as num?)?.toDouble() ?? 0,
         validFrom = DateTime.tryParse(j['valid_from'] as String? ?? ''),
@@ -812,6 +827,7 @@ class Package {
   final int personCount;
   final double originalPrice;
   final double packagePrice;
+  final bool cashbackEligible;
   final double saveAmount;
   final double savePercent;
   final DateTime? validFrom;

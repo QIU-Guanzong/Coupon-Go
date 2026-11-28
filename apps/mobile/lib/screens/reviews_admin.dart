@@ -144,6 +144,9 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
       );
       if (!mounted || !current()) return;
       final review = data['review'];
+      if (review is Map && review['shop_id'] is int && review['id'] is int) {
+        api.reviewSubmitted.value = (shopId: review['shop_id'], reviewId: review['id']);
+      }
       final points = widget.api.appConfig.value.pointsReview;
       final awarded = review is Map && review['points_given'] == true;
       final pointsLine = awarded && points != null && points > 0
@@ -192,7 +195,7 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
             maxLines: 4,
             maxLength: 500,
             decoration: InputDecoration(
-                hintText: context.tr('分享你的體驗…（最多 500 字）', 'Share your visit (up to 500 characters)…'),
+                hintText: context.tr('寫幾句到店體驗（選填）', 'Share a few words about your visit (optional)'),
                 border: const OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
@@ -209,7 +212,7 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
             onPressed: _submitting ? null : _pickImages,
             icon: const Icon(Icons.photo_library),
             label: Text(_pickedBytes.isEmpty
-                ? context.tr('選擇圖片（最多 6 張）', 'Choose up to 6 photos')
+                ? context.tr('加入照片（選填，最多 6 張）', 'Add photos (optional, up to 6)')
                 : context.tr('已選 ${_pickedBytes.length} 張（最多 6 張）', '${_pickedBytes.length} of 6 selected')),
           ),
           if (!publicTrial && _pickedBytes.isNotEmpty) ...[
@@ -427,14 +430,20 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
   }
 
   Widget? _verifiedUse(Review review) {
+    if (!review.verifiedUse) return null;
     final coupon = review.couponName?.trim();
     final redeemedOn = review.redeemedOn;
-    if ((coupon == null || coupon.isEmpty) && redeemedOn == null) return null;
-    return Text([
-      context.tr('已核銷', 'Redeemed'),
+    final receipt = [
       if (coupon != null && coupon.isNotEmpty) coupon,
       if (redeemedOn != null) redeemedOn,
-    ].join(' · '), style: Theme.of(context).textTheme.bodySmall);
+    ].join(' · ');
+    return Wrap(spacing: 6, runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center, children: [
+        const VerifiedUseBadge(),
+        if (receipt.isNotEmpty)
+          Text(receipt, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
   }
 
   @override

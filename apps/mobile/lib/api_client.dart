@@ -7,7 +7,7 @@ import 'app_config.dart';
 import 'feature_flags.dart';
 import 'vendor_coupon_lifecycle.dart';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +42,7 @@ class ApiClient extends ChangeNotifier {
 
   final String baseUrl;
   late final appConfig = AppConfigStore(() => get('/app-config'));
+  final reviewSubmitted = ValueNotifier<({int shopId, int reviewId})?>(null);
   String? _token;
   int _sessionRevision = 0;
   int get sessionRevision => _sessionRevision;
@@ -250,6 +251,7 @@ class ApiClient extends ChangeNotifier {
   @override
   void dispose() {
     appConfig.dispose();
+    reviewSubmitted.dispose();
     super.dispose();
   }
 
@@ -579,12 +581,14 @@ class ApiClient extends ChangeNotifier {
           {required double lat,
           required double lng,
           double radiusKm = 10,
-          String sort = 'distance'}) async =>
+          String sort = 'distance',
+          bool byBranch = false}) async =>
       get('/nearby-shops', query: {
         'lat': '$lat',
         'lng': '$lng',
         'radius_km': '$radiusKm',
         'sort': sort,
+        if (byBranch) 'by_branch': 'true',
       });
   Future<Map<String, dynamic>> shopMap(int shopId) async =>
       get('/shops/$shopId/map');

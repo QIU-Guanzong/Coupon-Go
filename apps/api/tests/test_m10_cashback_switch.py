@@ -160,7 +160,10 @@ def test_switch_off_redemption_creates_no_cashback(client, monkeypatch):
     monkeypatch.setattr(config, "CASHBACK_ENABLED", False)
     h = _register_and_login(client, "m10-off-alice@example.com")
     vh = _vendor_headers(client)
-    scan = _redeem(client, h, vh, _make_coupon())
+    coupon_id = _make_coupon()
+    offer = client.get("/api/v3/coupon-details-new", params={"coupon_id": coupon_id}).json()["coupon"]
+    assert offer["cashback_eligible"] is False
+    scan = _redeem(client, h, vh, coupon_id)
     # The redemption itself succeeds; only the cashback credit is skipped.
     db = TestingSession()
     try:
@@ -182,13 +185,17 @@ def test_switch_on_redemption_credits_as_before(client, monkeypatch):
     monkeypatch.setattr(config, "CASHBACK_ENABLED", True)
     h = _register_and_login(client, "m10-on-bob@example.com")
     vh = _vendor_headers(client)
-    scan = _redeem(client, h, vh, _make_coupon())
+    coupon_id = _make_coupon()
+    offer = client.get("/api/v3/coupon-details-new", params={"coupon_id": coupon_id}).json()["coupon"]
+    assert offer["cashback_eligible"] is True
+    scan = _redeem(client, h, vh, coupon_id)
     txns = _txns(client, h)
     assert len(txns) == 1, txns
     t = txns[0]
     assert t["redemption_id"] == scan["redemption_id"]
     assert t["amount"] == 50.0 and t["rate"] == 0.05
     assert t["status"] == "pending" and t["merchant_id"] == 1
+    assert datetime.fromisoformat(t["expires_at"]).utcoffset() == timedelta(0)
     bal = _balances(client, h)
     assert bal["pending_balance"] == 50.0 and bal["total_earned"] == 50.0
 

@@ -394,10 +394,11 @@ void main() {
         ShopReviewsScreen(
             api: api, shop: Shop.fromJson({'id': 11, 'shop_name': 'Central'})));
     await tester.scrollUntilVisible(
-      find.text('Redeemed · Autumn offer · 2026-11-12'),
+      find.text('Autumn offer · 2026-11-12'),
       180,
     );
-    expect(find.text('Redeemed · Autumn offer · 2026-11-12'), findsOneWidget);
+    expect(find.text('Autumn offer · 2026-11-12'), findsOneWidget);
+    expect(find.text('Verified in-store use'), findsOneWidget);
     expect(find.textContaining('16:30'), findsNothing);
   });
 
@@ -415,7 +416,7 @@ void main() {
     expect(find.text('Merchant reply · 2026-11-25'), findsOneWidget);
     expect(find.text('Earlier reply'), findsOneWidget);
     expect(find.text('Review 999 for shop 11'), findsNothing);
-    expect(find.textContaining('Redeemed ·'), findsNothing);
+    expect(find.text('Verified in-store use'), findsNothing);
     expect(find.textContaining('(edited)'), findsNothing);
     expect(tester.takeException(), isNull);
   });

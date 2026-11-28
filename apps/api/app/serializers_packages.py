@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import config, models
+from .cashback_service import dinein_offer_eligible
 from .package_templates import current_package_coupon
 from .order_allocation import wallet_order_consistent
 from .models_line_b import Review, ShopRating
@@ -129,6 +130,9 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
         "person_count": p.person_count,
         "original_price": original,
         "package_price": price,
+        "cashback_eligible": bool(
+            shop and shop.is_approved and coupon and p.status == "active"
+            and dinein_offer_eligible(p.package_price)),
         "save_amount": round(save, 2),
         "save_percent": round(save / original * 100, 1) if original else 0,
         "valid_from": p.valid_from,

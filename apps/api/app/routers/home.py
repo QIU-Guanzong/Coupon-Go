@@ -11,11 +11,15 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .. import config, models
+from ..branch_catalog import (coupon_applies_to_branch, live_coupons, live_packages,
+                              package_applies_to_branch)
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
 from ..serializers import coupon_branches_out, coupon_out, coupon_time_slots, shop_out, wallet_item_summary
+from ..serializers_packages import package_out
 from ..timeutil import utcnow as _now
 from .nearby import published_shops
+from .reviews import recent_shop_reviews
 
 router = APIRouter()
 
@@ -24,12 +28,7 @@ def _active_coupons(db: Session):
     # §3.3: only live coupons — active AND inside their validity
     # window. Scheduled (approved, valid_from in the future) and
     # legacy active-but-early rows never appear on public lists.
-    return db.query(models.Coupon).filter(
-        models.Coupon.status == "active",
-        models.Coupon.valid_from <= _now(),
-        models.Coupon.valid_to > _now(),
-        models.Coupon.is_points_exchange.is_(False),
-    )
+    return live_coupons(db, _now())
 
 
 def _optional_user(db: Session, authorization: str = None):
@@ -200,6 +199,7 @@ def shop_details(shop_id: int, db: Session = Depends(get_db)):
                       "branch_name": b.name, "address": b.address or "",
                       "phone": b.phone or ""} for b in branches],
         "coupons": [coupon_out(db, c) for c in coupons],
+        "latest_reviews": recent_shop_reviews(db, shop.id) if shop.is_approved else [],
     }
 
 
@@ -208,19 +208,24 @@ def branch_details(branch_id: int, db: Session = Depends(get_db)):
     branch = db.get(models.Branch, branch_id)
     if branch is None:
         raise HTTPException(status_code=404, detail="找不到此分店")
-    # No branch assignments means the coupon is valid at every branch.
-    assignments = select(models.CouponBranch.id).where(
-        models.CouponBranch.coupon_id == models.Coupon.id)
-    coupons = (_active_coupons(db).join(models.Shop, models.Coupon.shop_id == models.Shop.id)
-               .filter(models.Coupon.shop_id == branch.shop_id,
-                       models.Shop.is_approved.is_(True),
-                       models.Coupon.kind == "coupon",
-                       ~assignments.exists() | assignments.where(
-                           models.CouponBranch.branch_id == branch_id).exists())
-               .order_by(models.Coupon.id.desc()).all())
+    shop = db.get(models.Shop, branch.shop_id)
+    coupons, packages = [], []
+    if shop is not None and shop.is_approved:
+        now = _now()
+        coupons = (live_coupons(db, now)
+                   .filter(models.Coupon.shop_id == shop.id, models.Coupon.kind == "coupon",
+                           models.Coupon.remaining > 0,
+                           coupon_applies_to_branch(models.Coupon.id, branch.id))
+                   .order_by(models.Coupon.id.desc()).all())
+        packages = (live_packages(db, now)
+                    .filter(models.Package.shop_id == shop.id,
+                            package_applies_to_branch(branch.id))
+                    .order_by(models.Package.id.desc()).all())
     return {"id": branch.id, "branch_id": branch.id, "shop_id": branch.shop_id,
             "branch_name": branch.name, "address": branch.address or "",
-            "phone": branch.phone or "", "coupons": [coupon_out(db, c) for c in coupons]}
+            "phone": branch.phone or "", "latitude": branch.latitude, "longitude": branch.longitude,
+            "coupons": [coupon_out(db, c) for c in coupons],
+            "packages": [package_out(db, p) for p in packages]}
 
 
 @router.get("/get-nearest-branchs")

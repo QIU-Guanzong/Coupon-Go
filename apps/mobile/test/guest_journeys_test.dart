@@ -263,7 +263,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kowloon'));
     await tester.pumpAndSettle();
-    expect(find.text('此分店暫時沒有優惠券。'), findsOneWidget);
+    expect(find.text('此分店暫時沒有可用優惠。'), findsOneWidget);
     expect(find.text('Central tea'), findsNothing);
   });
 

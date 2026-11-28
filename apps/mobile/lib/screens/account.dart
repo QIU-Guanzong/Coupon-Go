@@ -203,7 +203,10 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       }),
       if (cashbackEnabled)
         load(api.cashback, (data) {
-          _cashbackPending = (data['pending_balance'] as num?)?.toDouble();
+          final pending = (data['pending_balance'] as num?)?.toDouble();
+          _cashbackPending = pending == null
+              ? null
+              : pending + ((data['tracked_balance'] as num?)?.toDouble() ?? 0);
           _cashbackWithdrawable = (data['withdrawable_balance'] as num?)?.toDouble();
         }),
     ]);
@@ -712,7 +715,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                       children: [
                         Text(
                           context.tr(
-                            '返現（可提現）',
+                            '回贈可提現',
                             'Cashback available to withdraw',
                           ),
                           style: const TextStyle(color: Colors.white),
@@ -727,11 +730,14 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                         ),
                         Text(
                           context.tr(
-                            '待確認 ${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)}',
-                            'Pending ${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)}',
+                            '${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)} 待確認或解鎖',
+                            '${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)} awaiting confirmation or unlock',
                           ),
                           style: const TextStyle(color: Colors.white),
                         ),
+                        if (!widget.guest)
+                          Text(context.tr('查看回贈明細', 'View cashback activity'),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
@@ -1983,8 +1989,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
   }
 }
 
-/// Redemption success (UI_SPEC §8): shows the voucher name, shop, cashback note,
-/// and the "去評價" entry (only for a not-yet-reviewed voucher).
+/// Redemption receipt and review entry.
 class RedemptionSuccessScreen extends StatefulWidget {
   const RedemptionSuccessScreen({super.key, required this.api, required this.item,
     this.redemptionId, this.initiallyRevoked = false, this.initialStatus = 2,
@@ -2003,6 +2008,7 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
   late bool _revoked = widget.initiallyRevoked;
   late int _status = widget.initialStatus;
   late bool _reviewed = widget.item.reviewed;
+  late int? _receiptId = widget.redemptionId;
 
   @override
   Future<void> syncWallet() async {
@@ -2013,12 +2019,15 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
       _revoked = data['revoked'] == true;
       _status = data['status'] as int;
       _reviewed = data['reviewed'] == true;
+      if (data.containsKey('redemption_id')) _receiptId = data['redemption_id'] as int?;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final title = _revoked ? '商家已撤銷核銷' : '核銷成功';
+    final used = !_revoked && _status == 2;
+    final verified = used && _receiptId != null;
     return Scaffold(
       appBar: AppBar(title: const Text('核銷結果')),
       body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
@@ -2032,6 +2041,10 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
             Text(widget.item.couponName, textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             Text(widget.item.shopName, style: const TextStyle(color: CgColors.textSecondary)),
+            if (verified) const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: VerifiedUseBadge(),
+            ),
             if (_revoked) Padding(padding: const EdgeInsets.only(top: 12),
               child: Text(switch (_status) {
                 1 => '優惠券已退回錢包，可重新出示。',
@@ -2039,12 +2052,21 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
                 _ => '這張券其後已再次使用。'
               }, textAlign: TextAlign.center)),
             const SizedBox(height: 24),
-            if (!_revoked && !_reviewed)
+            if (used && !_reviewed)
               ElevatedButton(onPressed: () async {
                 final done = await Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
-                    ReviewFormScreen(api: widget.api, item: widget.item, redemptionId: widget.redemptionId)));
+                    ReviewFormScreen(api: widget.api, item: widget.item, redemptionId: _receiptId)));
                 if (mounted && done == true) setState(() => _reviewed = true);
               }, child: const Text('去評價')),
+            if (verified && _reviewed && widget.item.shopId > 0)
+              TextButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ShopReviewsScreen(api: widget.api, shop: Shop.fromJson({
+                    'shop_id': widget.item.shopId, 'shop_name': widget.item.shopName,
+                  })),
+                )),
+                child: Text(context.tr('查看商戶評價', 'View merchant reviews')),
+              ),
             OutlinedButton(
               onPressed: () => Navigator.of(context).pop(),
               child: Text(widget.fromCouponDetail

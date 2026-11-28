@@ -87,6 +87,9 @@ def test_missing_package_cross_shop_and_inconsistent_links_do_not_invent_labels(
             assert "redeemed_at" not in rows[rid]
         assert rows[103]["coupon_name"] is None
         assert rows[103]["redeemed_on"] is None
+    public = _public(c)
+    assert public[101]["verified_use"] is True
+    assert public[103]["verified_use"] is False
 
 
 def test_visibility_auth_and_query_cost_are_unchanged_across_page_sizes(workspace):
