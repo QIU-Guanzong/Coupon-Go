@@ -26,7 +26,8 @@ def test_branch_details_list_only_applicable_public_coupons(sqlite_api):
             return test_points_exchange.make_reward(db, owner, coupon_name=name, **values).id
 
         everywhere = coupon("All branches")
-        central_only = coupon("Central only")
+        central_only = coupon("Central only", refund_policy="non_refundable",
+                              usage_rules='{"time_slots":["12:00–14:30"]}')
         kowloon_only = coupon("Kowloon only")
         coupon("Other shop offer", owner=other_shop)
         coupon("Unpublished shop offer", owner=hidden_shop)
@@ -54,3 +55,29 @@ def test_branch_details_list_only_applicable_public_coupons(sqlite_api):
         assert {row["id"] for row in data["coupons"]} == expected
 
     assert client.get(path, params={"branch_id": 99999}).status_code == 404
+
+    shared = client.get(f"/api/v3/public-coupons/{central_only}").json()["coupon"]
+    assert shared["branches"] == [{"name": "Central"}]
+    assert shared["time_slots"] == ["12:00–14:30"]
+    assert shared["refund_policy"] == "non_refundable"
+
+
+def test_region_filter_uses_child_areas_and_rejects_unrecognized_ones(sqlite_api):
+    client, sessions, (_, shop_id, _, _) = sqlite_api
+    with sessions.begin() as db:
+        region = models.Area(name="九龍")
+        db.add(region)
+        db.flush()
+        district = models.Area(name="旺角", parent_id=region.id)
+        db.add(district)
+        db.flush()
+        shop = db.get(models.Shop, shop_id)
+        shop.area_id = district.id
+        offer = test_points_exchange.make_reward(
+            db, shop, coupon_name="旺角優惠", is_points_exchange=False)
+        offer_id = offer.id
+
+    path = "/api/v3/get-classification-coupons"
+    rows = client.get(path, params={"area": "九龍"}).json()["coupons"]
+    assert [(row["id"], row["area_name"]) for row in rows] == [(offer_id, "旺角")]
+    assert client.get(path, params={"area": "不存在"}).json()["coupons"] == []

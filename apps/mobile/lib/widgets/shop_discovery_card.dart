@@ -39,12 +39,14 @@ class ShopDiscoveryCard extends StatelessWidget {
     required this.shop,
     required this.apiBaseUrl,
     required this.onOpen,
+    this.onOpenBranches,
     this.selected = false,
   });
 
   final Shop shop;
   final String apiBaseUrl;
   final VoidCallback onOpen;
+  final VoidCallback? onOpenBranches;
   final bool selected;
 
   @override
@@ -54,7 +56,9 @@ class ShopDiscoveryCard extends StatelessWidget {
     final labels = [
       if (shop.categoryName.isNotEmpty) shop.categoryName,
       if (shop.distanceKm != null) formatDistance(shop.distanceKm),
-      if (shop.rating case final rating?) '★ ${rating.toStringAsFixed(1)}',
+      if (shop.rating case final rating?)
+        '★ ${rating.toStringAsFixed(1)}'
+            '${shop.reviewCount > 0 ? ' (${t('${shop.reviewCount} 則評價', '${shop.reviewCount} reviews')})' : ''}',
     ];
     return Card(
       margin: EdgeInsets.zero,
@@ -86,6 +90,12 @@ class ShopDiscoveryCard extends StatelessWidget {
                     if (shop.hasPackage) t('有套餐', 'Packages'),
                   ].join(' · '),
                   style: const TextStyle(color: CgColors.primary)),
+            if (onOpenBranches != null)
+              TextButton(
+                onPressed: onOpenBranches,
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                child: Text(t('分店優惠', 'Branch offers')),
+              ),
           ],
         ),
         trailing: map == null

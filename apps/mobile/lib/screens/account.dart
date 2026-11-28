@@ -31,10 +31,12 @@ class WalletScreen extends StatefulWidget {
     this.onRequireSignIn,
     this.showProfile = false,
     this.showPoints = true,
+    this.showForUse = false,
     this.initialStatus = 1,
     this.initialPendingReviews = false,
     this.focusCouponId,
     this.focusWalletItemId,
+    this.focusOrderId,
     this.onOpenCorporate,
     this.onOpenMyReviews,
     this.onOpenBrowsingHistory,
@@ -52,9 +54,9 @@ class WalletScreen extends StatefulWidget {
       onOpenBrowsingHistory,
       onOpenSupport,
       onOpenRefunds;
-  final bool showProfile, showPoints, initialPendingReviews;
+  final bool showProfile, showPoints, showForUse, initialPendingReviews;
   final int initialStatus;
-  final int? focusCouponId, focusWalletItemId;
+  final int? focusCouponId, focusWalletItemId, focusOrderId;
 
   @override
   State<WalletScreen> createState() => _WalletScreenState();
@@ -139,11 +141,12 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     });
   }
 
-  bool get _focused => widget.focusCouponId != null || widget.focusWalletItemId != null;
+  bool get _focused => widget.focusCouponId != null ||
+      widget.focusWalletItemId != null || widget.focusOrderId != null;
 
   Future<void> _refresh({bool quiet = false}) async {
     if (widget.guest) return;
-    if (_focused) {
+    if (_focused || widget.showForUse) {
       await _load(quiet: quiet);
     } else {
       await Future.wait([_load(quiet: quiet), _loadOverview()]);
@@ -256,6 +259,9 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       final last = _focused ? pages : (quiet ? _page : 1).clamp(1, pages);
       List<WalletItem> matching(Map<String, dynamic> data) {
         final items = _walletRows(data, status);
+        if (widget.focusOrderId case final orderId?) {
+          return items.where((item) => item.orderId == orderId).toList();
+        }
         if (!_focused) return items;
         return items.where((item) =>
           !item.isPackage &&
@@ -266,7 +272,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
 
       final items = matching(wallet);
       for (var page = 2; page <= last; page++) {
-        if (_focused && items.isNotEmpty) break;
+        if (_focused && widget.focusOrderId == null && items.isNotEmpty) break;
         final more = await api.wallet(status: status, page: page);
         if (!current()) return;
         items.addAll(matching(more));
@@ -489,13 +495,17 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   Widget _couponTile(BuildContext context, WalletItem item) {
     final canGift = couponGiftAvailable && item.status == 1 &&
         (item.giftEligible || item.giftStatus == 'pending');
+    final validTo = widget.showForUse ? item.validTo?.toLocal() : null;
+    final canShow = !item.orderNeedsReview &&
+        !const {'requested', 'refunded'}.contains(item.refundStatus);
     final tile = ListTile(
       leading: const Icon(Icons.local_offer, color: CgColors.primary),
       title: Text(item.couponName),
       subtitle: Text(
         '${item.shopName} · ${_couponStatus(context, item)}'
         '${item.giftStatus == 'pending' ? ' · ${context.tr('待好友領取', 'Gift pending')}' : ''}'
-        '${item.orderNeedsReview ? ' · ${context.tr('券資料待核對', 'Voucher details need review')}' : item.isPackage ? ' · ${context.tr('套餐券', 'Package vouchers')} ×${item.quantity}' : ''}',
+        '${item.orderNeedsReview ? ' · ${context.tr('券資料待核對', 'Voucher details need review')}' : item.isPackage ? ' · ${context.tr('套餐券', 'Package vouchers')} ×${item.quantity}' : ''}'
+        '${validTo == null ? '' : '\n${context.tr('有效期至', 'Valid until')} ${formatDateYmd(validTo)}'}',
       ),
       trailing: item.status == 1
           ? Row(
@@ -509,7 +519,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                   ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(minimumSize: const Size(64, 44), maximumSize: const Size(96, 56)),
-                  onPressed: item.orderNeedsReview
+                  onPressed: !canShow
                       ? null
                       : () async {
                           final api = widget.api, session = _session;
@@ -1031,26 +1041,59 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
 
   @override
   Widget build(BuildContext context) {
-    if (_focused) {
+    if (_focused || widget.showForUse) {
+      final forUse = widget.showForUse;
       return RefreshIndicator(
         onRefresh: _refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (_loading)
-              const Center(child: CircularProgressIndicator())
-            else if (_error) ...[
-              Text(context.tr('未能載入優惠券', 'Could not load the coupon')),
-              TextButton(
-                onPressed: _refresh,
-                child: Text(context.tr('重試', 'Retry')),
-              ),
-            ] else if (_items.isEmpty)
-              Text(context.tr('錢包內沒有可出示的此款優惠券', 'This coupon is not available to show'))
-            else
-              for (final item in _items) _couponTile(context, item),
-          ],
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (forUse && widget.active && notification.depth == 0 &&
+                notification is ScrollUpdateNotification &&
+                notification.metrics.extentAfter < 200 &&
+                !_loading && !_error && !_moreBusy && _page < _pages) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && widget.active && !_loading && !_error &&
+                    !_moreBusy && _page < _pages) {
+                  unawaited(_more());
+                }
+              });
+            }
+            return false;
+          },
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (forUse)
+                _section(context.tr('待使用優惠券', 'Coupons to use')),
+              if (widget.guest) ...[
+                Text(context.tr('登入後可出示你的優惠券。', 'Sign in to show your coupons.')),
+                if (widget.onRequireSignIn != null)
+                  TextButton(
+                    onPressed: widget.onRequireSignIn,
+                    child: Text(context.tr('登入', 'Sign in')),
+                  ),
+              ] else if (_loading)
+                const Center(child: CircularProgressIndicator())
+              else if (_error) ...[
+                Text(context.tr('未能載入優惠券', 'Could not load coupons')),
+                TextButton(
+                  onPressed: _refresh,
+                  child: Text(context.tr('重試', 'Retry')),
+                ),
+              ] else if (_items.isEmpty)
+                Text(forUse || widget.focusOrderId != null
+                    ? context.tr('暫時沒有可出示的優惠券。', 'No coupons available to show.')
+                    : context.tr('錢包內沒有可出示的此款優惠券', 'This coupon is not available to show'))
+              else
+                for (final item in _items) _couponTile(context, item),
+              if (forUse && !widget.guest && !_loading && !_error && _page < _pages)
+                TextButton(
+                  onPressed: _moreBusy ? null : _more,
+                  child: Text(context.tr('載入更多', 'Load more')),
+                ),
+            ],
+          ),
         ),
       );
     }
@@ -1869,13 +1912,15 @@ class _QrShowScreenState extends State<QrShowScreen> {
                   else
                     const SkeletonBox(height: 220, width: 220),
                   const SizedBox(height: 12),
-                  if (_code case final code?)
-                  Text(code,
+                  if (_code case final code?) ...[
+                    Text(context.tr('六位驗證碼', '6-digit code')),
+                    Text(code,
                       style: const TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 6,
                           fontFeatures: [FontFeature.tabularFigures()])),
+                  ],
                   const SizedBox(height: 12),
                   // Show a countdown only after the server reports the actual expiry.
                   if (_payload != null) SizedBox(
@@ -2438,8 +2483,8 @@ class GuideScreen extends StatelessWidget {
     ),
     (
       '如何使用優惠券？', 'How do I use a coupon?',
-      '在 Q Wallet 點「出示」，請店員掃描 QR 碼。',
-      'Tap Show in Q Wallet and ask the staff to scan the QR code.',
+      '在底欄點「用券」，選擇優惠券出示 QR 碼給店員掃描。',
+      'Open Use coupons, then show your coupon’s QR code to the staff.',
     ),
     (
       '積分可以怎樣用？', 'What are points for?',

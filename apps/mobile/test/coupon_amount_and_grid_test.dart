@@ -110,16 +110,23 @@ void main() {
     });
   }
 
-  testWidgets('detail preserves exact original price and minimum spend', (tester) async {
+  testWidgets('detail discloses branch and key terms before buying', (tester) async {
     final coupon = Coupon.fromJson({
-      'coupon_id': 4, 'coupon_type': 'Cash', 'coupon_name': '優惠',
-      'cash_amount': 12.5, 'regular_price': 1234.56, 'min_spend': 99.99,
+      'coupon_id': 4, 'coupon_type': 'Price', 'coupon_name': '優惠',
+      'discount_price': 12.5, 'sale_price': 12.5, 'regular_price': 1234.56,
+      'min_spend': 99.99, 'remaining': 1, 'refund_policy': 'non_refundable',
+      'branches': [{'branch_id': 1, 'name': '中環分店'}],
+      'time_slots': ['12:00–14:30'],
     });
     await tester.pumpWidget(MaterialApp(home: CouponDetailScreen(api: ApiClient(), coupon: coupon)));
     await tester.pumpAndSettle();
-    expect(find.text('減 HK\$12.50'), findsOneWidget);
+    expect(find.text('HK\$12.50'), findsOneWidget);
     expect(find.text('HK\$1,234.56'), findsOneWidget);
-    expect(find.text('於本店惠顧滿 HK\$99.99'), findsOneWidget);
+    final buy = find.text('購買 HK\$12.50');
+    for (final term in ['中環分店', '於本店惠顧滿 HK\$99.99',
+        '使用時段：12:00–14:30', '退款規則：不設退款']) {
+      expect(tester.getTopLeft(find.text(term)).dy, lessThan(tester.getTopLeft(buy).dy));
+    }
     expect(tester.takeException(), isNull);
   });
 

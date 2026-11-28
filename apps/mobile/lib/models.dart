@@ -7,6 +7,7 @@ class Coupon {
         id = j['coupon_id'] as int? ?? j['id'] as int? ?? 0,
         shopId = j['shop_id'] as int? ?? 0,
         shopName = j['shop_name'] as String? ?? '',
+        areaName = j['area_name'] as String? ?? '',
         vendorName = j['vendor_name'] as String? ?? '',
         name = j['coupon_name'] as String? ?? '',
         type = j['coupon_type'] as String? ?? 'Discount',
@@ -26,6 +27,18 @@ class Coupon {
         downloads = j['downloads'] as int? ?? 0,
         status = j['status'] as String? ?? '',
         terms = j['additional_terms'] as String? ?? '',
+        refundPolicy = j['refund_policy'] as String?,
+        branches = (j['branches'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(OfferBranch.fromJson)
+            .toList(),
+        branchRestricted = (j['branch_ids'] as List?)?.isNotEmpty == true ||
+            (j['branches'] as List?)?.isNotEmpty == true,
+        branchScopeKnown = j['branch_ids'] is List || j['branches'] is List,
+        timeSlots = (j['time_slots'] as List? ?? j['available_hours'] as List? ?? const [])
+            .whereType<String>()
+            .where((time) => time.trim().isNotEmpty)
+            .toList(),
         isFavorite = j['is_coupon_favorite'] as bool? ?? false,
         distanceKm = (j['distance_km'] as num?)?.toDouble() ??
             (j['distance'] as num?)?.toDouble();
@@ -34,6 +47,7 @@ class Coupon {
   final int? packageId;
   final int shopId;
   final String shopName;
+  final String areaName;
   final String vendorName;
   final String name;
   final String type;
@@ -53,6 +67,10 @@ class Coupon {
   final int downloads;
   final String status;
   final String terms;
+  final String? refundPolicy;
+  final List<OfferBranch> branches;
+  final bool branchRestricted, branchScopeKnown;
+  final List<String> timeSlots;
   final bool isFavorite;
   final double? distanceKm; // line A/C: /home or nearby may attach distance
 
@@ -101,6 +119,46 @@ class Coupon {
 
   int get daysLeft =>
       validTo == null ? 0 : validTo!.difference(DateTime.now()).inDays;
+
+  double? get comparableOriginalPrice {
+    final regular = regularPrice;
+    final discounted = discountPrice;
+    if (type != 'Price' || regular == null || !regular.isFinite ||
+        discounted == null || !discounted.isFinite ||
+        discounted <= 0 || discounted >= regular ||
+        (isPaid && salePrice != discounted)) {
+      return null;
+    }
+    return regular;
+  }
+}
+
+class OfferBranch {
+  OfferBranch.fromJson(Map<String, dynamic> json)
+      : id = json['branch_id'] as int? ?? json['id'] as int? ?? 0,
+        name = (json['branch_name'] as String? ?? json['name'] as String? ?? '').trim(),
+        address = (json['address'] as String? ?? '').trim(),
+        latitude = ((json['latitude'] ?? json['lat']) as num?)?.toDouble(),
+        longitude = ((json['longitude'] ?? json['lng']) as num?)?.toDouble();
+
+  final int id;
+  final String name, address;
+  final double? latitude, longitude;
+
+  Uri? get mapUri {
+    final lat = latitude, lng = longitude;
+    if (lat != null && lng != null && lat.abs() <= 90 && lng.abs() <= 180) {
+      return Uri.https('www.google.com', '/maps/dir/', {
+        'api': '1',
+        'destination': '$lat,$lng',
+      });
+    }
+    if (address.isEmpty) return null;
+    return Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': address,
+    });
+  }
 }
 
 String _withoutTrailingZeros(String value) =>
@@ -832,6 +890,8 @@ class PackageOrder {
         refundStatus = j['refund_status'] as String? ?? 'none',
         settlementStatus = j['settlement_status'] as String? ?? '',
         walletItemId = j['wallet_item_id'] as int?,
+        walletNeedsReview = j['order_wallet_quantity_status'] == 'needs_review' ||
+            j['wallet_quantity_status'] == 'needs_review',
         createdAt = DateTime.tryParse(j['created_at'] as String? ?? ''),
         paymentCount = (j['payments'] as List? ?? []).length,
         // UI_SPEC §9: payment / refund timeline in the order drawer.
@@ -871,6 +931,7 @@ class PackageOrder {
   final String refundStatus; // none | requested | refunded | rejected
   final String settlementStatus;
   final int? walletItemId;
+  final bool walletNeedsReview;
   final DateTime? createdAt;
   final int paymentCount;
   final DateTime? paidAt;

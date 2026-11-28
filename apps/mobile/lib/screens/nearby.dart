@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/shop_discovery_card.dart';
 import 'customer.dart';
+import 'discovery.dart' show BranchResults;
 
 enum _NearbyView { list, map }
 
@@ -107,14 +108,18 @@ class _NearbyScreenState extends State<NearbyScreen> {
     }
   }
 
+  void _openCoupon(Coupon coupon) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
+    ));
+  }
+
   void _openShop(Shop shop) {
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ShopDetailScreen(
-            api: widget.api,
-            shop: shop,
-            onOpenCoupon: (c) => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) =>
-                    CouponDetailScreen(api: widget.api, coupon: c))))));
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ShopDetailScreen(
+        api: widget.api, shop: shop, onOpenCoupon: _openCoupon,
+      ),
+    ));
   }
 
   Widget _shopCard(Shop shop) => Padding(
@@ -123,6 +128,15 @@ class _NearbyScreenState extends State<NearbyScreen> {
           shop: shop,
           apiBaseUrl: widget.api.baseUrl,
           onOpen: () => _openShop(shop),
+          onOpenBranches: shop.branchCount > 0
+              ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => BranchResults(
+                      api: widget.api, shopId: shop.id, keyword: shop.name,
+                      openShop: () => _openShop(shop),
+                      onOpenCoupon: _openCoupon,
+                    ),
+                  ))
+              : null,
           selected: shop.id == _selectedShopId,
         ),
       );

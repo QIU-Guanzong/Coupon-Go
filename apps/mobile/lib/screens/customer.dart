@@ -22,10 +22,7 @@ import 'bargain.dart';
 import 'packages.dart';
 import 'reviews_admin.dart';
 
-/// Home (UI_SPEC §2): search bar + area chips, category strip,
-/// flash-bargain horizontal cards, hot-package 2-col grid, nearby
-/// coupon list with distance. Guest browsing needs no login; buying /
-/// helping asks for login on the target page, then returns.
+/// Search and region offers lead into category browsing, bargains and packages.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.api, required this.onOpenCoupon,
     required this.onOpenShop, required this.onOpenSearch, required this.onOpenLimited, required this.onNotifications});
@@ -50,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = true;
   bool _error = false;
   bool _packagesPending = false;
+  bool _areaPending = false, _areaError = false;
   int _homeLoad = 0;
   int _areaLoad = 0;
   static const _qbotHintSeen = 'home_qbot_hint_seen_v1';
@@ -178,17 +176,31 @@ class _HomeScreenState extends State<HomeScreen> {
     final homeLoad = _homeLoad;
     final areaLoad = ++_areaLoad;
     final area = _area;
+    bool current() => _isCurrentHomeLoad(api, homeLoad) && areaLoad == _areaLoad;
+    setState(() {
+      _areaCoupons = [];
+      _areaPending = area != '全部地區';
+      _areaError = false;
+    });
     try {
       final list = area == '全部地區'
           ? _coupons('popular_coupons')
           : (await api.classification(area: area))
               .map((e) => Coupon.fromJson(e as Map<String, dynamic>))
               .toList();
-      if (_isCurrentHomeLoad(api, homeLoad) && areaLoad == _areaLoad) {
-        setState(() => _areaCoupons = list);
+      if (current()) {
+        setState(() {
+          _areaCoupons = list;
+          _areaPending = false;
+        });
       }
-    } on ApiException {
-      // Keep the previous list; area filtering must not blank the page.
+    } catch (_) {
+      if (current()) {
+        setState(() {
+          _areaPending = false;
+          _areaError = true;
+        });
+      }
     }
   }
 
@@ -221,7 +233,6 @@ class _HomeScreenState extends State<HomeScreen> {
     // 进行中的砍价活动（未售罄），最多 6 张；无活动时整块不显示。
     final activeCampaigns =
         _campaigns.where((c) => c.status == 'active' && !c.isSoldOut).take(6).toList();
-    final nearby = _areaCoupons;
     return RefreshIndicator(
       onRefresh: _load,
       child: CustomScrollView(
@@ -362,13 +373,50 @@ class _HomeScreenState extends State<HomeScreen> {
                           labelStyle: TextStyle(
                               color: selected ? Colors.white : CgColors.textPrimary),
                           onSelected: (_) {
+                            if (selected) return;
                             setState(() => _area = a);
-                            _loadAreaCoupons();
+                            unawaited(_loadAreaCoupons());
                           },
                         );
                       }).toList(),
                     ),
                   ),
+                  SectionHeader(title: _area == '全部地區'
+                      ? context.tr('熱門優惠', 'Popular offers')
+                      : context.tr('區內優惠', 'Offers in this region')),
+                  if (_areaPending)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: SkeletonBox(height: 96),
+                    )
+                  else if (_areaError || _areaCoupons.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_areaError
+                              ? context.tr('未能載入所選地區的優惠。', 'Could not load offers for this region.')
+                              : context.tr('暫時沒有優惠。', 'No offers right now.')),
+                          TextButton(
+                            onPressed: _area == '全部地區' ? _load : _loadAreaCoupons,
+                            child: Text(_areaError
+                                ? context.tr('重試', 'Retry')
+                                : context.tr('重新整理', 'Refresh')),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    for (final coupon in _areaCoupons)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: CouponCard(
+                          coupon: coupon,
+                          compact: true,
+                          onTap: () => widget.onOpenCoupon(coupon),
+                        ),
+                      ),
                   // Category labels come from the catalogue. Each remains a
                   // direct link to the existing category screen.
                   if (categories.isNotEmpty)
@@ -519,56 +567,24 @@ class _HomeScreenState extends State<HomeScreen> {
                     LayoutBuilder(builder: (context, constraints) {
                       final columns = (constraints.maxWidth / 260).floor().clamp(2, 5);
                       final itemWidth = (constraints.maxWidth - 24 - (columns - 1) * 8) / columns;
-                      final textGrowth = (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0, 32);
-                      return GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
+                      return Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          mainAxisExtent: itemWidth * 9 / 16 + 166 + textGrowth * 4,
-                          crossAxisSpacing: 8,
-                          mainAxisSpacing: 8,
-                        ),
-                        itemCount: _packages.length,
-                        itemBuilder: (_, i) => _PackageHomeCard(
-                          package: _packages[i],
-                          onTap: () => _openPackage(_packages[i]),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final package in _packages)
+                              SizedBox(
+                                width: itemWidth,
+                                child: _PackageHomeCard(
+                                  package: package,
+                                  onTap: () => _openPackage(package),
+                                ),
+                              ),
+                          ],
                         ),
                       );
                     }),
-                  // 附近优惠：纵向列表（沿用领券卡片，右下加距离）
-                  SectionHeader(title: context.tr('附近優惠','Nearby offers')),
-                  if (nearby.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(context.tr('附近暫時沒有優惠。','No nearby offers yet.'),
-                              style:
-                                  const TextStyle(color: CgColors.textSecondary)),
-                          const SizedBox(height: 12),
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(160, 48)),
-                            onPressed: _load,
-                            child: Text(context.tr('重新整理','Refresh')),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      itemCount: nearby.length,
-                      itemBuilder: (_, i) => _NearbyCouponRow(
-                        coupon: nearby[i],
-                        onTap: () => widget.onOpenCoupon(nearby[i]),
-                      ),
-                    ),
                   const SizedBox(height: 24),
                 ],
               ),
@@ -580,8 +596,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// 首页砍价卡片 160×200：商户图、套餐名、当前价（大）、底价（小，灰）、
-/// 剩余时间、「去砍价」（强调色实心）。
 class _BargainHomeCard extends StatelessWidget {
   const _BargainHomeCard({required this.campaign, required this.onTap});
 
@@ -593,82 +607,26 @@ class _BargainHomeCard extends StatelessWidget {
     final timeLeft = campaign.timeLeft;
     return SizedBox(
       width: 160,
-      height: 200,
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: SizedBox(width: double.infinity, child: CatalogPhoto(url: campaign.image))),
+              Expanded(child: CatalogPhoto(url: campaign.image)),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-                child: Text(
-                  campaign.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 13),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-                child: Wrap(
-                  spacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      formatHkd(campaign.originalPrice),
-                      style: const TextStyle(
-                          color: CgColors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          fontFeatures: [FontFeature.tabularFigures()]),
-                    ),
-                    Text(
-                      context.tr('底價 ${formatHkd(campaign.floorPrice)}',
-                          'Floor ${formatHkd(campaign.floorPrice)}'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: CgColors.textSecondary, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-                child: Text(
-                  timeLeft == null
-                      ? context.tr('已有 ${campaign.helperCount} 人在砍',
-                          '${campaign.helperCount} joining in')
+                padding: const EdgeInsets.all(10),
+                child: OfferCardSummary(
+                  title: campaign.name,
+                  price: context.tr('起價 ${formatHkd(campaign.originalPrice)}',
+                      'Starts at ${formatHkd(campaign.originalPrice)}'),
+                  location: campaign.shopName,
+                  condition: timeLeft == null
+                      ? context.tr('底價 ${formatHkd(campaign.floorPrice)}',
+                          'Floor ${formatHkd(campaign.floorPrice)}')
                       : context.tr('剩 ${formatCountdown(timeLeft)}',
                           '${formatCountdown(timeLeft)} left'),
-                  style: const TextStyle(
-                      color: CgColors.textSecondary, fontSize: 11),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: CgColors.orange,
-                      foregroundColor: Colors.white,
-                      padding: EdgeInsets.zero,
-                      textStyle: const TextStyle(
-                        fontFamily: 'Roboto',
-                        fontFamilyFallback: ['Coupon UI Fallback', 'Coupon UI Supplemental'],
-                        fontSize: 14,
-                      ),
-                    ),
-                    onPressed: onTap,
-                    child: Text(context.tr('去砍價','Bargain')),
-                  ),
                 ),
               ),
             ],
@@ -679,7 +637,6 @@ class _BargainHomeCard extends StatelessWidget {
   }
 }
 
-/// 首页热门套餐卡片：图、名称、套餐价、原价划线、已售数、「立即抢购」。
 class _PackageHomeCard extends StatelessWidget {
   const _PackageHomeCard({required this.package, required this.onTap});
 
@@ -688,72 +645,35 @@ class _PackageHomeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final branch = package.branches.length == 1
+        ? OfferBranch.fromJson(package.branches.single).name : '';
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AspectRatio(
               aspectRatio: 16 / 9,
               child: CatalogPhoto(url: package.image),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-              child: Text(
-                package.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
-              child: Row(
-                children: [
-                  Text(
-                    formatHkd(package.packagePrice),
-                    style: const TextStyle(
-                        color: CgColors.primary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        fontFeatures: [FontFeature.tabularFigures()]),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      formatHkd(package.originalPrice),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: CgColors.textSecondary,
-                          fontSize: 12,
-                          decoration: TextDecoration.lineThrough),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
-              child: Text(
-                '已售 ${package.soldCount}',
-                style: const TextStyle(
-                    color: CgColors.textSecondary, fontSize: 12),
-              ),
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-              child: SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(padding: EdgeInsets.zero),
-                  onPressed: onTap,
-                  child: Text(context.tr('立即搶購','Buy now')),
-                ),
+              padding: const EdgeInsets.all(10),
+              child: OfferCardSummary(
+                title: package.name,
+                price: formatHkd(package.packagePrice),
+                originalPrice: package.originalPrice > package.packagePrice &&
+                        package.originalPrice.isFinite
+                    ? package.originalPrice : null,
+                location: branch.isEmpty ? package.shopName : branch,
+                condition: package.isNonRefundable
+                    ? context.tr('不設退款', 'Non-refundable')
+                    : package.needBooking
+                        ? context.tr('需提前預約', 'Booking required')
+                        : package.timeSlots.firstOrNull ??
+                            context.tr('${package.personCount} 人用',
+                                'Serves ${package.personCount}'),
               ),
             ),
           ],
@@ -762,110 +682,6 @@ class _PackageHomeCard extends StatelessWidget {
     );
   }
 }
-
-/// 附近优惠行：沿用领券卡片信息（图、名称、商户、优惠），右下加距离，
-/// 「领取」为描边按钮。
-class _NearbyCouponRow extends StatelessWidget {
-  const _NearbyCouponRow({required this.coupon, required this.onTap});
-
-  final Coupon coupon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 88,
-                  height: 88,
-                  child: CatalogPhoto(url: coupon.image),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      coupon.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      coupon.shopName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: CgColors.textSecondary, fontSize: 12),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.tr(coupon.amountText, coupon.amountTextEnglish),
-                      style: const TextStyle(
-                          color: CgColors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  SizedBox(
-                    height: 44,
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: CgColors.primary),
-                        foregroundColor: CgColors.primary,
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 16),
-                      ),
-                      onPressed: onTap,
-                      child: Text(coupon.isPaid
-                          ? context.tr('購買', 'Buy')
-                          : context.tr('領取','Collect')),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (coupon.distanceText.isNotEmpty)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.near_me,
-                            size: 12, color: CgColors.textSecondary),
-                        const SizedBox(width: 2),
-                        Text(
-                          coupon.distanceText,
-                          style: const TextStyle(
-                              color: CgColors.textSecondary, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-
 
 /// Search page: live suggestions (three branches), recent + hot searches.
 class SearchScreen extends StatefulWidget {
@@ -1222,7 +1038,21 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     final validDate = c.validTo;
     final validText = validDate?.toLocal().toString().split(' ').first;
     final remaining = _remaining ?? c.remaining;
-    final amount = context.tr(c.amountText, c.amountTextEnglish);
+    final benefit = context.tr(c.amountText, c.amountTextEnglish);
+    final amount = !c.isPaid ? benefit : switch (c.salePrice) {
+      final price? when price > 0 => formatHkd(price),
+      _ => context.tr('價格暫不可用', 'Price unavailable'),
+    };
+    final refund = switch (c.refundPolicy) {
+      'non_refundable' => context.tr('不設退款', 'Non-refundable'),
+      'anytime' => publicTrial
+          ? context.tr('未使用可申請退款；過期不會自動退款。', 'Unused vouchers can be refunded on request. Expiry does not trigger an automatic refund.')
+          : context.tr('未使用可申請退款，過期自動退款。', 'Unused vouchers can be refunded on request and are automatically refunded on expiry.'),
+      'expiry_only' => publicTrial
+          ? context.tr('不設手動退款。', 'Refunds cannot be requested manually.')
+          : context.tr('只限過期自動退款。', 'Automatically refunded on expiry only.'),
+      _ => context.tr('請向商戶確認退款條件。', 'Check the refund terms with the merchant.'),
+    };
     final expired = widget.fromShare && c.status == 'expired';
     final unavailable = widget.fromShare && (expired || c.status == 'sold_out' || remaining <= 0);
     final claimed = !c.isPaid && _claimed;
@@ -1247,11 +1077,13 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: CatalogPhoto(url: c.image, height: 200),
-          ),
-          const SizedBox(height: 16),
+          if (c.image.isNotEmpty) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: CatalogPhoto(url: c.image, height: 160),
+            ),
+            const SizedBox(height: 16),
+          ],
           Text(c.name,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
@@ -1268,8 +1100,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                       color: CgColors.primary,
                       fontSize: 26,
                       fontWeight: FontWeight.bold)),
-              if (c.regularPrice != null)
-                Text(formatHkd(c.regularPrice!),
+              if (c.comparableOriginalPrice case final original?)
+                Text(formatHkd(original),
                     style: const TextStyle(
                         decoration: TextDecoration.lineThrough,
                         color: CgColors.textSecondary)),
@@ -1281,113 +1113,142 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                       : context.tr('即將到期', 'Ends soon'))),
             ],
           ),
-          const SizedBox(height: 12),
+          if (c.isPaid && benefit != c.name && benefit != amount)
+            Text(benefit),
+          const Divider(height: 24),
+          Text(context.tr('適用分店', 'Valid branches'),
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (c.branches.any((branch) => branch.name.isNotEmpty)) ...[
+            for (final branch in c.branches)
+              if (branch.name.isNotEmpty)
+                OfferBranchTile(
+                  api: widget.api,
+                  branch: branch,
+                  onOpenCoupon: widget.readOnly ? null : (coupon) {
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
+                    ));
+                  },
+                ),
+          ] else
+            Text(c.branchRestricted
+                ? context.tr('只限指定分店，請向商戶確認。', 'Selected branches only. Check with the merchant.')
+                : c.branchScopeKnown
+                    ? context.tr('全線分店適用', 'Valid at all branches')
+                    : context.tr('請向商戶確認適用分店。', 'Check eligible branches with the merchant.')),
+          const SizedBox(height: 8),
           if (validText != null)
             Text(context.tr('有效日期：至 $validText', 'Valid until $validText')),
-          Text(context.tr('剩餘數量：$remaining / ${c.total}', 'Remaining: $remaining / ${c.total}')),
-          if (unavailable)
-            Text(expired ? context.tr('此優惠已到期', 'This offer has expired')
-                : context.tr('此優惠已售罄', 'This offer has sold out')),
-          if (c.minSpend > 0) Text(context.tr(
-              '於本店惠顧滿 ${formatHkd(c.minSpend)}',
-              'Minimum spend ${formatHkd(c.minSpend)}')),
+          if (c.minSpend > 0)
+            Text(context.tr('於本店惠顧滿 ${formatHkd(c.minSpend)}',
+                'Minimum spend ${formatHkd(c.minSpend)}')),
+          if (c.timeSlots.isNotEmpty)
+            Text(context.tr('使用時段：${c.timeSlots.join('、')}',
+                'Use times: ${c.timeSlots.join(', ')}')),
+          if (c.isPaid)
+            Text(context.tr('退款規則：$refund', 'Refunds: $refund')),
           if (c.terms.trim().isNotEmpty) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             Text(context.tr('條款和條件', 'Terms and conditions'),
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             Text(c.terms.trim()),
           ],
+          const SizedBox(height: 8),
+          Text(context.tr('剩餘數量：$remaining / ${c.total}', 'Remaining: $remaining / ${c.total}')),
+          if (unavailable)
+            Text(expired ? context.tr('此優惠已到期', 'This offer has expired')
+                : context.tr('此優惠已售罄', 'This offer has sold out')),
+          if (!widget.readOnly) ...[
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: _claiming || _openingQr || (claimed && _presentationKnown && !canPresent) ||
+                      (unavailable && !_claimed) || (c.isPaid && remaining <= 0) ||
+                      (c.isPaid && (c.salePrice == null || c.salePrice! <= 0))
+                  ? null
+                  : () async {
+                      if (_claiming || _openingQr) return;
+                      if (claimed) {
+                        await _showClaimedCoupon();
+                        return;
+                      }
+                      var claimSession = _session;
+                      setState(() => _claiming = true);
+                      try {
+                        if (!widget.api.isLoggedIn) {
+                          if (!await guestLoginPrompt(context) || !context.mounted) return;
+                          await Navigator.of(context).pushNamed('/login');
+                          if (!widget.api.isLoggedIn || !mounted) return;
+                        }
+                        if (c.isPaid) {
+                          final result = await widget.api.purchasePaidCoupon(c.id, 'card', clientRef: _purchaseRef);
+                          final order = PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
+                          if (!context.mounted) return;
+                          final done = await showPaymentSheet(context, widget.api, order);
+                          if (done == true && context.mounted) {
+                            _purchaseRef = 'coupon-${c.id}-${DateTime.now().microsecondsSinceEpoch}';
+                            await Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => PaymentResultScreen(api: widget.api, initialOrder: order)));
+                          }
+                          return;
+                        }
+                        claimSession = _session;
+                        ++_claimRead;
+                        final result = await widget.api.claimCoupon(c.id);
+                        if (!mounted || claimSession != _session) return;
+                        final presentable = _presentationItem(result['wallet_item']);
+                        setState(() {
+                          _claimed = true;
+                          final item = result['wallet_item_id'];
+                          _claimedWalletItemId = item is int && item > 0 ? item : null;
+                          _presentableItem = presentable;
+                          _presentationKnown = presentable != null;
+                          _remaining = result['coupon']?['remaining'] as int?;
+                        });
+                        if (context.mounted) {
+                          final points = widget.api.appConfig.value.pointsClaim;
+                          showCgToast(context, points != null && points > 0
+                              ? context.tr('已存入 Q Wallet，+$points 積分',
+                                  'Saved to Q Wallet, +$points points')
+                              : context.tr('已存入 Q Wallet', 'Saved to Q Wallet'));
+                        }
+                      } on ApiException catch (e) {
+                        if (!context.mounted || (!c.isPaid && claimSession != _session)) return;
+                        if (!c.isPaid && e.status == 409 && e.code == 'coupon_already_claimed') {
+                          setState(() => _claimed = true);
+                          unawaited(_readClaim());
+                        }
+                        showCgToast(context, e.message);
+                      } catch (_) {
+                        if (context.mounted) showCgToast(context, context.tr('未能確認領券結果，請重試', 'Could not confirm the claim. Try again.'));
+                      } finally {
+                        if (mounted) {
+                          setState(() => _claiming = false);
+                          if (claimSession != _session && widget.api.isLoggedIn) {
+                            unawaited(_readClaim());
+                          }
+                        }
+                      }
+                    },
+              child: Text(unavailable && !_claimed
+                  ? expired ? context.tr('已到期', 'Expired') : context.tr('已售罄', 'Sold out')
+                  : c.isPaid && remaining <= 0
+                  ? context.tr('已售罄', 'Sold out')
+                  : c.isPaid && (c.salePrice == null || c.salePrice! <= 0)
+                  ? context.tr('價格暫不可用', 'Price unavailable')
+                  : claimed
+                  ? canPresent
+                      ? context.tr('立即出示', 'Show coupon now')
+                      : _presentationKnown
+                          ? context.tr('已領取', 'Claimed')
+                          : context.tr('去錢包出示', 'Show in wallet')
+                  : _claiming
+                      ? context.tr('處理中…', 'Processing…')
+                      : c.isPaid
+                          ? context.tr('購買 HK\$${c.salePrice!.toStringAsFixed(2)}', 'Buy HK\$${c.salePrice!.toStringAsFixed(2)}')
+                          : context.tr('立即領取', 'Claim now')),
+            ),
+          ],
         ],
-      ),
-      bottomNavigationBar: widget.readOnly ? null : Padding(
-        padding: const EdgeInsets.all(16),
-        child: ElevatedButton(
-          onPressed: _claiming || _openingQr || (claimed && _presentationKnown && !canPresent) ||
-                  (unavailable && !_claimed) || (c.isPaid && remaining <= 0) ||
-                  (c.isPaid && (c.salePrice == null || c.salePrice! <= 0))
-              ? null
-              : () async {
-                  if (_claiming || _openingQr) return;
-                  if (claimed) {
-                    await _showClaimedCoupon();
-                    return;
-                  }
-                  var claimSession = _session;
-                  setState(() => _claiming = true);
-                  try {
-                    if (!widget.api.isLoggedIn) {
-                      if (!await guestLoginPrompt(context) || !context.mounted) return;
-                      await Navigator.of(context).pushNamed('/login');
-                      if (!widget.api.isLoggedIn || !mounted) return;
-                    }
-                    if (c.isPaid) {
-                      final result = await widget.api.purchasePaidCoupon(c.id, 'card', clientRef: _purchaseRef);
-                      final order = PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
-                      if (!context.mounted) return;
-                      final done = await showPaymentSheet(context, widget.api, order);
-                      if (done == true && context.mounted) {
-                        _purchaseRef = 'coupon-${c.id}-${DateTime.now().microsecondsSinceEpoch}';
-                        await Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => PaymentResultScreen(api: widget.api, initialOrder: order)));
-                      }
-                      return;
-                    }
-                    claimSession = _session;
-                    ++_claimRead;
-                    final result = await widget.api.claimCoupon(c.id);
-                    if (!mounted || claimSession != _session) return;
-                    final presentable = _presentationItem(result['wallet_item']);
-                    setState(() {
-                      _claimed = true;
-                      final item = result['wallet_item_id'];
-                      _claimedWalletItemId = item is int && item > 0 ? item : null;
-                      _presentableItem = presentable;
-                      _presentationKnown = presentable != null;
-                      _remaining = result['coupon']?['remaining'] as int?;
-                    });
-                    if (context.mounted) {
-                      final points = widget.api.appConfig.value.pointsClaim;
-                      showCgToast(context, points != null && points > 0
-                          ? context.tr('已存入 Q Wallet，+$points 積分',
-                              'Saved to Q Wallet, +$points points')
-                          : context.tr('已存入 Q Wallet', 'Saved to Q Wallet'));
-                    }
-                  } on ApiException catch (e) {
-                    if (!context.mounted || (!c.isPaid && claimSession != _session)) return;
-                    if (!c.isPaid && e.status == 409 && e.code == 'coupon_already_claimed') {
-                      setState(() => _claimed = true);
-                      unawaited(_readClaim());
-                    }
-                    showCgToast(context, e.message);
-                  } catch (_) {
-                    if (context.mounted) showCgToast(context, context.tr('未能確認領券結果，請重試', 'Could not confirm the claim. Try again.'));
-                  } finally {
-                    if (mounted) {
-                      setState(() => _claiming = false);
-                      if (claimSession != _session && widget.api.isLoggedIn) {
-                        unawaited(_readClaim());
-                      }
-                    }
-                  }
-                },
-          child: Text(unavailable && !_claimed
-              ? expired ? context.tr('已到期', 'Expired') : context.tr('已售罄', 'Sold out')
-              : c.isPaid && remaining <= 0
-              ? context.tr('已售罄', 'Sold out')
-              : c.isPaid && (c.salePrice == null || c.salePrice! <= 0)
-              ? context.tr('價格暫不可用', 'Price unavailable')
-              : claimed
-              ? canPresent
-                  ? context.tr('立即出示', 'Show coupon now')
-                  : _presentationKnown
-                      ? context.tr('已領取', 'Claimed')
-                      : context.tr('去錢包出示', 'Show in wallet')
-              : _claiming
-                  ? context.tr('處理中…', 'Processing…')
-                  : c.isPaid
-                      ? context.tr('購買 HK\$${c.salePrice!.toStringAsFixed(2)}', 'Buy HK\$${c.salePrice!.toStringAsFixed(2)}')
-                      : context.tr('立即領取', 'Claim now')),
-        ),
       ),
     );
   }
@@ -1586,29 +1447,23 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
               if (branches.isNotEmpty) ...[
                 Text(context.tr('分店', 'Branches'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                ...branches.map((b) {
-                  final address = (b['address'] as String?)?.trim() ?? '';
-                  return ListTile(
-                    leading: const Icon(Icons.store),
-                    title: Text((b['branch_name'] as String?) ?? ''),
-                    subtitle: address.isEmpty ? null : Text(address),
-                    trailing: address.isEmpty ? null : const Icon(Icons.map_outlined),
-                    onTap: address.isEmpty ? null : () => _launch(Uri.https(
-                      'www.google.com', '/maps/search/', {'api': '1', 'query': address},
-                    )),
-                  );
-                }),
+                for (final row in branches)
+                  OfferBranchTile(
+                    api: api,
+                    branch: OfferBranch.fromJson(row),
+                    onOpenCoupon: widget.onOpenCoupon,
+                    launchMap: _launch,
+                  ),
               ],
               const SizedBox(height: 8),
               Text(context.tr('本店優惠券', 'Store coupons'),
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              ...coupons.map((c) => ListTile(
-                    leading: const Icon(Icons.local_offer, color: CgColors.primary),
-                    title: Text(c.name),
-                    subtitle: Text(context.tr(c.amountText, c.amountTextEnglish)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => widget.onOpenCoupon(c),
-                  )),
+              for (final coupon in coupons)
+                CouponCard(
+                  coupon: coupon,
+                  compact: true,
+                  onTap: () => widget.onOpenCoupon(coupon),
+                ),
               if (coupons.isEmpty) Text(context.tr('暫時沒有優惠券。', 'No coupons right now.')),
             ],
           );
@@ -1728,6 +1583,14 @@ class _CategoryScreenState extends State<CategoryScreen> {
                       child: ShopDiscoveryCard(
                         shop: shop,
                         apiBaseUrl: widget.api.baseUrl,
+                        onOpenBranches: shop.branchCount > 0
+                            ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => BranchResults(
+                                    api: widget.api, shopId: shop.id, keyword: shop.name,
+                                    onOpenCoupon: widget.onOpenCoupon,
+                                  ),
+                                ))
+                            : null,
                         onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
                           builder: (_) => ShopDetailScreen(
                             api: widget.api, shop: shop, onOpenCoupon: widget.onOpenCoupon),

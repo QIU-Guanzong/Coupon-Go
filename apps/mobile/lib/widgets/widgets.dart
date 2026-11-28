@@ -60,110 +60,175 @@ class FavoriteGlyph extends StatelessWidget {
 
 /// Two-column coupon card (home grid / lists). Photo on top, name, price row
 /// (discount large, original struck through), orange CTA, heart top-right.
+class OfferCardSummary extends StatelessWidget {
+  const OfferCardSummary({
+    super.key,
+    required this.title,
+    required this.price,
+    this.originalPrice,
+    this.location = '',
+    this.condition = '',
+  });
+
+  final String title, price, location, condition;
+  final double? originalPrice;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          if (price.isNotEmpty && price != title) ...[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(price, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: CgColors.primary, fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        fontFeatures: [FontFeature.tabularFigures()])),
+                if (originalPrice case final original?)
+                  Text(formatHkd(original),
+                      style: const TextStyle(color: CgColors.textSecondary,
+                          fontSize: 12, decoration: TextDecoration.lineThrough)),
+              ],
+            ),
+          ],
+          if (location.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(location, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: CgColors.textSecondary, fontSize: 12)),
+          ],
+          if (condition.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: CgColors.statusAttentionBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(condition, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: CgColors.textPrimary, fontSize: 12)),
+              ),
+            ),
+          ],
+        ],
+      );
+}
+
 class CouponCard extends StatelessWidget {
-  const CouponCard({super.key, required this.coupon, this.onTap, this.onFavorite, this.isFavorite});
+  const CouponCard({super.key, required this.coupon, this.onTap, this.onFavorite,
+    this.isFavorite, this.compact = false, this.branchName});
 
   final Coupon coupon;
   final VoidCallback? onTap;
   final VoidCallback? onFavorite;
   final bool? isFavorite;
+  final bool compact;
+  final String? branchName;
 
   @override
   Widget build(BuildContext context) {
     final favorite = isFavorite ?? coupon.isFavorite;
+    final branch = branchName ??
+        (coupon.branches.length == 1 ? coupon.branches.single.name : '');
+    final location = [
+      if (branch.isNotEmpty) branch else ...[
+        if (coupon.shopName.isNotEmpty) coupon.shopName,
+        if (coupon.areaName.isNotEmpty) coupon.areaName,
+      ],
+      if (coupon.distanceKm != null) formatDistance(coupon.distanceKm),
+    ].join(' · ');
+    final condition = coupon.minSpend > 0
+        ? context.tr('滿 ${formatHkd(coupon.minSpend)} 可用',
+            'Min. spend ${formatHkd(coupon.minSpend)}')
+        : coupon.timeSlots.firstOrNull ??
+            (branch.isNotEmpty
+                ? context.tr('此分店可用', 'Valid at this branch')
+                : coupon.branchRestricted
+                    ? context.tr('指定分店適用', 'Selected branches')
+                    : coupon.branchScopeKnown
+                        ? context.tr('全線分店適用', 'All branches')
+                        : '');
+    final summary = OfferCardSummary(
+      title: coupon.name,
+      price: coupon.isPaid
+          ? switch (coupon.salePrice) {
+              final price? when price > 0 => formatHkd(price),
+              _ => context.tr('價格暫不可用', 'Price unavailable'),
+            }
+          : context.tr(coupon.amountText, coupon.amountTextEnglish),
+      originalPrice: coupon.comparableOriginalPrice,
+      location: location,
+      condition: condition,
+    );
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
-              children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: CatalogPhoto(url: coupon.image),
-                ),
-                Positioned(
-                  right: 6,
-                  top: 6,
-                  child: IconButton(
-                    onPressed: onFavorite,
-                    tooltip: favorite
-                        ? context.tr('取消收藏', 'Remove from favorites')
-                        : context.tr('加入收藏', 'Add to favorites'),
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      disabledBackgroundColor: Colors.white,
-                      minimumSize: const Size(44, 44),
-                    ),
-                    icon: FavoriteGlyph(saved: favorite,
-                        size: 18, color: CgColors.primary),
-                  ),
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-              child: Text(
-                coupon.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(
-                coupon.shopName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: CgColors.textSecondary, fontSize: 12),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    context.tr(coupon.amountText, coupon.amountTextEnglish),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: CgColors.primary,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  if (coupon.regularPrice != null)
-                    Text(
-                      formatHkd(coupon.regularPrice!),
-                      style: const TextStyle(
-                        color: CgColors.textSecondary,
-                        fontSize: 12,
-                        decoration: TextDecoration.lineThrough,
+        child: compact
+            ? Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox.square(
+                        dimension: 88,
+                        child: CatalogPhoto(url: coupon.image),
                       ),
                     ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: CgColors.orange,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: summary),
+                  ],
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Stack(
+                    children: [
+                      AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: CatalogPhoto(url: coupon.image),
+                      ),
+                      if (onFavorite != null)
+                        Positioned(
+                          right: 6,
+                          top: 6,
+                          child: IconButton(
+                            onPressed: onFavorite,
+                            tooltip: favorite
+                                ? context.tr('取消收藏', 'Remove from favorites')
+                                : context.tr('加入收藏', 'Add to favorites'),
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              minimumSize: const Size(44, 44),
+                            ),
+                            icon: FavoriteGlyph(saved: favorite,
+                                size: 18, color: CgColors.primary),
+                          ),
+                        ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                    child: summary,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                     child: Text(
                       coupon.isPaid ? context.tr('購買', 'Buy') : context.tr('領取', 'Collect'),
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                      style: const TextStyle(color: CgColors.primary, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

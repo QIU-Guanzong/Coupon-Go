@@ -7,13 +7,13 @@ the original misspellings: `recomandation-coupons`, `get-used-merchents-shop`,
 import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .. import config, models
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
-from ..serializers import coupon_out, shop_out, wallet_item_summary
+from ..serializers import coupon_branches_out, coupon_out, coupon_time_slots, shop_out, wallet_item_summary
 from ..timeutil import utcnow as _now
 from .nearby import published_shops
 
@@ -92,11 +92,11 @@ def get_classification(category_id: int = None, area: str = None,
     if category_id:
         q = q.filter(models.Coupon.category_id == category_id)
     if area:
-        area_row = db.query(models.Area).filter(models.Area.name == area).first()
-        if area_row:
-            shop_ids = [s.id for s in db.query(models.Shop).filter(
-                models.Shop.area_id == area_row.id).all()]
-            q = q.filter(models.Coupon.shop_id.in_(shop_ids))
+        region_ids = select(models.Area.id).where(models.Area.name == area)
+        shop_ids = select(models.Shop.id).join(models.Area, models.Shop.area_id == models.Area.id).where(
+            or_(models.Area.id.in_(region_ids), models.Area.parent_id.in_(region_ids))
+        )
+        q = q.filter(models.Coupon.shop_id.in_(shop_ids))
     return {"coupons": [coupon_out(db, c) for c in q.all()]}
 
 
@@ -285,6 +285,9 @@ def public_coupon_summary(db: Session, coupon_id: int) -> dict | None:
         "percentage": coupon.percentage, "gift": coupon.gift,
         "discount_price": coupon.discount_price, "regular_price": coupon.regular_price,
         "sale_price": coupon.sale_price, "min_spend": coupon.min_spend,
+        "refund_policy": coupon.refund_policy,
+        "time_slots": coupon_time_slots(coupon),
+        "branches": [{"name": branch["name"]} for branch in coupon_branches_out(db, coupon.id)],
         "image": coupon.image, "valid_to": coupon.valid_to, "status": status,
         "remaining": coupon.remaining, "total": coupon.total,
         "additional_terms": coupon.additional_terms,

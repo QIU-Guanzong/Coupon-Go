@@ -25,6 +25,14 @@ def _json_list(text):
     return parsed if isinstance(parsed, list) else []
 
 
+def coupon_time_slots(coupon: models.Coupon) -> list[str]:
+    rules = _json_value(coupon.usage_rules, {})
+    slots = rules.get("time_slots") if isinstance(rules, dict) else None
+    if not isinstance(slots, list):
+        return []
+    return [slot for slot in slots if isinstance(slot, str) and slot.strip()]
+
+
 def coupon_branch_ids(db: Session, coupon_id: int) -> list:
     """Branch ids a coupon is restricted to (dianping §1.2).
 
@@ -47,7 +55,11 @@ def coupon_branches_out(db: Session, coupon_id: int) -> list:
 
 def coupon_out(db: Session, c: models.Coupon, user_id=None,
                lat: float | None = None, lng: float | None = None):
-    shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first()
+    shop, area_name = (
+        db.query(models.Shop, models.Area.name)
+        .outerjoin(models.Area, models.Area.id == models.Shop.area_id)
+        .filter(models.Shop.id == c.shop_id).first() or (None, None)
+    )
     vendor = db.query(models.User).filter(models.User.id == c.vendor_id).first()
     fav = False
     if user_id:
@@ -76,6 +88,7 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
         "shop_id": c.shop_id,
         "vendor_name": vendor.name if vendor else "",
         "shop_name": shop.name if shop else "",
+        "area_name": area_name or "",
         "coupon_name": c.coupon_name,
         "name_en": c.name_en,
         "coupon_type": c.coupon_type,
@@ -100,6 +113,7 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
         "used_count": c.used_count,
         "status": c.status,
         "additional_terms": c.additional_terms or "",
+        "time_slots": coupon_time_slots(c),
         "is_coupon_favorite": fav,
         "distance_km": distance_km,
         # Dianping §1.2: branches this coupon is valid at; [] = all

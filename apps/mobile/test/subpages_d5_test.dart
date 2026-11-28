@@ -10,6 +10,18 @@ import 'package:flutter_test/flutter_test.dart';
 class _DetailApi extends ApiClient {
   bool fail = true;
   int reads = 0;
+  final branchReads = <String?>[];
+  @override
+  Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) async {
+    if (path != '/branch-details') return {};
+    branchReads.add(query?['branch_id']);
+    return {
+      'coupons': [
+        {'coupon_id': 21, 'coupon_name': 'Central-only tea'},
+      ],
+    };
+  }
+
   @override
   Future<Map<String, dynamic>> shopDetails(int id) async {
     reads++;
@@ -18,8 +30,8 @@ class _DetailApi extends ApiClient {
       'shop': {'id': id, 'shop_name': 'Tea House', 'phone': '+852 2345 6789'},
       'coupons': [],
       'branches': [
-        {'branch_name': 'Central branch', 'address': '皇后大道中 7 號'},
-        {'branch_name': 'Address not listed'},
+        {'branch_id': 12, 'branch_name': 'Central branch', 'address': '皇后大道中 7 號'},
+        {'branch_id': 13, 'branch_name': 'Address not listed'},
       ],
     };
   }
@@ -33,7 +45,7 @@ Widget _app(Widget home) => LanguageScope(
     );
 
 void main() {
-  testWidgets('shop error retries, dial and map launch only valid links',
+  testWidgets('shop retry, branch offers and map are separate actions',
       (tester) async {
     final api = _DetailApi();
     final uris = <Uri>[];
@@ -58,10 +70,12 @@ void main() {
       await tester.tap(find.text('+852 2345 6789'));
     }
     await tester.scrollUntilVisible(find.text('Central branch'), 100);
+    await tester.tap(find.byTooltip('Map: Central branch'));
+    expect(api.branchReads, isEmpty);
     await tester.tap(find.text('Central branch'));
-    await tester.scrollUntilVisible(find.text('Address not listed'), 100);
-    await tester.tap(find.text('Address not listed'));
     await tester.pumpAndSettle();
+    expect(api.branchReads, ['12']);
+    expect(find.text('Central-only tea'), findsOneWidget);
     expect(uris, hasLength(publicTrial ? 1 : 2));
     if (!publicTrial) expect(uris.first, Uri.parse('tel:+85223456789'));
     expect(uris.last.host, 'www.google.com');

@@ -4,6 +4,7 @@ import '../language.dart';
 import '../models.dart';
 import '../widgets/widgets.dart';
 import '../widgets/favorite_control.dart';
+import '../widgets/shop_discovery_card.dart';
 
 /// Keeps one request alive across rebuilds. A changed filter supplies a new key.
 class RequestView<T> extends StatefulWidget {
@@ -45,9 +46,11 @@ class DiscoveryScreen extends StatefulWidget {
       {super.key,
       required this.api,
       required this.onOpenSearch,
-      required this.onOpenCoupon});
+      required this.onOpenCoupon,
+      this.onOpenLimited});
   final ApiClient api;
   final VoidCallback onOpenSearch;
+  final VoidCallback? onOpenLimited;
   final ValueChanged<Coupon> onOpenCoupon;
   @override
   State<DiscoveryScreen> createState() => _DiscoveryScreenState();
@@ -75,7 +78,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               icon: const Icon(Icons.search),
               label: Text(t('搜尋商戶或優惠', 'Search stores and offers')))),
       body: Column(children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        Wrap(alignment: WrapAlignment.spaceEvenly, children: [
           TextButton(
               onPressed: () => open(true), child: Text(t('地區', 'Region'))),
           TextButton(
@@ -83,6 +86,10 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           TextButton(
               onPressed: () => Navigator.pushNamed(context, '/nearby'),
               child: Text(t('附近', 'Nearby'))),
+          if (widget.onOpenLimited case final openLimited?)
+            TextButton(
+                onPressed: openLimited,
+                child: Text(t('限時', 'Limited time'))),
         ]),
         if (regionPanel != null) ...[
           Expanded(
@@ -206,12 +213,12 @@ class BranchResults extends StatelessWidget {
       {super.key,
       required this.api,
       required this.shopId,
-      required this.openShop,
+      this.openShop,
       required this.onOpenCoupon,
       required this.keyword});
   final ApiClient api;
   final int shopId;
-  final VoidCallback openShop;
+  final VoidCallback? openShop;
   final ValueChanged<Coupon> onOpenCoupon;
   final String keyword;
   @override
@@ -225,89 +232,135 @@ class BranchResults extends StatelessWidget {
                   if ((data['branches'] as List).isEmpty)
                     Center(
                         child: Text(context.tr('找不到分店', 'No branches found'))),
-                  for (final branch in data['branches'])
-                    ListTile(
-                        title: Text(branch['branch_name']),
-                        subtitle: Text(branch['address'] ?? ''),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                                builder: (_) => _BranchDetailScreen(
-                                      api: api,
-                                      branchId: branch['branch_id'],
-                                      branchName: branch['branch_name'],
-                                      openShop: openShop,
-                                      onOpenCoupon: onOpenCoupon,
-                                    )))),
+                  for (final row in data['branches'])
+                    OfferBranchTile(
+                      api: api,
+                      branch: OfferBranch.fromJson(row),
+                      openShop: openShop,
+                      onOpenCoupon: onOpenCoupon,
+                    ),
                 ])),
       );
 }
 
-class _BranchDetailScreen extends StatelessWidget {
-  const _BranchDetailScreen({
+class OfferBranchTile extends StatelessWidget {
+  const OfferBranchTile({
+    super.key,
     required this.api,
-    required this.branchId,
-    required this.branchName,
-    required this.openShop,
+    required this.branch,
+    this.onOpenCoupon,
+    this.openShop,
+    this.launchMap,
+  });
+
+  final ApiClient api;
+  final OfferBranch branch;
+  final ValueChanged<Coupon>? onOpenCoupon;
+  final VoidCallback? openShop;
+  final ValueChanged<Uri>? launchMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final openCoupon = onOpenCoupon;
+    final map = branch.mapUri;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.store_outlined),
+      title: Text(branch.name),
+      subtitle: branch.address.isEmpty ? null : Text(branch.address),
+      onTap: branch.id <= 0 || openCoupon == null
+          ? null
+          : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => BranchOffersScreen(
+                  api: api,
+                  branch: branch,
+                  openShop: openShop,
+                  onOpenCoupon: openCoupon,
+                ),
+              )),
+      trailing: map == null
+          ? (openCoupon != null && branch.id > 0 ? const Icon(Icons.chevron_right) : null)
+          : IconButton(
+              tooltip: context.tr('分店地圖：${branch.name}', 'Map: ${branch.name}'),
+              icon: const Icon(Icons.directions_outlined),
+              onPressed: () {
+                if (launchMap case final launch?) {
+                  launch(map);
+                } else {
+                  openShopMap(context, map);
+                }
+              },
+            ),
+    );
+  }
+}
+
+class BranchOffersScreen extends StatelessWidget {
+  const BranchOffersScreen({
+    super.key,
+    required this.api,
+    required this.branch,
+    this.openShop,
     required this.onOpenCoupon,
   });
 
   final ApiClient api;
-  final int branchId;
-  final String branchName;
-  final VoidCallback openShop;
+  final OfferBranch branch;
+  final VoidCallback? openShop;
   final ValueChanged<Coupon> onOpenCoupon;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(branchName)),
+        appBar: AppBar(title: Text(branch.name)),
         body: RequestView(
           load: () =>
-              api.get('/branch-details', query: {'branch_id': '$branchId'}),
+              api.get('/branch-details', query: {'branch_id': '${branch.id}'}),
           content: (details) {
-            final address = details['address'] as String? ?? '';
+            final location = OfferBranch.fromJson(details);
+            final address = location.address.isEmpty ? branch.address : location.address;
             final phone = details['phone'] as String? ?? '';
+            final map = location.mapUri ?? branch.mapUri;
             final coupons = (details['coupons'] as List? ?? const [])
                 .whereType<Map<String, dynamic>>()
                 .map(Coupon.fromJson);
-            return ListView(children: [
-              if (address.isNotEmpty || phone.isNotEmpty)
-                ListTile(
-                  title: Text(address.isEmpty ? phone : address),
-                  subtitle: address.isNotEmpty && phone.isNotEmpty
-                      ? Text(phone)
-                      : null,
-                ),
-              ListTile(
-                leading: const Icon(Icons.storefront),
-                title: Text(
-                    context.tr('商戶詳情及優惠', 'Merchant details and offers')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: openShop,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text(context.tr('此分店優惠券', 'Coupons at this branch'),
-                    style: Theme.of(context).textTheme.titleMedium),
-              ),
-              if (coupons.isEmpty)
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(context.tr('此分店暫時沒有優惠券。',
-                      'This branch has no coupons right now.')),
-                ),
-              for (final coupon in coupons)
-                ListTile(
-                  leading: const Icon(Icons.local_offer_outlined),
-                  title: Text(coupon.name),
-                  subtitle: Text(
-                      context.tr(coupon.amountText, coupon.amountTextEnglish)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => onOpenCoupon(coupon),
-                ),
-            ]);
+            return ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                if (address.isNotEmpty || phone.isNotEmpty)
+                  ListTile(
+                    title: Text(address.isEmpty ? phone : address),
+                    subtitle: address.isNotEmpty && phone.isNotEmpty
+                        ? Text(phone) : null,
+                    trailing: map != null
+                        ? IconButton(
+                            tooltip: context.tr('地圖導航', 'Directions'),
+                            icon: const Icon(Icons.directions_outlined),
+                            onPressed: () => openShopMap(context, map),
+                          ) : null,
+                  ),
+                if (openShop != null)
+                  ListTile(
+                    leading: const Icon(Icons.storefront),
+                    title: Text(context.tr('商戶詳情及優惠', 'Merchant details and offers')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: openShop,
+                  ),
+                SectionHeader(title: context.tr('此分店優惠券', 'Coupons at this branch')),
+                if (coupons.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Text(context.tr('此分店暫時沒有優惠券。',
+                        'This branch has no coupons right now.')),
+                  ),
+                for (final coupon in coupons)
+                  CouponCard(
+                    coupon: coupon,
+                    compact: true,
+                    branchName: branch.name,
+                    onTap: () => onOpenCoupon(coupon),
+                  ),
+              ],
+            );
           },
         ),
       );

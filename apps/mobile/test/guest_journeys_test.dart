@@ -6,6 +6,8 @@ import 'package:coupon_go/screens/customer.dart';
 import 'package:coupon_go/screens/packages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class GuestApi extends ApiClient {
@@ -62,7 +64,70 @@ class GuestApi extends ApiClient {
       ];
 }
 
+class _UseCouponApi extends GuestApi {
+  final shown = <int>[];
+
+  @override
+  bool get isLoggedIn => true;
+
+  @override
+  Future<Map<String, dynamic>> wallet({int? status, int page = 1}) async {
+    expect(status, 1);
+    return {
+      'items': [
+        {'id': 11, 'status': 1, 'coupon_name': '已領茶飲券', 'source': 'claim'},
+        {'id': 22, 'status': 1, 'coupon_name': '已購雙人券', 'source': 'purchase', 'is_package': true},
+      ],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> generateQr(int walletItemId) async {
+    shown.add(walletItemId);
+    return {'qr_payload': 'coupon-qr', 'code': '123456', 'expires_in_seconds': 60};
+  }
+}
+
+class _DeniedLocation extends GeolocatorPlatform {
+  @override
+  Future<LocationPermission> checkPermission() async => LocationPermission.denied;
+}
+
 void main() {
+  setUp(() {
+    final original = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = _DeniedLocation();
+    addTearDown(() => GeolocatorPlatform.instance = original);
+  });
+
+  for (final (title, id) in [('已領茶飲券', 11), ('已購雙人券', 22)]) {
+    testWidgets('Use tab and Show open the code for $title in two taps', (tester) async {
+      SharedPreferences.setMockInitialValues({'home_qbot_hint_seen_v1': true});
+      final api = _UseCouponApi();
+      await tester.pumpWidget(MaterialApp(home: HomeShell(
+        api: api,
+        authed: true,
+        vendorMode: false,
+        onAuthed: () {},
+        onLogout: () {},
+        onToggleMode: () {},
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('發現'), findsOneWidget);
+      await tester.tap(find.text('用券'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.widgetWithText(ListTile, title),
+        matching: find.text('出示'),
+      ));
+      await tester.pumpAndSettle();
+      expect(api.shown, [id]);
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.text('123456'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('guests can browse collection and wallet without private requests',
       (tester) async {
     final api = GuestApi();
@@ -90,6 +155,11 @@ void main() {
     expect(tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar)).items.length, 5);
     expect(find.text('以下商戶及優惠為範例資料，僅供瀏覽。'),
         findsNothing);
+
+    await tester.tap(find.text('用券'));
+    await tester.pumpAndSettle();
+    expect(find.text('登入後可出示你的優惠券。'), findsOneWidget);
+    expect(find.text('登入'), findsOneWidget);
 
     await tester.tap(find.text('收藏'));
     await tester.pump();

@@ -10,6 +10,7 @@ from .order_allocation import wallet_order_consistent
 from .models_line_b import Review, ShopRating
 from .models_line_f import Settlement, SettlementItem, SettlementReversal
 from .models_packages import LatePaymentRefund, Order, Package, Payment, Refund
+from .serializers import coupon_branch_ids
 
 REFUND_POLICY_TEXT = {
     "anytime": "未使用隨時退，過期自動退",
@@ -84,10 +85,10 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
                 shop.image if shop else ""):
         if src and src not in images:
             images.append(src)
-    # Gap 10 — branches: the shop's real Branch rows.
-    branches = (db.query(models.Branch)
-                .filter(models.Branch.shop_id == p.shop_id)
-                .order_by(models.Branch.id).all())
+    branches = db.query(models.Branch).filter(models.Branch.shop_id == p.shop_id)
+    if coupon and (assigned := coupon_branch_ids(db, coupon.id)):
+        branches = branches.filter(models.Branch.id.in_(assigned))
+    branches = branches.order_by(models.Branch.id).all()
     # Gap 10 — rating: the ShopRating aggregate (counted, visible
     # reviews only — see routers.reviews.recompute_rating). None while
     # the shop has no rating row / no counted review; never invented.

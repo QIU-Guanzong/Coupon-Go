@@ -127,6 +127,8 @@ def test_nearby_returns_four_new_fields(client):
     assert shops["Gap8 A 店"]["rating"] is None
     assert shops["Gap8 B 店"]["rating"] == 4.5
     assert shops["Gap8 C 店"]["rating"] == 3.0
+    assert shops["Gap8 A 店"]["review_count"] == 0
+    assert shops["Gap8 B 店"]["review_count"] == 2
     # Flags match the actual data.
     assert shops["Gap8 A 店"]["has_coupons"] is True
     assert shops["Gap8 A 店"]["has_packages"] is False

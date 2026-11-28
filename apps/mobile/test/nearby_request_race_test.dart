@@ -11,6 +11,23 @@ class _NearbyApi extends ApiClient {
   final requests = <Completer<Map<String, dynamic>>>[];
 
   @override
+  Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) async {
+    return switch (path) {
+      '/get-nearest-branchs' when query?['shop_id'] == '1' => {
+        'branches': [
+          {'branch_id': 5, 'branch_name': '中環店', 'address': '皇后大道中'},
+        ],
+      },
+      '/branch-details' when query?['branch_id'] == '5' => {
+        'coupons': [
+          {'coupon_id': 6, 'coupon_name': '中環店茶飲券'},
+        ],
+      },
+      _ => throw StateError('Unexpected request: $path $query'),
+    };
+  }
+
+  @override
   Future<Map<String, dynamic>> nearbyShops({
     required double lat,
     required double lng,
@@ -132,7 +149,7 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
-  testWidgets('nearby cards render packaged shop photographs', (tester) async {
+  testWidgets('nearby cards show shop photos, reviews and a route to branch coupons', (tester) async {
     final api = await open(tester);
     api.requests[0].complete({
       'shops': [
@@ -141,6 +158,10 @@ void main() {
           'shop_name': '附近商戶',
           'distance_km': 0.5,
           'image': 'assets/images/mvp-shop-sushi-bar.jpg',
+          'branch_count': 1,
+          'rating': 4.9,
+          'review_count': 12,
+          'address': '皇后大道中',
         },
       ],
     });
@@ -148,5 +169,12 @@ void main() {
     final photo = tester.widget<CatalogPhoto>(find.byType(CatalogPhoto));
     expect(photo.url, 'assets/images/mvp-shop-sushi-bar.jpg');
     expect(tester.widget<Image>(find.byType(Image)).image, isA<AssetImage>());
+    expect(find.textContaining('4.9 (12 則評價)'), findsOneWidget);
+    expect(find.byTooltip('在地圖查看附近商戶'), findsOneWidget);
+    await tester.tap(find.text('分店優惠'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('中環店'));
+    await tester.pumpAndSettle();
+    expect(find.text('中環店茶飲券'), findsOneWidget);
   });
 }

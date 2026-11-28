@@ -36,7 +36,7 @@ def published_shops(db, *, center=None, radius_km=DEFAULT_RADIUS_KM,
     branches = db.query(func.count(models.Branch.id)).filter(
         models.Branch.shop_id == shop.id).scalar_subquery()
     rows = (db.query(shop, models.User.name, cat.name, area.name, branches,
-                     ShopRating.overall, active_coupons, active_packages)
+                     ShopRating.overall, ShopRating.review_count, active_coupons, active_packages)
             .outerjoin(models.User, models.User.id == shop.vendor_id)
             .outerjoin(cat, cat.id == shop.category_id)
             .outerjoin(area, area.id == shop.area_id)
@@ -82,13 +82,13 @@ def published_shops(db, *, center=None, radius_km=DEFAULT_RADIUS_KM,
         if limit is not None:
             rows = rows.limit(limit)
     matches = []
-    for item, vendor, category, district, count, rating, coupons, packages in rows:
+    for item, vendor, category, district, count, rating, reviews, coupons, packages in rows:
         distance = None
         if center is not None:
             distance = haversine_km(*center, float(item.latitude), float(item.longitude))
             if distance > radius_km:
                 continue
-        matches.append((item, (vendor, category, district, count), rating, coupons, packages, distance))
+        matches.append((item, (vendor, category, district, count), rating, reviews, coupons, packages, distance))
     if center is not None:
         matches.sort(key=lambda row: (row[-1], row[0].id))
     if sort == "rating":
@@ -97,9 +97,10 @@ def published_shops(db, *, center=None, radius_km=DEFAULT_RADIUS_KM,
         matches.sort(key=lambda row: row[0].created_at or datetime.min, reverse=True)
 
     out = []
-    for item, related, rating, coupons, packages, distance in matches[:limit]:
+    for item, related, rating, reviews, coupons, packages, distance in matches[:limit]:
         result = shop_out(db, item, related=related)
-        result.update(rating=rating, distance_km=round(distance, 2) if distance is not None else None,
+        result.update(rating=rating, review_count=reviews or 0,
+                      distance_km=round(distance, 2) if distance is not None else None,
                       has_coupons=bool(coupons), has_packages=bool(packages),
                       created_at=item.created_at.isoformat() if item.created_at else None)
         if item.latitude is not None and item.longitude is not None:

@@ -206,6 +206,18 @@ def test_package_details_images_branches_from_real_rows(client):
     assert pkg["branches"][0]["phone"] == "2123 4567"
 
 
+def test_package_details_only_show_branches_assigned_to_the_template(client):
+    pkg = _create_package(client, "指定分店套餐")
+    branch_id = pkg["branches"][1]["branch_id"]
+    with TestingSession.begin() as db:
+        template = db.query(models.Coupon).filter_by(
+            package_id=pkg["id"], is_package_template=True).one()
+        db.add(models.CouponBranch(coupon_id=template.id, branch_id=branch_id))
+
+    branches = _details(client, pkg["id"])["branches"]
+    assert [branch["branch_id"] for branch in branches] == [branch_id]
+
+
 def test_package_details_rating_and_reviews_null_when_no_source(client):
     pkg = _details(client, _seed_package(client)["id"])
     # Shop 1 has no reviews / ShopRating row: null + empty, never invented.

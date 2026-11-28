@@ -191,9 +191,8 @@ void main() {
       expect(find.text('麻辣火鍋四人特價套餐'), findsOneWidget);
       expect(find.text('Sold out'), findsOneWidget);
       expect(find.text('Buy now'), findsNothing);
-      await tester.scrollUntilVisible(find.text('Branches (1)'), 280);
-      await tester.tap(find.text('Branches (1)'));
-      await tester.pumpAndSettle();
+      expect(find.text('Valid branches'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('旺角彌敦道 610 號'), 200);
       expect(find.text('旺角彌敦道 610 號'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     }, () => MockClient((_) async => _response(_public(state: 'sold_out'))));

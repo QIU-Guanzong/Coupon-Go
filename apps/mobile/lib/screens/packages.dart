@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
 import '../language.dart';
@@ -14,10 +13,12 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/wallet_updates.dart';
 import 'account.dart';
+import 'customer.dart' show CouponDetailScreen;
+import 'discovery.dart' show OfferBranchTile;
 import 'reviews_admin.dart';
 
 /// Line C (套餐 2A): package list, package detail (§3.1), checkout (§3.2),
-/// payment polling (§3.3, PaymentResultScreen — already done, untouched),
+/// payment polling (§3.3, PaymentResultScreen),
 /// my orders + refund (§3.4).
 ///
 /// 支付结果（UI_SPEC §3.3）：客户端不再向服务端传支付结果。支付页完成
@@ -34,7 +35,7 @@ String _displayRefundRule(BuildContext context, Package package) {
     return context.tr('未使用可申請退款；過期不會自動退款。', 'Unused vouchers can be refunded on request. Expiry does not trigger an automatic refund.');
   }
   if (package.refundPolicy == 'expiry_only') {
-    return context.tr('只可在過期後申請退款；過期不會自動退款。', 'Request a refund only after expiry. Expiry does not trigger an automatic refund.');
+    return context.tr('不設手動退款；過期不會自動退款。', 'Refunds cannot be requested manually. Expiry does not trigger an automatic refund.');
   }
   return context.tr('過期不會自動退款，詳情以商品規則為準。', 'Expiry does not trigger an automatic refund. See the offer terms.');
 }
@@ -273,23 +274,6 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
     if (mounted) _load();
   }
 
-  Future<void> _openMap(Map<String, dynamic> branch) async {
-    final lat = branch['latitude'] ?? branch['lat'];
-    final lng = branch['longitude'] ?? branch['lng'];
-    final name = (branch['branch_name'] ?? branch['name'] ?? '') as String;
-    final address = (branch['address'] ?? '') as String;
-    final query = (lat != null && lng != null)
-        ? '$lat,$lng'
-        : Uri.encodeComponent('$name $address'.trim());
-    final uri =
-        Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (mounted) {
-      showCgToast(context, '未能開啟地圖');
-    }
-  }
-
   void _openReviews() {
     final p = _pkg;
     if (p == null) return;
@@ -376,6 +360,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
       );
     }
     final images = p.carouselImages;
+    final branches = p.branches.map(OfferBranch.fromJson);
     final soldOut = _shared ? p.status == 'sold_out' : p.stockLeft <= 0;
     final ended = _shared && p.status == 'expired';
     final refundRule = _shared && p.isNonRefundable
@@ -502,6 +487,62 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
           const SizedBox(height: 16),
+          Text(sharedText('適用分店', 'Valid branches'),
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (branches.isEmpty)
+            Text(sharedText('請向商戶確認適用分店。', 'Check eligible branches with the merchant.'))
+          else
+            for (final branch in branches)
+              if (_shared)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(branch.name),
+                  subtitle: branch.address.isEmpty ? null : Text(branch.address),
+                )
+              else
+                OfferBranchTile(
+                  api: widget.api,
+                  branch: branch,
+                  onOpenCoupon: (coupon) => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
+                    ),
+                  ),
+                ),
+          _RuleRow(
+            label: sharedText('有效期', 'Valid dates'),
+            value: p.validTo == null
+                ? ''
+                : p.validFrom == null
+                    ? '至 ${formatDateYmd(p.validTo)}'
+                    : '${formatDateYmd(p.validFrom)} 至 ${formatDateYmd(p.validTo)}',
+          ),
+          if (p.timeSlots.isNotEmpty)
+            _RuleRow(
+                label: sharedText('可用時段', 'Use times'),
+                value: p.timeSlots.join('、')),
+          if (p.needBooking)
+            Text(sharedText('需提前預約', 'Advance booking required')),
+          if (p.usageRules['weekday_only'] == true)
+            Text(sharedText('只限平日', 'Weekdays only')),
+          if (p.usageRules['holiday'] == false)
+            Text(sharedText('公眾假期不適用', 'Excludes public holidays')),
+          if (p.usageRules['min_spend'] case final num minimum when minimum > 0)
+            _RuleRow(
+              label: sharedText('最低消費', 'Minimum spend'),
+              value: formatHkd(minimum.toDouble()),
+            ),
+          if (!_shared) ...[
+            const SizedBox(height: 12),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              onPressed: soldOut ? null : _buy,
+              child: Text(soldOut
+                  ? context.tr('已售罄', 'Sold out')
+                  : context.tr('立即搶購', 'Buy now')),
+            ),
+          ],
+          const Divider(height: 32),
           // 套餐内容
           Text(sharedText('套餐內容', 'Included in the package'),
               style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -555,13 +596,6 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
           Text(sharedText('使用規則', 'Usage terms'),
               style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          _RuleRow(
-              label: sharedText('有效期', 'Valid dates'),
-              value: p.validTo == null
-                  ? ''
-                  : p.validFrom == null
-                      ? '至 ${formatDateYmd(p.validTo)}'
-                      : '${formatDateYmd(p.validFrom)} 至 ${formatDateYmd(p.validTo)}'),
           if (p.includes.isNotEmpty)
             _RuleRow(
                 label: sharedText('已包括', 'Included'),
@@ -570,25 +604,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
             _RuleRow(
                 label: sharedText('另收費', 'Not included'),
                 value: p.excludes.join('、')),
-          if (p.timeSlots.isNotEmpty)
-            _RuleRow(
-                label: sharedText('可用時段', 'Use times'),
-                value: p.timeSlots.join('、')),
-          if (!_shared || p.usageRules['need_booking'] is bool)
-            _RuleRow(
-              label: sharedText('是否需預約', 'Booking'),
-              value: p.needBooking
-                  ? sharedText('需提前預約', 'Advance booking required')
-                  : sharedText('無需預約', 'No booking required'),
-            ),
-          if (_shared && p.usageRules['weekday_only'] == true)
-            _RuleRow(
-                label: context.tr('使用日期', 'Use days'),
-                value: context.tr('只限平日', 'Weekdays only')),
-          if (_shared && p.usageRules['holiday'] == false)
-            _RuleRow(
-                label: context.tr('公眾假期', 'Public holidays'),
-                value: context.tr('不適用', 'Not valid')),
+          if (!_shared && !p.needBooking)
+            const _RuleRow(label: '是否需預約', value: '無需預約'),
           if (p.perUserLimit != null)
             _RuleRow(label: '每人限購', value: '每人限購 ${p.perUserLimit} 份'),
           if (p.stackable != null)
@@ -598,38 +615,6 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
             const Text('· 到店出示 QR 碼核銷，整張一次核銷，不可拆分',
                 style: TextStyle(color: CgColors.textSecondary)),
           const SizedBox(height: 16),
-          // 适用门店
-          if (p.branches.isNotEmpty) ...[
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: Text(
-                  sharedText('適用門店（${p.branches.length} 家）',
-                      'Branches (${p.branches.length})'),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              children: p.branches.map((b) {
-                final name =
-                    (b['branch_name'] ?? b['name'] ?? p.shopName) as String;
-                final address = (b['address'] ?? '') as String;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.store, color: CgColors.primary),
-                  title: Text(name),
-                  subtitle: address.isEmpty ? null : Text(address),
-                  trailing: _shared
-                      ? null
-                      : SizedBox(
-                          height: 44,
-                          child: TextButton.icon(
-                            onPressed: () => _openMap(b),
-                            icon: const Icon(Icons.map, size: 18),
-                            label: const Text('地圖'),
-                          ),
-                        ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 8),
-          ],
           // 评价
           if (!_shared)
             ListTile(
@@ -688,44 +673,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 ),
               ),
             )
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Row(
-                  children: [
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(formatHkd(p.packagePrice),
-                            style: const TextStyle(
-                                color: CgColors.primary,
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                fontFeatures: [FontFeature.tabularFigures()])),
-                        Text(formatHkd(p.originalPrice),
-                            style: const TextStyle(
-                                decoration: TextDecoration.lineThrough,
-                                color: CgColors.textSecondary,
-                                fontSize: 12)),
-                      ],
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: ElevatedButton(
-                          onPressed: soldOut ? null : _buy,
-                          child: Text(soldOut
-                              ? context.tr('已售罄', 'Sold out')
-                              : context.tr('立即搶購', 'Buy now')),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          : null,
     );
   }
 }
@@ -1723,6 +1671,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   Timer? _timer;
   _PollPhase _phase = _PollPhase.polling;
   late PackageOrder _order;
+  late final int _session;
   String? _failureMessage;
   int _attempts = 0;
   bool _busy = false;
@@ -1730,6 +1679,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   @override
   void initState() {
     super.initState();
+    _session = widget.api.sessionRevision;
     _order = widget.initialOrder;
     _startPolling();
   }
@@ -1895,14 +1845,36 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         builder: (_) => OrdersScreen(api: widget.api)));
   }
 
-  void _openWallet() {
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('我的券')),
-          body: WalletScreen(
-            api: widget.api,
-            onShowQr: (item) => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => QrShowScreen(api: widget.api, item: item)))))));
+  bool get _canShowSingle =>
+      _order.quantity == 1 && (_order.walletItemId ?? 0) > 0 &&
+      _order.walletStatus == 1 && !_order.walletNeedsReview &&
+      !{'refunded', 'requested'}.contains(_order.refundStatus) &&
+      !_order.voucherRedeemed;
+
+  Future<void> _openVouchers() async {
+    final api = widget.api;
+    if (api.sessionRevision != _session) return;
+    if (_canShowSingle) {
+      final item = WalletItem.fromJson({
+        'id': _order.walletItemId,
+        'coupon_name': _order.packageName,
+        'shop_name': _order.shopName,
+        'status': _order.walletStatus,
+      });
+      await openWalletCouponQr(context, api, item);
+      if (mounted && api.sessionRevision == _session) _startPolling();
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (routeContext) => Scaffold(
+        appBar: AppBar(title: Text(routeContext.tr('選擇優惠券', 'Choose a coupon'))),
+        body: WalletScreen(
+          api: api,
+          focusOrderId: _order.id,
+          onShowQr: (item) => openWalletCouponQr(routeContext, api, item),
+        ),
+      ),
+    ));
   }
 
   void _goHome() {
@@ -1995,6 +1967,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   }
 
   Widget _buildPaid() {
+    final issued = (_order.walletItemId ?? 0) > 0;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -2002,7 +1975,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         const Icon(Icons.confirmation_number,
             size: 72, color: CgColors.primary),
         const SizedBox(height: 16),
-        Text(context.tr('優惠券已存入錢包', 'Voucher added to wallet'),
+        Text(issued
+                ? context.tr('優惠券已存入錢包', 'Voucher added to wallet')
+                : context.tr('付款已確認，優惠券待發出', 'Payment confirmed. Vouchers are being issued.'),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         if (_order.demoPayment || const bool.fromEnvironment('PUBLIC_TRIAL'))
@@ -2014,8 +1989,12 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         ElevatedButton(
           style: ElevatedButton.styleFrom(
               minimumSize: const Size(double.infinity, 48)),
-          onPressed: _openWallet,
-          child: const Text('查看券'),
+          onPressed: issued ? _openVouchers : _openOrders,
+          child: Text(!issued
+              ? context.tr('查看訂單', 'View order')
+              : _canShowSingle
+                  ? context.tr('出示優惠券', 'Show coupon')
+                  : context.tr('選擇優惠券', 'Choose a coupon')),
         ),
         const SizedBox(height: 12),
         OutlinedButton(

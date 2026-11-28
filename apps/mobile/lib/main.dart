@@ -696,7 +696,21 @@ class _HomeShellState extends State<HomeShell> {
   void _openDiscovery() {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => DiscoveryScreen(
       api: widget.api, onOpenSearch: _openSearch, onOpenCoupon: _openCoupon,
+      onOpenLimited: _openLimited,
     )));
+  }
+
+  void _openLimited() => Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => LimitedTimeScreen(api: widget.api, onOpenCoupon: _openCoupon),
+  ));
+
+  Future<void> _requireCustomerSignIn() async {
+    final choose = widget.onTrialRoleSelected;
+    if (publicTrial && choose != null) {
+      await choose('customer');
+    } else {
+      await _authenticate();
+    }
   }
 
   @override
@@ -709,15 +723,23 @@ class _HomeShellState extends State<HomeShell> {
         onOpenShop: _openShop,
         onOpenSearch: _openSearch,
         onNotifications: () => Navigator.of(context).pushNamed('/notifications'),
-        onOpenLimited: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => LimitedTimeScreen(
-                api: widget.api, onOpenCoupon: _openCoupon))),
+        onOpenLimited: _openLimited,
       ),
       FavoritesScreen(
         api: widget.api, onOpenCoupon: _openCoupon, onOpenShop: _openShop,
         active: _index == 1, guest: !widget.authed),
-      const SizedBox(), // Let's Go! — handled by onTap below
-      LimitedTimeScreen(api: widget.api, onOpenCoupon: _openCoupon),
+      const SizedBox.shrink(), // Discovery opens above the current tab.
+      SafeArea(
+        bottom: false,
+        child: WalletScreen(
+          active: _index == 3,
+          guest: !widget.authed,
+          api: widget.api,
+          showForUse: true,
+          onRequireSignIn: _requireCustomerSignIn,
+          onShowQr: (item) => openWalletCouponQr(context, widget.api, item),
+        ),
+      ),
       WalletScreen(
         active: _index == 4,
         guest: !widget.authed,
@@ -736,14 +758,7 @@ class _HomeShellState extends State<HomeShell> {
           if (key != null) _openHistory(key);
         },
         onOpenRefunds: () => Navigator.of(context).pushNamed('/orders/refunds'),
-        onRequireSignIn: () async {
-          final choose = widget.onTrialRoleSelected;
-          if (publicTrial && choose != null) {
-            await choose('customer');
-          } else {
-            await _authenticate();
-          }
-        },
+        onRequireSignIn: _requireCustomerSignIn,
         onShowQr: (item) => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => QrShowScreen(api: widget.api, item: item))),
       ),
@@ -766,11 +781,12 @@ class _HomeShellState extends State<HomeShell> {
           BottomNavigationBarItem(
               icon: Image.asset('assets/images/ic_heart_empty.png',height: 24, width: 24), label: context.tr('收藏', 'Collect')),
           BottomNavigationBarItem(
-            icon: Image.asset('assets/images/ic_lets_go.png', height: 36, width: 42),
-            label: "Let's Go!",
+            icon: const Icon(Icons.explore_outlined),
+            label: context.tr('發現', 'Discover'),
           ),
           BottomNavigationBarItem(
-              icon: Image.asset('assets/images/ic_limited_time.png',height: 24, width: 24), label: context.tr('限時', 'Limited Time')),
+              icon: const Icon(Icons.confirmation_number_outlined),
+              label: context.tr('用券', 'Use coupons')),
           BottomNavigationBarItem(
               icon: Image.asset('assets/images/ic_wallet.png',height: 24, width: 24),
               label: context.tr('我的', 'Me')),

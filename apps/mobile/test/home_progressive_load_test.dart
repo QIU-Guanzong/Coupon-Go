@@ -197,6 +197,36 @@ void main() {
   });
 
   testWidgets(
+      'region offers lead the home page and a failed switch retries that region',
+      (tester) async {
+    final api = HomeApi();
+    await showHome(tester, api);
+    api.homeCalls.single.complete(homeData('popular'));
+    await tester.pump();
+    expect(tester.getTopLeft(find.text('Coupon popular')).dy,
+        lessThan(tester.getTopLeft(find.text('Category popular')).dy));
+    expect(find.text('Popular offers'), findsOneWidget);
+
+    await tester.tap(find.text('Hong Kong'));
+    await tester.pump();
+    expect(find.text('Coupon popular'), findsNothing);
+    await tester.tap(find.text('Kowloon'));
+    await tester.pump();
+    api.regionCalls[1].completeError(ApiException(503, 'Offline'));
+    api.regionCalls[0].complete([couponData('Stale Hong Kong offer')]);
+    await tester.pump();
+    expect(find.text('Could not load offers for this region.'), findsOneWidget);
+    expect(find.text('Stale Hong Kong offer'), findsNothing);
+
+    await tester.tap(find.text('Retry'));
+    api.regionCalls.last.complete([couponData('Kowloon offer')]);
+    await tester.pump();
+    expect(api.areas.last, (null, '九龍'));
+    expect(find.text('Kowloon offer'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets(
       'refresh drops stale optional and region results; dispose is safe',
       (tester) async {
     final api = HomeApi();
