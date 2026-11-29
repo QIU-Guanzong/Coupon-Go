@@ -335,6 +335,26 @@ def test_unrestricted_redemption_with_or_without_branches(client):
         assert result.status_code == 200, result.text
 
 
+@pytest.mark.parametrize('percentage', [-1, 0, 100.01])
+def test_discount_percentage_bounds_on_create_and_edit(client, percentage):
+    vendor = _vendor_headers(client)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    body = {'shop_id': 1, 'coupon_type': 'Discount', 'coupon_name': '折扣券',
+            'percentage': 85, 'valid_from': now.isoformat(),
+            'valid_to': (now + timedelta(days=30)).isoformat(), 'total': 10}
+    for endpoint in ('add-coupon-preview', 'coupon-previewed'):
+        assert client.post(f'/api/v3/{endpoint}', json={**body, 'percentage': percentage}, headers=vendor).status_code == 422
+    bulk = client.post('/api/v3/vendor/coupons/bulk',
+                       json={'coupons': [{**body, 'percentage': percentage}]}, headers=vendor)
+    assert len(bulk.json()['failed']) == 1 and not bulk.json()['created']
+    created = client.post('/api/v3/coupon-previewed', json=body, headers=vendor)
+    coupon_id = created.json()['coupon']['id']
+    assert client.patch(f'/api/v3/vendor/coupons/{coupon_id}',
+                        json={'percentage': percentage}, headers=vendor).status_code == 422
+    assert client.patch(f'/api/v3/vendor/coupons/{coupon_id}',
+                        json={'percentage': 100}, headers=vendor).status_code == 200
+
+
 def test_coupon_creation_persists_and_validates_branch_scope(client):
     vendor = _vendor_headers(client)
     branch = client.post("/api/v3/merchant/shops/1/branches",

@@ -462,7 +462,8 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
       }
       final bytes = await file.readAsBytes();
       if (!mounted || session != _session) return;
-      final url = await widget.api.uploadCouponImage(file.name, bytes, shopId: shop);
+      final url =
+          await widget.api.uploadCouponImage(file.name, bytes, shopId: shop);
       if (!mounted || session != _session) return;
       setState(() {
         _image = url;
@@ -909,6 +910,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                         const SizedBox(height: CgTheme.space12),
                         if (_type == 'Discount')
                           TextField(
+                              key: const ValueKey('issue-percentage'),
                               enabled: !_editing || !_controlsLocked,
                               controller: _percentage,
                               keyboardType: TextInputType.number,
@@ -1212,13 +1214,24 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                               _parseAmount(field) == null);
                                   final emptyGift = _type == 'Gift' &&
                                       _gift.text.trim().isEmpty;
-                                  final amountError = optionalInvalid
-                                      ? context.tr('請輸入有效港幣金額，最多兩位小數。',
-                                          'Enter a valid HKD amount with up to two decimals.')
-                                      : emptyGift
-                                          ? context.tr('請填寫贈品內容。',
-                                              'Enter the gift details.')
-                                          : null;
+                                  final percentage =
+                                      double.tryParse(_percentage.text.trim());
+                                  final invalidPercentage =
+                                      _type == 'Discount' &&
+                                          (percentage == null ||
+                                              !percentage.isFinite ||
+                                              percentage <= 0 ||
+                                              percentage > 100);
+                                  final amountError = invalidPercentage
+                                      ? context.tr('付款比例須大於 0 且不超過 100。',
+                                          'Enter a percentage greater than 0 and at most 100.')
+                                      : optionalInvalid
+                                          ? context.tr('請輸入有效港幣金額，最多兩位小數。',
+                                              'Enter a valid HKD amount with up to two decimals.')
+                                          : emptyGift
+                                              ? context.tr('請填寫贈品內容。',
+                                                  'Enter the gift details.')
+                                              : null;
                                   setState(() {
                                     _salePriceError = priceError;
                                     _dateError = dateError;

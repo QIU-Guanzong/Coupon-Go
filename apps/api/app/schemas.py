@@ -185,7 +185,7 @@ class CouponCreateIn(BaseModel):
     name_en: str = ""
     category_id: Optional[int] = None
     cash_amount: Optional[float] = None
-    percentage: Optional[float] = None
+    percentage: Optional[float] = Field(default=None, gt=0, le=100)
     gift: str = ""
     discount_price: Optional[float] = None
     regular_price: Optional[float] = None
@@ -222,7 +222,7 @@ class CouponUpdateIn(BaseModel):
     name_en: Optional[str] = None
     category_id: Optional[int] = None
     cash_amount: Optional[float] = None
-    percentage: Optional[float] = None
+    percentage: Optional[float] = Field(default=None, gt=0, le=100)
     gift: Optional[str] = None
     discount_price: Optional[float] = None
     regular_price: Optional[float] = None

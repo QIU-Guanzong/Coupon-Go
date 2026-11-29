@@ -215,6 +215,24 @@ void main() {
     }
   });
 
+  testWidgets('discount percentage must be within bounds before preview',
+      (t) async {
+    final api = _CouponFixture();
+    await _open(t, Scaffold(body: IssueCouponScreen(api: api)), en: true);
+    await _enter(t, find.byType(TextField).first, 'Discount coupon');
+    final percentage = find.byKey(const ValueKey('issue-percentage'));
+    for (final value in ['0', '-1', '101', '']) {
+      await _enter(t, percentage, value);
+      await _tap(t, find.text('Review and submit'));
+      expect(find.text('Enter a percentage greater than 0 and at most 100.'),
+          findsOneWidget);
+      expect(api.previews, isEmpty);
+    }
+    await _enter(t, percentage, '100');
+    await _tap(t, find.text('Review and submit'));
+    expect(api.previews.single['percentage'], 100);
+  });
+
   for (final en in [false, true]) {
     final lg = en ? 'en' : 'zh';
     testWidgets(
@@ -340,18 +358,21 @@ void main() {
     api.activateTrialToken('fixture-vendor');
     final h = MockClient((request) async {
       expect(request.method, 'POST');
-      expect(request.url.path, publicTrial
-          ? '/coupongo-trial/api/v3/trial/coupon-images'
-          : '/coupongo-trial/api/v3/uploads/merchant-images');
+      expect(
+          request.url.path,
+          publicTrial
+              ? '/coupongo-trial/api/v3/trial/coupon-images'
+              : '/coupongo-trial/api/v3/uploads/merchant-images');
       expect(request.headers['authorization'], 'Bearer fixture-vendor');
       expect(request.body.contains('name="shop_id"'), publicTrial);
       expect(request.body, contains('filename="coupon.png"'));
       return http.Response(
-          '{"images":["${publicTrial ? _privateImage : _merchantImage}"]}', 201);
+          '{"images":["${publicTrial ? _privateImage : _merchantImage}"]}',
+          201);
     });
     final result = await http.runWithClient(
-        () => api.uploadCouponImage('cover.png',
-            Uint8List.fromList([1, 2, 3]), shopId: 7),
+        () => api.uploadCouponImage('cover.png', Uint8List.fromList([1, 2, 3]),
+            shopId: 7),
         () => h);
     expect(result, publicTrial ? _privateImage : _merchantImage);
     api.dispose();
@@ -364,7 +385,8 @@ void main() {
         const Scaffold(
             body: CatalogPhoto(
                 url: _privateImage,
-                apiBaseUrl: 'https://example.test/coupongo-trial', height: 80)));
+                apiBaseUrl: 'https://example.test/coupongo-trial',
+                height: 80)));
     final images = t.widgetList<Image>(find.byType(Image));
     if (publicTrial) {
       final image = images.single.image as NetworkImage;
@@ -384,11 +406,11 @@ void main() {
                 builder: (context) => TextButton(
                     onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute(
-                            builder: (_) => IssueCouponScreen(
-                                api: api,
-                                copyCoupon: const {
+                            builder: (_) =>
+                                IssueCouponScreen(api: api, copyCoupon: const {
                                   ..._active,
-                                  'image': '/uploads/merchant-images/existing.webp',
+                                  'image':
+                                      '/uploads/merchant-images/existing.webp',
                                 }))),
                     child: const Text('Open copy')))));
     await _tap(t, find.text('Open copy'));
