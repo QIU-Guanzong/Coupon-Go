@@ -37,6 +37,7 @@ _OTHER_CURRENCY = re.compile(r"\b(?:USD|RMB|CNY|GBP|EUR|JPY|US\$)\b|美元|美�
 _ENDS_TODAY = re.compile(r"(?:今日|今天)\s*(?:到期|截止|[結结]束)|\b(?:ending|expiring) today\b", re.I)
 _NO_BUDGET = re.compile(r"不限[預预]算|[預预]算不限|不設上限|\b(?:no budget limit|any budget)\b", re.I)
 _NO_DISTRICT = re.compile(r"不限地[區区]|地[區区]不限|\b(?:any district|any area)\b", re.I)
+_CITYWIDE_FLASH = re.compile(r"全港|\b(?:citywide|all of Hong Kong)\b", re.I)
 _NO_PARTY = re.compile(r"不限人[數数]|人[數数]不限|\bany party size\b", re.I)
 _BUDGET_SCOPE = re.compile(r"^(整份|全份|[總总][預预]算|total|whole package|每人|人均|per person)[。.!！?？]?$", re.I)
 _FOLLOW_UP = re.compile(r"^(?:仲有|[還还]有|再推介|再推[薦荐]|再[搵找]|再比較|more options|any others)", re.I)
@@ -185,9 +186,19 @@ def request_for(question, comparison):
     previous = _previous_context(question)
     changes = _updates(message, previous)
     if _FLASH.search(message):
+        place = place_lookup(question)
+        if _NO_DISTRICT.search(message) or _CITYWIDE_FLASH.search(message):
+            place = None
+            changes["district"] = None
+        elif place and place.position is not None and not named_place(message):
+            changes["district"] = None
+        district = changes.get("district", previous.district)
+        if place is None and (saved := saved_place(district)):
+            place = PlaceLookup(place=saved)
         return OfferSearch("coupon", ShoppingContext(
-            likes=changes.get("likes", ()), dislikes=changes.get("dislikes", ())),
-            place_lookup(question), bool(_ENDS_TODAY.search(message)))
+            district=district, likes=changes.get("likes", ()),
+            dislikes=changes.get("dislikes", ())),
+            place, bool(_ENDS_TODAY.search(message)))
 
     if comparison:
         changes.update(people=comparison[0], needs_people=False)

@@ -317,6 +317,13 @@ def _flash_answer(items, language, preview, search):
         lines = ["No active flash coupons match right now." if en else "目前沒有符合條件的限時優惠。"]
     if preview:
         lines.insert(0, "These are demo offers." if en else "以下為示例優惠。")
+    if search.place and search.place.place:
+        area = search.place.place[1 if en else 0]
+        lines.append(f"Search area: {area}." if en else f"搜尋地區：{area}。")
+    elif search.place and search.place.position:
+        lines.append("Search area: near you." if en else "搜尋地區：你附近。")
+    else:
+        lines.append("Search area: all of Hong Kong." if en else "搜尋地區：全港。")
     summary = preference_summary(search.context, en)
     if summary:
         lines.append(summary)
@@ -364,7 +371,14 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["vouc
         return result
 
     options = lookup.context
-    context = {"shopping_context": options.model_dump(mode="json")} if lookup.kind == "package" else {}
+    if lookup.kind == "package":
+        state = options
+    elif not lookup.place or lookup.place.place or lookup.place.position:
+        state = (question.shopping_context or ShoppingContext()).model_copy(
+            update={"district": options.district})
+    else:
+        state = question.shopping_context
+    context = {"shopping_context": state.model_dump(mode="json")} if state is not None else {}
     if options.needs_people or options.needs_budget:
         en = question.language == "en"
         prompts = []
@@ -390,7 +404,7 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["vouc
         shop_ids = [shop["id"] for shop in shops]
     items = catalog(db, question.message, search=lookup, shop_ids=shop_ids)
     if lookup.kind == "coupon":
-        return _flash_answer(items, question.language, preview, lookup)
+        return {**_flash_answer(items, question.language, preview, lookup), **context}
     return {**comparison_answer(items, question.language, preview, lookup), **context}
 
 

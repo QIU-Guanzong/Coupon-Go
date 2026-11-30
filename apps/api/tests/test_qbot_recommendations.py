@@ -161,6 +161,26 @@ def test_flash_uses_hk_midnight_sellable_stock_and_coupon_price(offers):
     assert "HKT" in result["answer"]
 
 
+def test_flash_remembers_district_and_keeps_package_conditions(offers):
+    comparison = ask(offers, "比較旺角2人套餐，總預算HK$220，偏好火鍋")
+    context = comparison["shopping_context"]
+    flash = ask(offers, "限時秒殺", shopping_context=context)
+    assert [item["id"] for item in flash["offers"]] == [11, 12, 18]
+    assert "搜尋地區：旺角" in flash["answer"]
+    assert flash["shopping_context"] == context
+
+    switched = ask(offers, "沙田限時秒殺", shopping_context=context)
+    assert switched["offers"] == []
+    assert "搜尋地區：沙田" in switched["answer"]
+    assert switched["shopping_context"] == {**context, "district": "沙田"}
+    follow_up = ask(offers, "限時秒殺", shopping_context=switched["shopping_context"])
+    assert follow_up["offers"] == []
+
+    citywide = ask(offers, "全港限時秒殺", shopping_context=follow_up["shopping_context"])
+    assert [item["id"] for item in citywide["offers"]] == [11, 12, 18]
+    assert citywide["shopping_context"] == {**context, "district": None}
+
+
 @pytest.mark.parametrize(("message", "lang", "new_code", "expired_voucher"), [
     ("張套餐券本身過咗期，唔係六位碼過期，可以再出示一個新碼嗎？", "zh-Hant", "重新出示就會換新碼", "券本身已過期"),
     ("店員話個兌換碼過期喇，張券仲用得嗎？", "zh-Hant", "重新出示就會換新碼", "券本身已過期"),
