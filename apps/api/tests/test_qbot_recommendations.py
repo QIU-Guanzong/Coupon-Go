@@ -141,6 +141,40 @@ def test_short_budget_scope_reply_and_manual_district_keep_other_fields(offers):
     assert manual["shopping_context"]["per_person"] == "100"
 
 
+def test_empty_package_comparison_exposes_refinement_and_reuses_conditions(offers):
+    result = ask(offers, "比較旺角2人火鍋套餐，總預算HK$10，我唔食海鮮")
+    assert result["result_kind"] == "package" and result["offers"] == []
+    refined = ask(offers, "每人預算 HK$110", shopping_context=result["shopping_context"])
+    assert [item["id"] for item in refined["offers"]] == [1]
+    assert refined["offers"][0]["per_person_hkd"] == "109.50"
+    assert refined["shopping_context"] == {
+        **result["shopping_context"], "total": None, "per_person": "110",
+    }
+
+
+def test_nearby_coupon_cards_only_include_claimable_coupons_for_nearby_branches(offers):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for coupon_id in (11, 12, 17):
+        coupon = offers.get(models.Coupon, coupon_id)
+        coupon.valid_from = datetime(2025, 1, 1)
+        coupon.valid_to = max(now, datetime(2026, 11, 27)) + timedelta(days=1)
+    offers.add_all([
+        models.Branch(id=1, shop_id=1, name="旺角分店", latitude=22.319, longitude=114.1694),
+        models.Branch(id=2, shop_id=1, name="沙田分店", latitude=22.3828, longitude=114.1882),
+    ])
+    offers.flush()
+    offers.add_all([models.CouponBranch(coupon_id=11, branch_id=1),
+                    models.CouponBranch(coupon_id=12, branch_id=2)])
+    offers.commit()
+    result = ask(offers, "旺角有咩優惠券？", shopping_context={"package": True, "district": "沙田", "people": 2})
+    assert result["result_kind"] == "nearby"
+    assert {item["id"] for item in result["offers"]} == {11, 13, 17, 18}
+    assert all(item["type"] == "coupon" for item in result["offers"])
+    assert result["places"][0]["branch"]["branch_id"] == 1
+    assert result["shopping_context"]["district"] == "旺角"
+    assert result["shopping_context"]["people"] == 2
+
+
 def test_comparison_form_resets_omitted_budget_and_cuisine_only(offers):
     result = ask(offers, "比較旺角1人套餐，總預算HK$1，偏好壽司")
     form = ask(offers, "比較2人套餐", comparison_form=True,

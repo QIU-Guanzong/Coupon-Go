@@ -33,7 +33,12 @@ TextSpan formatQBotAnswer(String raw) {
   return TextSpan(children: spans);
 }
 
-typedef _PackageComparison = ({int people, String budget, String preference});
+typedef _PackageComparison = ({
+  int people,
+  String budget,
+  String preference,
+  bool perPerson
+});
 const _packagePreferences = {
   'hotpot': ('火鍋', 'Hot pot'),
   'sushi': ('壽司', 'Sushi'),
@@ -46,7 +51,13 @@ const _packagePreferences = {
 };
 
 class _PackageComparisonDialog extends StatefulWidget {
-  const _PackageComparisonDialog();
+  const _PackageComparisonDialog(
+      {this.budgetOnly = false,
+      this.initialBudget = '',
+      this.perPerson = false});
+
+  final bool budgetOnly, perPerson;
+  final String initialBudget;
 
   @override
   State<_PackageComparisonDialog> createState() =>
@@ -56,9 +67,10 @@ class _PackageComparisonDialog extends StatefulWidget {
 class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
   final _form = GlobalKey<FormState>();
   final _people = TextEditingController(text: '2');
-  final _budget = TextEditingController();
+  late final _budget = TextEditingController(text: widget.initialBudget);
   bool _submitted = false;
   String _preference = '';
+  late bool _perPerson = widget.perPerson;
 
   @override
   void dispose() {
@@ -74,6 +86,7 @@ class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
       people: int.parse(_people.text.trim()),
       budget: _budget.text.trim(),
       preference: _preference,
+      perPerson: _perPerson,
     ));
   }
 
@@ -81,25 +94,44 @@ class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
   Widget build(BuildContext context) {
     final t = context.tr;
     return AlertDialog(
-      title: Text(t('比較套餐', 'Compare packages')),
+      title: Text(widget.budgetOnly
+          ? t('調整預算', 'Adjust budget')
+          : t('比較套餐', 'Compare packages')),
       scrollable: true,
       content: Form(
         key: _form,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextFormField(
-              key: const ValueKey('qbot-compare-people'),
-              controller: _people,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: t('用餐人數', 'Party size')),
-              validator: (value) =>
-                  RegExp(r'^[1-9][0-9]?$').hasMatch(value?.trim() ?? '')
-                      ? null
-                      : t('請輸入 1 至 99 人。', 'Enter 1 to 99 people.'),
-            ),
-            const SizedBox(height: 12),
+            if (!widget.budgetOnly) ...[
+              TextFormField(
+                key: const ValueKey('qbot-compare-people'),
+                controller: _people,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: t('用餐人數', 'Party size')),
+                validator: (value) =>
+                    RegExp(r'^[1-9][0-9]?$').hasMatch(value?.trim() ?? '')
+                        ? null
+                        : t('請輸入 1 至 99 人。', 'Enter 1 to 99 people.'),
+              ),
+              const SizedBox(height: 12),
+            ] else ...[
+              DropdownButtonFormField<bool>(
+                initialValue: _perPerson,
+                decoration:
+                    InputDecoration(labelText: t('預算方式', 'Budget type')),
+                items: [
+                  DropdownMenuItem(
+                      value: false, child: Text(t('整份預算', 'Total budget'))),
+                  DropdownMenuItem(
+                      value: true, child: Text(t('每人預算', 'Per-person budget'))),
+                ],
+                onChanged: (value) =>
+                    setState(() => _perPerson = value ?? false),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               key: const ValueKey('qbot-compare-budget'),
               controller: _budget,
@@ -107,7 +139,9 @@ class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
                   const TextInputType.numberWithOptions(decimal: true),
               textInputAction: TextInputAction.done,
               decoration: InputDecoration(
-                labelText: t(r'整份預算（HK$，可留空）', r'Total budget (HK$, optional)'),
+                labelText: widget.budgetOnly
+                    ? t(r'金額（HK$，可留空）', r'Amount (HK$, optional)')
+                    : t(r'整份預算（HK$，可留空）', r'Total budget (HK$, optional)'),
                 prefixText: r'HK$ ',
               ),
               validator: (value) {
@@ -121,23 +155,25 @@ class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
               },
               onFieldSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              key: const ValueKey('qbot-compare-preference'),
-              initialValue: _preference,
-              isExpanded: true,
-              decoration:
-                  InputDecoration(labelText: t('口味偏好', 'Cuisine preference')),
-              onChanged: (value) => setState(() => _preference = value ?? ''),
-              items: [
-                DropdownMenuItem(
-                    value: '', child: Text(t('不限口味', 'Any cuisine'))),
-                for (final entry in _packagePreferences.entries)
+            if (!widget.budgetOnly) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('qbot-compare-preference'),
+                initialValue: _preference,
+                isExpanded: true,
+                decoration:
+                    InputDecoration(labelText: t('口味偏好', 'Cuisine preference')),
+                onChanged: (value) => setState(() => _preference = value ?? ''),
+                items: [
                   DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(t(entry.value.$1, entry.value.$2))),
-              ],
-            ),
+                      value: '', child: Text(t('不限口味', 'Any cuisine'))),
+                  for (final entry in _packagePreferences.entries)
+                    DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(t(entry.value.$1, entry.value.$2))),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -175,7 +211,14 @@ class _QBotScreenState extends State<QBotScreen> {
   String? _failedPreference;
   ({double lat, double lng})? _location;
   ({double lat, double lng})? _devicePosition;
-  String? _nearbyQuestion;
+  ({double lat, double lng})? _activePosition;
+  ({
+    String kind,
+    String question,
+    bool needsLocation,
+    bool empty
+  })? _latestLookup;
+  String? _failedLookupQuestion;
   static final _nearbyMention = RegExp(
       r'附近|周邊|周边|就近|離我最近|\b(?:nearby|near me|around me|closest)\b',
       caseSensitive: false);
@@ -213,18 +256,36 @@ class _QBotScreenState extends State<QBotScreen> {
     });
   }
 
-  Future<void> _openComparison() async {
+  Future<void> _openComparison({bool budgetOnly = false}) async {
     if (_editingComparison || _askingPermission || _sending) return;
     final generation = _conversation;
     _editingComparison = true;
+    final state = _shoppingContext;
+    final each = state?['per_person'];
     final comparison = await showDialog<_PackageComparison>(
       context: context,
-      builder: (_) => const _PackageComparisonDialog(),
+      builder: (_) => _PackageComparisonDialog(
+        budgetOnly: budgetOnly,
+        initialBudget: budgetOnly
+            ? '${each ?? state?['total'] ?? state?['pending_budget'] ?? ''}'
+            : '',
+        perPerson: budgetOnly && each != null,
+      ),
     );
     _editingComparison = false;
     if (!mounted || comparison == null || generation != _conversation) return;
     final total = comparison.budget;
     final amount = 'HK\$$total';
+    if (budgetOnly) {
+      final t = context.tr;
+      final question = total.isEmpty
+          ? t('不限預算', 'Any budget')
+          : comparison.perPerson
+              ? t('每人預算 $amount', 'Per person $amount')
+              : t('總預算 $amount', 'Total budget $amount');
+      await _ask(question, localLookup: true, position: _activePosition);
+      return;
+    }
     final question = context.tr(
       '比較${comparison.people}人套餐${total.isEmpty ? '' : '，總預算$amount'}',
       'Compare packages for ${comparison.people}${total.isEmpty ? '' : ', total budget $amount'}',
@@ -235,13 +296,18 @@ class _QBotScreenState extends State<QBotScreen> {
         : '$question · ${context.tr('偏好 ${selected.$1}', 'I prefer ${selected.$2}')}';
     await _ask(description,
         catalogComparison: true,
-        preference: selected == null ? null : comparison.preference);
+        preference: selected == null ? null : comparison.preference,
+        position: _activePosition);
   }
 
   Future<void> _chooseArea(
       {String? followUp, bool locationUnavailable = false}) async {
     final generation = _conversation;
-    final pendingQuestion = followUp ?? _nearbyQuestion;
+    final lookup = _latestLookup;
+    final pendingQuestion = followUp ??
+        (lookup?.kind == 'nearby' || lookup?.needsLocation == true
+            ? lookup?.question
+            : null);
     final area = await showModalBottomSheet<(String, String)>(
       context: context,
       showDragHandle: true,
@@ -289,14 +355,16 @@ class _QBotScreenState extends State<QBotScreen> {
         ? '$pendingQuestion · $name'
         : _shoppingContext?['package'] == true
             ? name
-            : t('${area.$1}有咩商戶？', 'Shops in ${area.$2}?');
-    await _ask(question, localLookup: true);
+            : t('${area.$1}有咩優惠？', 'Offers in ${area.$2}?');
+    await _ask(question, localLookup: true, lookupQuestion: pendingQuestion);
   }
 
   Future<void> _useLocation({String? followUp}) async {
     if (_locating || _sending || _askingPermission) return;
     final generation = _conversation;
-    final pendingQuestion = followUp ?? _nearbyQuestion;
+    final lookup = _latestLookup;
+    final pendingQuestion =
+        followUp ?? (lookup?.needsLocation == true ? lookup?.question : null);
     setState(() => _locating = true);
     try {
       final position = await findDiscoveryPosition();
@@ -305,7 +373,7 @@ class _QBotScreenState extends State<QBotScreen> {
         _devicePosition = position;
         await _ask(
             pendingQuestion ??
-                context.tr('我附近有咩商戶？', 'What shops are near me?'),
+                context.tr('我附近有咩優惠？', 'What offers are near me?'),
             localLookup: true,
             position: position);
         return;
@@ -369,6 +437,7 @@ class _QBotScreenState extends State<QBotScreen> {
       bool catalogComparison = false,
       bool localLookup = false,
       String? preference,
+      String? lookupQuestion,
       ({double lat, double lng})? position}) async {
     final q = input.trim();
     final searchPosition = position ??
@@ -391,7 +460,7 @@ class _QBotScreenState extends State<QBotScreen> {
     setState(() {
       if (!retry) _messages.add(('user', q, null, const [], const []));
       _location = searchPosition;
-      _nearbyQuestion = null;
+      _latestLookup = null;
       _sending = true;
       _failed = false;
       _rateLimited = false;
@@ -426,22 +495,36 @@ class _QBotScreenState extends State<QBotScreen> {
         throw const FormatException('missing answer');
       }
       setState(() {
+        final offers = QBotOffer.parse(data['offers']);
+        final places = [
+          if (data['places'] case final List places)
+            for (final row in places.whereType<Map<String, dynamic>>().take(6))
+              if (row['shop_id'] is int && row['shop_name'] is String)
+                Shop.fromJson(row),
+        ];
+        final kind = data['result_kind'];
+        final needsLocation = data['needs_location'] == true;
+        if (kind == 'package' || kind == 'nearby' || needsLocation) {
+          _latestLookup = (
+            kind: kind is String ? kind : 'nearby',
+            question: lookupQuestion ?? q,
+            needsLocation: needsLocation,
+            empty: offers.isEmpty && places.isEmpty,
+          );
+        }
         if (data['shopping_context'] case final Map<String, dynamic> options) {
           _shoppingContext = options;
+          if (!needsLocation) {
+            _activePosition =
+                options['district'] == null ? searchPosition : null;
+          }
         }
-        _nearbyQuestion = data['needs_location'] == true ? q : null;
         _messages.add((
           'assistant',
           answer,
           data['points_balance'] is int ? '${data['points_balance']}' : null,
-          QBotOffer.parse(data['offers']),
-          [
-            if (data['places'] case final List places)
-              for (final row
-                  in places.whereType<Map<String, dynamic>>().take(6))
-                if ((row['shop_id'] is int) && (row['shop_name'] is String))
-                  Shop.fromJson(row),
-          ],
+          offers,
+          places,
         ));
       });
     } catch (error) {
@@ -451,6 +534,7 @@ class _QBotScreenState extends State<QBotScreen> {
           _failedComparison = catalogComparison;
           _failedLocal = useCatalog;
           _failedPreference = preference;
+          _failedLookupQuestion = lookupQuestion;
           _rateLimited = error is ApiException && error.status == 429;
           _invalidInput = error is ApiException && error.status == 422;
           if (_invalidInput) {
@@ -524,13 +608,24 @@ class _QBotScreenState extends State<QBotScreen> {
       QBotOfferKind.package => context.tr('套餐', 'Package'),
       QBotOfferKind.bargain => context.tr('砍價', 'Bargain'),
     };
+    final price = offer.price;
+    final each = offer.perPerson;
+    final cost = price == null
+        ? null
+        : price == 0 && offer.kind == QBotOfferKind.coupon
+            ? context.tr('免費領取', 'Free to claim')
+            : each == null
+                ? formatHkd(price)
+                : context.tr('${formatHkd(price)} · 人均約 ${formatHkd(each)}',
+                    '${formatHkd(price)} · about ${formatHkd(each)} per person');
     return Card(
       margin: const EdgeInsets.only(top: 8),
       child: ListTile(
         key: ValueKey('qbot-offer-${offer.kind.name}-${offer.id}'),
         enabled: _openingOffer == null,
         title: Text(offer.name),
-        subtitle: Text('$label · ${offer.shop}'),
+        subtitle:
+            Text('$label · ${offer.shop}${cost == null ? '' : '\n$cost'}'),
         trailing: identical(_openingOffer, offer)
             ? const SizedBox.square(
                 dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
@@ -562,7 +657,9 @@ class _QBotScreenState extends State<QBotScreen> {
                       _location = null;
                       _devicePosition = null;
                       _shoppingContext = null;
-                      _nearbyQuestion = null;
+                      _latestLookup = null;
+                      _activePosition = null;
+                      _failedLookupQuestion = null;
                       _rateLimited = false;
                       _invalidInput = false;
                     })),
@@ -683,7 +780,7 @@ class _QBotScreenState extends State<QBotScreen> {
                                                 const EdgeInsets.only(top: 8),
                                             child: ShopDiscoveryCard(
                                               key: ValueKey(
-                                                  'qbot-shop-${shop.id}'),
+                                                  'qbot-shop-${shop.nearbyKey}'),
                                               shop: shop,
                                               apiBaseUrl: widget.api.baseUrl,
                                               onOpen: () =>
@@ -707,22 +804,52 @@ class _QBotScreenState extends State<QBotScreen> {
                                           ),
                                       ]),
                                 )),
-                          if (_nearbyQuestion case final question?)
+                          if (_latestLookup case final lookup?
+                              when lookup.needsLocation || lookup.empty)
                             Wrap(spacing: 8, children: [
-                              TextButton.icon(
-                                onPressed: _locating
-                                    ? null
-                                    : () => _useLocation(followUp: question),
-                                icon: const Icon(Icons.my_location),
-                                label: Text(t('用我的位置搜尋', 'Search near me')),
-                              ),
+                              if (lookup.needsLocation)
+                                TextButton.icon(
+                                  onPressed: _locating
+                                      ? null
+                                      : () => _useLocation(
+                                          followUp: lookup.question),
+                                  icon: const Icon(Icons.my_location),
+                                  label: Text(t('用我的位置搜尋', 'Search near me')),
+                                ),
                               TextButton(
                                 onPressed: _locating
                                     ? null
-                                    : () => _chooseArea(followUp: question),
+                                    : () => _chooseArea(
+                                        followUp: lookup.kind == 'nearby' ||
+                                                lookup.needsLocation
+                                            ? lookup.question
+                                            : null),
                                 child: Text(t('改選地區', 'Pick a district')),
                               ),
+                              if (lookup.kind == 'package' &&
+                                  !lookup.needsLocation)
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _openComparison(budgetOnly: true),
+                                  icon: const Icon(Icons.tune),
+                                  label: Text(t('調整預算', 'Adjust budget')),
+                                ),
                             ]),
+                          if (_latestLookup case final lookup?
+                              when lookup.kind == 'nearby' &&
+                                  !lookup.needsLocation &&
+                                  !lookup.empty)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _openComparison,
+                                icon: const Icon(Icons.restaurant_menu),
+                                label: Text(_activePosition != null
+                                    ? t('比較附近套餐', 'Compare nearby packages')
+                                    : t('比較這區套餐',
+                                        'Compare packages in this district')),
+                              ),
+                            ),
                           if (_sending)
                             Semantics(
                                 liveRegion: true,
@@ -747,6 +874,7 @@ class _QBotScreenState extends State<QBotScreen> {
                                         catalogComparison: _failedComparison,
                                         localLookup: _failedLocal,
                                         preference: _failedPreference,
+                                        lookupQuestion: _failedLookupQuestion,
                                         position: _location),
                                     child: Text(t('重試', 'Retry'))),
                             ]),

@@ -3,11 +3,18 @@
 enum QBotOfferKind { coupon, package, bargain }
 
 class QBotOffer {
-  const QBotOffer(this.kind, this.id, this.name, this.shop);
+  const QBotOffer(this.kind, this.id, this.name, this.shop,
+      {this.price, this.perPerson});
 
   final QBotOfferKind kind;
   final int id;
   final String name, shop;
+  final double? price, perPerson;
+
+  static double? _amount(Object? value) {
+    final parsed = value is num ? value.toDouble() : double.tryParse('$value');
+    return parsed != null && parsed.isFinite && parsed >= 0 ? parsed : null;
+  }
 
   static List<QBotOffer> parse(Object? value) {
     if (value is! List) return const [];
@@ -37,6 +44,8 @@ class QBotOffer {
         shop.trim().isEmpty) {
       return null;
     }
-    return QBotOffer(kind, id, name.trim(), shop.trim());
+    return QBotOffer(kind, id, name.trim(), shop.trim(),
+        price: _amount(entry['price_hkd']),
+        perPerson: _amount(entry['per_person_hkd']));
   }
 }

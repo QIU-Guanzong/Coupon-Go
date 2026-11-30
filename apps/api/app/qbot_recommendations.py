@@ -200,6 +200,9 @@ def request_for(question, comparison):
             dislikes=changes.get("dislikes", ())),
             place, bool(_ENDS_TODAY.search(message)))
 
+    place = place_lookup(question)
+    if place and place.offer in ("coupon", "any") and not _PKG.search(message):
+        return None
     if comparison:
         changes.update(people=comparison[0], needs_people=False)
     if question.comparison_form:
@@ -215,7 +218,6 @@ def request_for(question, comparison):
                              and (changes or _FOLLOW_UP.search(message) or _PKG.search(message))):
         return None
 
-    place = place_lookup(question)
     if (place and not previous.package and not comparison and not question.preference
             and not question.comparison_form and not (
                 _EXPLICIT_ANALYSIS.search(message) or _BUDGET.search(message)

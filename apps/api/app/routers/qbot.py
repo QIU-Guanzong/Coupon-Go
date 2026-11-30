@@ -9,10 +9,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from .. import config, models, qbot_providers
+from ..branch_catalog import coupon_applies_to_branch, package_applies_to_branch
 from ..database import get_db
 from ..deps import get_optional_user, points_balance
 from ..models_packages import Package
@@ -75,7 +76,9 @@ def comparison_request(message):
 _HK = ZoneInfo("Asia/Hong_Kong")
 
 
-def catalog(db, question, comparison=None, *, search=None, shop_ids=None, now=None):
+def catalog(db, question, comparison=None, *, search=None, places=None, offer=None, now=None):
+    if places is not None and not places:
+        return []
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     c, p, b, shop = models.Coupon, Package, BargainCampaign, models.Shop
     sources = {
@@ -92,6 +95,8 @@ def catalog(db, question, comparison=None, *, search=None, shop_ids=None, now=No
     terms = list(dict.fromkeys(terms))[:24] + re.findall(r"[A-Za-z0-9]{2,}", question)[:8]
     results = []
     for kind, (model, name, name_en, expires, extra, filters) in sources.items():
+        if offer and kind not in (("coupon", "package") if offer == "any" else (offer,)):
+            continue
         if (comparison and kind != "package") or (search and kind != search.kind):
             continue
         if not search and ("限時" in question or "限时" in question):
@@ -101,14 +106,22 @@ def catalog(db, question, comparison=None, *, search=None, shop_ids=None, now=No
         rows = db.query(model.id, name, name_en, shop.name, expires, extra).join(
             shop, model.shop_id == shop.id).filter(
             shop.is_approved.is_(True), model.status == "active", expires > now, *filters)
+        if places is not None:
+            scopes = []
+            for shop_id, branch_id in places:
+                scope = shop.id == shop_id
+                if branch_id is not None:
+                    eligible = (coupon_applies_to_branch(c.id, branch_id) if kind == "coupon"
+                                else package_applies_to_branch(branch_id))
+                    scope = and_(scope, eligible)
+                scopes.append(scope)
+            rows = rows.filter(or_(*scopes))
         if kind == "package":
             rows = rows.add_columns(p.person_count, p.refund_policy, p.usage_rules, p.original_price)
         elif kind == "coupon":
             rows = rows.add_columns(c.remaining, c.sale_price, c.min_spend)
         if search:
             options = search.context
-            if shop_ids is not None:
-                rows = rows.filter(shop.id.in_(shop_ids))
             preference_columns = [name, name_en, shop.name, shop.name_en, shop.description]
             if kind == "package":
                 preference_columns.append(p.items)
@@ -200,6 +213,17 @@ def catalog(db, question, comparison=None, *, search=None, shop_ids=None, now=No
     return chosen[:8]
 
 
+def _offer_card(item, language):
+    return dict(type=item["type"], id=item["id"], shop=item["shop"],
+                name=(item["name_en"] or item["name"]) if language == "en" else item["name"],
+                price_hkd=item.get("price_hkd", item.get("claim_price_hkd")),
+                per_person_hkd=item.get("per_person_hkd"))
+
+
+def _shop_branches(shops):
+    return [(shop["shop_id"], shop.get("branch", {}).get("branch_id")) for shop in shops]
+
+
 def mentioned_offers(answer, public, language):
     # Require an exact recognizable title; never accept provider-supplied IDs.
     # Suppress ambiguous duplicate titles unless the shop disambiguates them.
@@ -249,7 +273,7 @@ def comparison_answer(public, language, preview, search=None):
         lines.append("Lowest listed package price first." if en else "按目錄內整份套餐售價，由低至高排列。")
     for item in public[:3]:
         name = (item["name_en"] or item["name"]) if en else item["name"]
-        offers.append(dict(type="package", id=item["id"], name=name, shop=item["shop"]))
+        offers.append(_offer_card(item, language))
         price, average = item["price_hkd"], item["per_person_hkd"]
         booking = item.get("need_booking")
         original = item.get("listed_price_hkd")
@@ -279,12 +303,13 @@ def comparison_answer(public, language, preview, search=None):
             lines.append(f"Largest listed percentage saving shown: {name} ({pct}%)." if en else
                          f"上述套餐中，{name}的標示折扣幅度最大（慳 {pct}%）。")
     if not offers:
-        lines.append("No available package matches. Try a different party size, budget or preference."
-                     if en else "暫時沒有符合條件的套餐。可試試其他人數、預算或口味。")
+        lines.append("No available package matches these filters."
+                     if en else "暫時沒有符合這些條件的套餐。")
     if search and (search.context.likes or search.context.dislikes):
         lines.append("Preferences match catalogue descriptions. Check ingredients with the shop."
                      if en else "口味按目錄描述配對，食材請向商戶確認。")
-    return {"answer": "\n\n".join(lines), "points_balance": None, "offers": offers}
+    return {"answer": "\n\n".join(lines), "points_balance": None, "offers": offers,
+            "result_kind": "package"}
 
 
 _EXPIRY = re.compile(r"過咗期|(?<![未沒没])[過过]期|失效|(?<!not )\bexpir(?:e|ed|y|ation)\b", re.I)
@@ -364,6 +389,10 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["vouc
         return {"answer": answer, "points_balance": None, "offers": []}
     if isinstance(lookup, PlaceLookup):
         result = place_answer(db, lookup, question.language, preview)
+        result["result_kind"] = "nearby"
+        if lookup.offer and result["places"]:
+            items = catalog(db, question.message, places=_shop_branches(result["places"]), offer=lookup.offer)
+            result["offers"] = [_offer_card(item, question.language) for item in items[:4]]
         if lookup.place or lookup.position:
             options = question.shopping_context or ShoppingContext()
             options = options.model_copy(update={"district": lookup.place[0] if lookup.place else None})
@@ -390,19 +419,21 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["vouc
                 (f"Is {amount} the total or per person?" if en else f"{amount} 係整份定每人預算？")
                 if amount else ("What is your HKD budget for the whole package or per person?" if en else
                                 "預算係整份定每人幾多港元？"))
-        return dict(answer=" ".join(prompts), points_balance=None, offers=[], **context)
-    shop_ids = None
+        return dict(answer=" ".join(prompts), points_balance=None, offers=[],
+                    result_kind="package", **context)
+    places = None
     if lookup.place:
         place = lookup.place
         if place.place is None and place.position is None:
-            return {**place_answer(db, place, question.language, preview), **context}
+            return {**place_answer(db, place, question.language, preview),
+                    "result_kind": "package" if lookup.kind == "package" else "nearby", **context}
         center = place.place[2] if place.place else place.position
         area = place.place[3] if place.place else ()
         shops = published_shops(db, center=center, area_terms=area,
                                 radius_km=1.5 if place.place else 2.0,
-                                category_terms=place.category)
-        shop_ids = [shop["id"] for shop in shops]
-    items = catalog(db, question.message, search=lookup, shop_ids=shop_ids)
+                                category_terms=place.category, by_branch=bool(center))
+        places = _shop_branches(shops)
+    items = catalog(db, question.message, search=lookup, places=places)
     if lookup.kind == "coupon":
         return {**_flash_answer(items, question.language, preview, lookup), **context}
     return {**comparison_answer(items, question.language, preview, lookup), **context}

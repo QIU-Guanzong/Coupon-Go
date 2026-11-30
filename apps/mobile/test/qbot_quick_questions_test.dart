@@ -12,6 +12,7 @@ class _QbotApi extends ApiClient {
   bool loggedIn = false;
   String answer = 'Test reply';
   Map<String, dynamic>? context;
+  String? resultKind;
 
   @override
   bool get isLoggedIn => loggedIn;
@@ -27,7 +28,11 @@ class _QbotApi extends ApiClient {
     final status = nextError;
     nextError = null;
     if (status != null) throw ApiException(status, 'Test error');
-    return {'answer': answer, if (context != null) 'shopping_context': context};
+    return {
+      'answer': answer,
+      if (context != null) 'shopping_context': context,
+      if (resultKind != null) 'result_kind': resultKind,
+    };
   }
 }
 
@@ -191,6 +196,41 @@ void main() {
     expect(find.text(api.answer), findsOneWidget);
     expect(find.byType(Card), findsNothing);
     expect(compare, findsOneWidget);
+  });
+
+  testWidgets('empty package results can adjust only the budget',
+      (tester) async {
+    final api = await open(tester);
+    api.resultKind = 'package';
+    api.context = {
+      'package': true,
+      'district': '灣仔',
+      'people': 2,
+      'likes': ['sushi'],
+      'total': '10'
+    };
+    await tester.tap(compare);
+    await tester.pumpAndSettle();
+    await tester.enterText(budget, '10');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同意並送出'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('改選地區'), findsOneWidget);
+    await tester.tap(find.text('調整預算'));
+    await tester.pumpAndSettle();
+    expect(find.text('10'), findsOneWidget);
+    expect(people, findsNothing);
+    await tester.enterText(budget, '350');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(api.sent.last, {
+      'message': r'總預算 HK$350',
+      'language': 'zh-Hant',
+      'shopping_context': api.context,
+      'history': [],
+    });
   });
 
   testWidgets('carries structured search conditions until clearing the chat',

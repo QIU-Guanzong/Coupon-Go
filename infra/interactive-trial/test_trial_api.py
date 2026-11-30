@@ -514,7 +514,9 @@ def test_qbot_places_and_categories_use_current_catalog_without_model_proxy(gate
     assert all(shop['has_packages'] for shop in result['places'])
     assert all(shop['distance_km'] <= 1.5 for shop in result['places'])
     assert result['places'][0]['shop_name'] == '蜀香麻辣火鍋城'
-    assert not result['offers']
+    assert [(offer['type'], offer['id']) for offer in result['offers']] == [('package', 2)]
+    package = client.get('/api/v3/package-details', params={'package_id': 2}).json()['package']
+    assert float(result['offers'][0]['price_hkd']) == package['package_price']
 
     prompt = ask('What shops are near me?', language='en')
     assert prompt['needs_location'] is True and not prompt['places']

@@ -148,7 +148,7 @@ def place_answer(db, lookup, language, preview):
     radius = 2.0 if lookup.position and lookup.place is None else 1.5
     places = published_shops(db, center=center, radius_km=radius, area_terms=area_terms,
                             category_terms=lookup.category, shop_terms=lookup.specialty,
-                            offer=lookup.offer, limit=6)
+                            offer=lookup.offer, limit=6, by_branch=bool(center))
     if places and center:
         answer = (f"Near {label} · within {radius:g} km by straight-line distance."
                   if en else f"{label}附近 · 直線距離 {radius:g} 公里內。")
@@ -163,5 +163,6 @@ def place_answer(db, lookup, language, preview):
               "latitude", "longitude", "image", "distance_km", "rating",
               "has_coupons", "has_packages")
     return {"answer": answer, "points_balance": None, "offers": [],
-            "places": [{key: shop[key] for key in fields} for shop in places],
+            "places": [{key: shop[key] for key in (*fields, "branch") if key in shop}
+                       for shop in places],
             "needs_location": False}

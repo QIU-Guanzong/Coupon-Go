@@ -264,7 +264,8 @@ class PublicPreviewTest(unittest.TestCase):
                 self.assertEqual(prices, sorted(prices))
             empty = self.client.post("/api/v3/qbot/chat", json={"message": "比較2人套餐，總預算HK$0"})
             self.assertEqual(empty.json()["offers"], [])
-            self.assertIn("沒有符合條件", empty.json()["answer"])
+            self.assertIn("沒有符合這些條件", empty.json()["answer"])
+            self.assertEqual(empty.json()["result_kind"], "package")
             provider.assert_not_called()
 
     def test_qbot_concurrency_guard(self):
