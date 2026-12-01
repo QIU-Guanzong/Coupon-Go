@@ -171,8 +171,8 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
     final report = _dashboard;
     final shops =
         _rows(report?['shops']).where((s) => s['shop_id'] is int).toList();
-    final balances = _rows(_balance?['shops']).toList();
-    final hasNoShops = report != null && shops.isEmpty && balances.isEmpty;
+    final balanceShops = _balance?['shops'];
+    final hasNoShops = balanceShops is List && balanceShops.isEmpty;
     return _ReportPage(
       title: context.tr('經營報表與餘額', 'Reports and balance'),
       onRefresh: _refresh,

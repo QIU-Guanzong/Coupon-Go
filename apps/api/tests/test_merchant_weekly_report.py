@@ -126,6 +126,10 @@ def test_empty_dashboard_and_invalid_ranges(weekly):
     assert result.json()['shops'] == []
     assert result.json()['totals']['redeemed_orders'] == 0
     assert result.json()['totals']['conversion_rate'] is None
+    balance = client.get('/api/v3/merchant/balance', headers=headers['buyer'])
+    assert balance.status_code == 200
+    assert balance.json()['shops'] == []
+    assert balance.json()['withdrawable'] == 0
 
 
 def test_weekly_matches_both_dashboard_windows_and_exposes_only_totals(weekly):
