@@ -28,7 +28,12 @@ class DashboardApi extends ApiClient {
       'withdrawable': 0,
       'pending_settlement': 90,
       'reserved': 0,
-      'withdrawn': 0
+      'withdrawn': 0,
+      'shops': emptyDashboard
+          ? []
+          : [
+              {'shop_id': 5}
+            ]
     };
   }
 
@@ -91,9 +96,11 @@ class DashboardApi extends ApiClient {
         'claims': 2,
         'conversion_rate': 0.5
       },
-      'shops': emptyDashboard ? [] : [
-        {'shop_id': 5, 'shop_name': '測試店'}
-      ],
+      'shops': emptyDashboard
+          ? []
+          : [
+              {'shop_id': 5, 'shop_name': '測試店'}
+            ],
     };
   }
 
@@ -143,11 +150,37 @@ class DashboardApi extends ApiClient {
 }
 
 void main() {
+  testWidgets('empty balance stays empty while the report period changes',
+      (tester) async {
+    final api = DashboardApi()..emptyDashboard = true;
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('暫無可查看餘額的店舖。'), findsOneWidget);
+
+    api.pendingDashboard = Completer();
+    await tester.tap(find.byKey(const ValueKey('merchant-report-date-range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('近 7 日').last);
+    await tester.pump();
+    expect(find.text('暫無可查看餘額的店舖。'), findsOneWidget);
+    expect(find.text('已接入流水可提取'), findsNothing);
+    api.pendingDashboard!.complete({
+      'period': {'from': '2026-11-16', 'to': '2026-11-22'},
+      'totals': {},
+      'shops': [],
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('暫無可查看餘額的店舖。'), findsOneWidget);
+  });
+
   testWidgets('empty dashboard shows refresh failure and allows retry',
       (tester) async {
     final api = DashboardApi()..emptyDashboard = true;
     addTearDown(api.dispose);
-    await tester.pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
+    await tester
+        .pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('暫無可查看的店舖。'), findsOneWidget);
 
