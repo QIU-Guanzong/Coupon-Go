@@ -158,9 +158,9 @@ void main() {
     expect(cashbackEnabled, hasOverride ? optedIn : false);
   });
   testWidgets(
-      'only a verified admin sees Administration; the application remains',
+      'verified platform finance and admins can open Administration',
       (tester) async {
-    for (final role in ['vendor', 'admin']) {
+    for (final role in ['vendor', 'admin', 'finance']) {
       final api = _NavApi(role: role)..pendingMe = Completer();
       await tester.pumpWidget(_app(_home(api)));
       final outer = find.byType(Scaffold).first;
@@ -179,7 +179,18 @@ void main() {
       api.pendingMe!.complete({'role': role, 'name': 'Tea House'});
       await tester.pumpAndSettle();
       expect(find.text('Administration'),
-          !publicTrial && role == 'admin' ? findsOneWidget : findsNothing);
+          !publicTrial && role != 'vendor' ? findsOneWidget : findsNothing);
+      if (!publicTrial && role == 'finance') {
+        final entry = find.text('Administration');
+        await tester.scrollUntilVisible(entry, 150,
+            scrollable: find.descendant(
+                of: find.byType(Drawer), matching: find.byType(Scrollable)));
+        await tester.tap(entry);
+        await tester.pumpAndSettle();
+        expect(find.text('Orders'), findsOneWidget);
+        expect(find.text('Settlements'), findsOneWidget);
+        expect(find.text('Roles and permissions'), findsNothing);
+      }
       await tester.pumpWidget(const SizedBox());
     }
   });

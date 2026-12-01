@@ -1054,7 +1054,7 @@ class _HomeShellState extends State<HomeShell> {
               Navigator.of(context).pushNamed('/admin/apply');
             },
           ),
-          if (!publicTrial && (_role == 'admin' || _role == 'support'))
+          if (!publicTrial && ['admin', 'support', 'finance'].contains(_role))
             ListTile(
               leading: Icon(Icons.admin_panel_settings,
                   color: theme.colorScheme.primary),
