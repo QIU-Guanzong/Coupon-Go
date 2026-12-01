@@ -919,8 +919,8 @@ class _OperatingResults extends StatelessWidget {
             _rate(totals['conversion_rate'], totals['claims'])
           ),
         ]),
-        Text(context.tr('轉化率按期內領取並在同一期間核銷的券計算。',
-            'Conversion counts vouchers claimed and redeemed within the selected period.')),
+        Text(context.tr('轉化率按期內領取並在同一期間完成可對賬核銷的券計算。',
+            'Conversion counts vouchers claimed and reconciled within the selected period.')),
         if (trend.isNotEmpty)
           MerchantTrend(
               days: trend, weeks: _rows(report['weekly_trend']).toList()),
@@ -980,6 +980,8 @@ class _RankedOffers extends StatelessWidget {
           else ...[
             Text(context.tr('按核銷數列出首五項，右側為已核銷金額。',
                 'Top five by redemptions. Values show redeemed amounts.')),
+            Text(context.tr('本期核銷包括之前領取的券；轉化率只計本期領取並完成可對賬核銷的券。',
+                'Period redemptions include earlier claims; conversion counts vouchers claimed and reconciled in this period.')),
             for (final row in rows!)
               _ReportLine(
                 title: (row['offer_name'] as String?) ??
@@ -988,8 +990,8 @@ class _RankedOffers extends StatelessWidget {
                 detail: [
                   if (showShop) row['shop_name'],
                   context.tr(
-                    '領取 ${_count(row['claims'])} · 核銷 ${_count(row['redemptions'])} · 轉化 ${_rate(row['conversion_rate'], row['claims'])}',
-                    '${_count(row['claims'])} claims · ${_count(row['redemptions'])} uses · ${_rate(row['conversion_rate'], row['claims'])} conversion',
+                    '領取 ${_count(row['claims'])} · 本期核銷 ${_count(row['redemptions'])}\n同批領券已核銷 ${_count(row['redeemed_claims'])} · 轉化 ${_rate(row['conversion_rate'], row['claims'])}',
+                    '${_count(row['claims'])} claims · ${_count(row['redemptions'])} period redemptions\n${_count(row['redeemed_claims'])} claims redeemed · ${_rate(row['conversion_rate'], row['claims'])} conversion',
                   ),
                 ].whereType<String>().join('\n'),
                 value: _money(row['gross_amount']),
