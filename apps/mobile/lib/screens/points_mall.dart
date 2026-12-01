@@ -373,65 +373,101 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                 borderRadius: BorderRadius.circular(16),
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF2B1212),
+                                    color: const Color(0xFF230C0C),
                                     borderRadius: BorderRadius.circular(16),
                                   ),
                                   clipBehavior: Clip.antiAlias,
-                                  child: Row(
+                                  child: Stack(
+                                    fit: StackFit.expand,
                                     children: [
-                                      Expanded(
-                                        flex: 6,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(14),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              Text(
-                                                t('${f['title'] ?? ''}',
-                                                    '${f['title_en'] ?? f['title'] ?? ''}'),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.bold),
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                '${_fmtPts((f['points_cost'] as num?)?.toInt())} Q Point',
-                                                style: const TextStyle(
-                                                    color: Color(0xFFFFD54F),
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600),
-                                              ),
-                                              const SizedBox(height: 8),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(
-                                                    horizontal: 12, vertical: 4),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFFF6E3B4),
-                                                  borderRadius:
-                                                      BorderRadius.circular(14),
-                                                ),
-                                                child: Text(
-                                                  t('立即兌換 >', 'Redeem >'),
-                                                  style: const TextStyle(
-                                                      color: Color(0xFF5A2E00),
-                                                      fontSize: 12,
-                                                      fontWeight: FontWeight.bold),
-                                                ),
-                                              ),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: FractionallySizedBox(
+                                          widthFactor: 0.72,
+                                          heightFactor: 1.0,
+                                          child: CatalogPhoto(
+                                              url: '${f['image'] ?? ''}'),
+                                        ),
+                                      ),
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              const Color(0xFF230C0C),
+                                              const Color(0xFF230C0C)
+                                                  .withValues(alpha: 0.94),
+                                              const Color(0xFF230C0C)
+                                                  .withValues(alpha: 0.42),
+                                              Colors.transparent,
                                             ],
+                                            stops: const [0.0, 0.34, 0.62, 1.0],
+                                            begin: Alignment.centerLeft,
+                                            end: Alignment.centerRight,
                                           ),
                                         ),
                                       ),
-                                      Expanded(
-                                        flex: 5,
-                                        child: CatalogPhoto(
-                                            url: '${f['image'] ?? ''}'),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16, vertical: 12),
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                                maxWidth: 260),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  t('${f['title'] ?? ''}',
+                                                      '${f['title_en'] ?? f['title'] ?? ''}'),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.bold),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  '${_fmtPts((f['points_cost'] as num?)?.toInt())} Q Point',
+                                                  style: const TextStyle(
+                                                      color: Color(0xFFFFD54F),
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600),
+                                                ),
+                                                const SizedBox(height: 8),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFFF6E3B4),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            14),
+                                                  ),
+                                                  child: Text(
+                                                    t('立即兌換 >', 'Redeem >'),
+                                                    style: const TextStyle(
+                                                        color:
+                                                            Color(0xFF5A2E00),
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.bold),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),

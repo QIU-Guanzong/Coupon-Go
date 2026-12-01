@@ -255,24 +255,17 @@ class _HomeScreenState extends State<HomeScreen> {
           SliverAppBar(
             pinned: true,
             backgroundColor: CgColors.primary,
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (MediaQuery.sizeOf(context).width >= 360) ...[
-                  Image.asset('assets/images/img_logo.png', height: 32,
-                      errorBuilder: (_, __, ___) => const SizedBox()),
-                  const SizedBox(width: 8),
-                ],
-                const Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text('COUPON GO!',
-                        maxLines: 1,
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
+            title: const FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'COUPON GO!',
+                maxLines: 1,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
                 ),
-              ],
+              ),
             ),
             actions: [
               Tooltip(
@@ -435,10 +428,52 @@ class _HomeScreenState extends State<HomeScreen> {
                         const Spacer(),
                         InkWell(
                           onTap: _openQbot,
-                          child: Image.asset(
-                            'assets/images/img_logo_cropped.png',
-                            height: 44,
-                            errorBuilder: (_, __, ___) => const SizedBox(),
+                          borderRadius: BorderRadius.circular(18),
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: const Color(0xFFF7D47A)
+                                      .withValues(alpha: 0.75),
+                                  width: 1),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFFF4DC),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  padding: const EdgeInsets.all(2),
+                                  child: ClipOval(
+                                    child: Image.asset(
+                                      'assets/images/img_logo_cropped.png',
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                          Icons.pets,
+                                          size: 16,
+                                          color: CgColors.primary),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  context.tr('問 Q仔', 'Ask Q仔'),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(width: 2),
+                                const Icon(Icons.chevron_right,
+                                    size: 16, color: Color(0xFFF7D47A)),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -490,64 +525,92 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: _openPackageList,
                       borderRadius: BorderRadius.circular(18),
                       child: Container(
-                        height: 112,
+                        height: 118,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF8C1414), Color(0xFFD63228)],
-                          ),
+                          color: const Color(0xFF7E1111),
                           borderRadius: BorderRadius.circular(18),
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: Row(
+                        child: Stack(
+                          fit: StackFit.expand,
                           children: [
-                            Expanded(
-                              flex: 6,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      context.tr('精選餐飲優惠', 'Featured Dining'),
-                                      style: const TextStyle(
-                                          color: Colors.white70, fontSize: 12),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      context.tr(
-                                          '領券即減 \$50', 'Save \$50 instantly'),
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 19,
-                                          fontWeight: FontWeight.w800),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF6E3B4),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Text(
-                                        context.tr('立即領取 >', 'Claim now >'),
-                                        style: const TextStyle(
-                                            color: Color(0xFF5A2E00),
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
+                            const Align(
+                              alignment: Alignment.centerRight,
+                              child: FractionallySizedBox(
+                                widthFactor: 0.72,
+                                heightFactor: 1.0,
+                                child: CatalogPhoto(
+                                    url:
+                                        'assets/images/mvp-offer-nigiri-selection.jpg'),
+                              ),
+                            ),
+                            Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    const Color(0xFF7E1111),
+                                    const Color(0xFF9E1818)
+                                        .withValues(alpha: 0.94),
+                                    const Color(0xFF9E1818)
+                                        .withValues(alpha: 0.40),
+                                    Colors.transparent,
                                   ],
+                                  stops: const [0.0, 0.34, 0.62, 1.0],
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
                                 ),
                               ),
                             ),
-                            const Expanded(
-                              flex: 5,
-                              child: CatalogPhoto(
-                                  url:
-                                      'assets/images/mvp-offer-nigiri-selection.jpg'),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 18, vertical: 12),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 260),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        context.tr(
+                                            '精選餐飲優惠', 'Featured Dining'),
+                                        style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 12),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        context.tr(
+                                            '領券即減 \$50', 'Save \$50 instantly'),
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF6E3B4),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          context.tr('立即領取 >', 'Claim now >'),
+                                          style: const TextStyle(
+                                              color: Color(0xFF5A2E00),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ),

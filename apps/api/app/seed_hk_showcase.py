@@ -547,18 +547,18 @@ def seed_hk_showcase(db):
 
 
 MALL_SHOWCASE_ITEMS = [
+    ("Tesla Model 3 後輪驅動版", "Tesla Model 3 RWD", "現已開放 Q Point 兌換", "voucher",
+     4800000, 1, "精選", "assets/images/mall-tesla-model3.jpg", True),
     ("珍珠奶茶（大杯）", "Bubble Milk Tea (Large)", "指定台式飲品門市換領", "food",
-     1200, 100, "熱門", "assets/images/mvp-offer-iced-lemon-tea.jpg", False),
-    ("精選餐飲 HK$50 禮券", "HK$50 Dining Cash Voucher", "全線合作餐廳通用", "voucher",
-     500, 200, "熱門", "assets/images/mvp-offer-dim-sum-platter.jpg", True),
-    ("手沖精品咖啡雙人券", "Pour-Over Coffee Pair", "慢活咖啡館門市換領", "food",
-     1800, 60, "", "assets/images/mvp-offer-cappuccino-pair.jpg", False),
+     1200, 100, "熱門", "assets/images/mall-bubble-tea.jpg", False),
     ("Apple AirPods 4", "Apple AirPods 4", "原廠行貨一年保養", "digital",
-     28000, 15, "精選", "assets/images/mvp-offer-amber-sunglasses.jpg", True),
+     28000, 15, "精選", "assets/images/mall-airpods-4.jpg", True),
     ("Philips 健康空氣炸鍋", "Philips Airfryer", "家電生活熱換之選", "home",
-     45000, 10, "", "assets/images/mvp-offer-espresso-cake.jpg", False),
+     45000, 10, "", "assets/images/mall-air-fryer.jpg", False),
     ("iPhone 17 Pro 256GB", "iPhone 17 Pro 256GB", "旗艦智能手機限量兌換", "digital",
-     399000, 3, "精選", "assets/images/mvp-offer-prescription-glasses.jpg", True),
+     399000, 3, "精選", "assets/images/mall-iphone-17-pro.jpg", True),
+    ("精選餐飲 HK$50 禮券", "HK$50 Dining Cash Voucher", "全線合作餐廳通用", "voucher",
+     500, 200, "熱門", "assets/images/mvp-offer-dim-sum-platter.jpg", False),
 ]
 
 
@@ -568,7 +568,8 @@ def seed_engagement_showcase(db):
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     for title, title_en, sub, cat, pts, stock, badge, img, featured in MALL_SHOWCASE_ITEMS:
-        if db.query(MallItem.id).filter_by(title=title).first() is None:
+        existing = db.query(MallItem).filter_by(title=title).first()
+        if existing is None:
             db.add(MallItem(
                 title=title,
                 title_en=title_en,
@@ -583,6 +584,11 @@ def seed_engagement_showcase(db):
                 status="active",
                 valid_to=now + timedelta(days=90),
             ))
+        else:
+            existing.image = img
+            existing.is_featured = featured
+            existing.subtitle = sub
+            existing.badge = badge
 
     stamp_specs = [
         ("Sakura Sushi", "櫻花壽司印花卡", "消費滿 $100 可獲 1 個印花", 5, "$50 優惠券",
