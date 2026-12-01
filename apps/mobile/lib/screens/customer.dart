@@ -265,6 +265,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 message: context.tr('找優惠、問 Q仔。', 'Ask Q仔 about offers.'),
                 triggerMode: TooltipTriggerMode.manual,
                 preferBelow: true,
+                verticalOffset: 24,
+                margin: const EdgeInsets.only(right: 12),
                 excludeFromSemantics: true,
                 child: TextButton(
                   onPressed: _openQbot,
@@ -408,15 +410,43 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     )
                   else
-                    for (final coupon in _areaCoupons)
-                      Padding(
+                    LayoutBuilder(builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 720;
+                      if (!wide) {
+                        return Column(
+                          children: [
+                            for (final coupon in _areaCoupons)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: CouponCard(
+                                  coupon: coupon,
+                                  compact: true,
+                                  onTap: () => widget.onOpenCoupon(coupon),
+                                ),
+                              ),
+                          ],
+                        );
+                      }
+                      final cardWidth = (constraints.maxWidth - 24 - 10) / 2;
+                      return Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: CouponCard(
-                          coupon: coupon,
-                          compact: true,
-                          onTap: () => widget.onOpenCoupon(coupon),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 4,
+                          children: [
+                            for (final coupon in _areaCoupons)
+                              SizedBox(
+                                width: cardWidth,
+                                child: CouponCard(
+                                  coupon: coupon,
+                                  compact: true,
+                                  onTap: () => widget.onOpenCoupon(coupon),
+                                ),
+                              ),
+                          ],
                         ),
-                      ),
+                      );
+                    }),
                   // Category labels come from the catalogue. Each remains a
                   // direct link to the existing category screen.
                   if (categories.isNotEmpty)

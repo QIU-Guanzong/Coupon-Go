@@ -257,7 +257,7 @@ class CouponCard extends StatelessWidget {
             ? Padding(
                 padding: const EdgeInsets.all(10),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
@@ -268,6 +268,25 @@ class CouponCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(child: summary),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1F1),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        coupon.isPaid
+                            ? context.tr('購買', 'Buy')
+                            : context.tr('領取', 'Collect'),
+                        style: const TextStyle(
+                          color: CgColors.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               )

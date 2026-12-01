@@ -643,6 +643,8 @@ class _QBotScreenState extends State<QBotScreen> {
         IconButton(
             tooltip: t('清除對話', 'Clear chat'),
             icon: const Icon(Icons.delete_outline),
+            color: Colors.white,
+            disabledColor: Colors.white54,
             onPressed: _messages.isEmpty
                 ? null
                 : () => setState(() {

@@ -43,7 +43,8 @@ from ..models_line_f import (
     ReconciliationDiscrepancy, ReconciliationReport, Settlement,
     SettlementItem, ShopMember,
 )
-from ..models_packages import PAYMENT_STATUSES, Order, Package
+from ..models_packages import PAYMENT_STATUSES, Order, Package, Payment, Refund
+from ..models_line_b import AdminAuditLog, Review
 from ..serializers_packages import order_out
 from ..settlement_ledger import CENT, lock_shop, lock_statement, cash_totals, redemption_commission_rate
 from ..models_line_f import SettlementReversal, SettlementTransfer
@@ -333,6 +334,269 @@ def admin_refund_order(order_id: int, body: schemas_packages.RefundIn,
         raise HTTPException(404, "找不到此訂單")
     _log(db, user.id, "request_refund", "order", order_id, reason)
     return _refund_order_checked(db, order, reason)
+
+
+@router.get("/admin/transactions/timeline")
+def admin_transaction_timeline(
+    order_id: int | None = Query(None, ge=1),
+    redemption_id: int | None = Query(None, ge=1),
+    wallet_item_id: int | None = Query(None, ge=1),
+    gateway_ref: str | None = Query(None, min_length=3, max_length=120),
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Read-only unified transaction timeline for support, finance, auditor,
+    admin, and scoped merchant-admin (2026-11-30 plan §4.3 & §6 Task 5).
+
+    Links order -> payment attempts -> wallet vouchers -> redemptions /
+    revocations -> refunds -> settlement lines / reversals -> audit logs
+    using one set of canonical IDs.
+    """
+    if user.role in ("admin", "finance", "auditor", "support"):
+        allowed_shops = None
+    elif user.role == "merchant-admin":
+        allowed_shops = _merchant_admin_shop_ids(db, user)
+    else:
+        raise HTTPException(403, "沒有權限")
+
+    if not any([order_id, redemption_id, wallet_item_id, gateway_ref]):
+        raise HTTPException(400, "請提供 order_id、redemption_id、wallet_item_id 或 gateway_ref")
+
+    order = None
+    seed_wallet_items: list[models.WalletItem] = []
+    seed_redemptions: list[models.Redemption] = []
+
+    if order_id is not None:
+        order = db.get(Order, order_id)
+    elif gateway_ref is not None:
+        ref = gateway_ref.strip()
+        pay = db.query(Payment).filter(Payment.gateway_ref == ref).first()
+        if pay is not None:
+            order = db.get(Order, pay.order_id)
+        else:
+            ref_row = db.query(Refund).filter(Refund.gateway_ref == ref).first()
+            if ref_row is not None:
+                order = db.get(Order, ref_row.order_id)
+    elif redemption_id is not None:
+        red = db.get(models.Redemption, redemption_id)
+        if red is not None:
+            seed_redemptions.append(red)
+            if red.wallet_item_id:
+                wi = db.get(models.WalletItem, red.wallet_item_id)
+                if wi is not None:
+                    seed_wallet_items.append(wi)
+                    if wi.order_id:
+                        order = db.get(Order, wi.order_id)
+    elif wallet_item_id is not None:
+        wi = db.get(models.WalletItem, wallet_item_id)
+        if wi is not None:
+            seed_wallet_items.append(wi)
+            if wi.order_id:
+                order = db.get(Order, wi.order_id)
+
+    if order is None and not seed_wallet_items and not seed_redemptions:
+        raise HTTPException(404, "找不到對應的交易記錄")
+
+    # Gather all linked wallet items and redemptions
+    wallet_items_by_id = {w.id: w for w in seed_wallet_items}
+    if order is not None:
+        for w in db.query(models.WalletItem).filter(models.WalletItem.order_id == order.id).all():
+            wallet_items_by_id[w.id] = w
+    wallet_items = sorted(wallet_items_by_id.values(), key=lambda w: w.id)
+    wallet_ids = [w.id for w in wallet_items]
+
+    redemptions_by_id = {r.id: r for r in seed_redemptions}
+    if wallet_ids:
+        for r in db.query(models.Redemption).filter(
+            models.Redemption.wallet_item_id.in_(wallet_ids)
+        ).all():
+            redemptions_by_id[r.id] = r
+    redemptions = sorted(redemptions_by_id.values(), key=lambda r: r.id)
+    redemption_ids = [r.id for r in redemptions]
+
+    # Resolve shop for authorization and summary
+    shop_id = None
+    if order is not None and order.package_id:
+        pkg = db.get(Package, order.package_id)
+        shop_id = pkg.shop_id if pkg else None
+    elif order is not None and order.coupon_id:
+        c = db.get(models.Coupon, order.coupon_id)
+        shop_id = c.shop_id if c else None
+    if shop_id is None and redemptions:
+        shop_id = redemptions[0].shop_id
+    if shop_id is None and wallet_items:
+        c = db.get(models.Coupon, wallet_items[0].coupon_id)
+        shop_id = c.shop_id if c else None
+
+    if allowed_shops is not None and (shop_id is None or shop_id not in allowed_shops):
+        raise HTTPException(403, "沒有權限")
+
+    shop = db.get(models.Shop, shop_id) if shop_id else None
+    payments = (db.query(Payment).filter(Payment.order_id == order.id)
+                .order_by(Payment.id.asc()).all()) if order else []
+    refunds = (db.query(Refund).filter(Refund.order_id == order.id)
+               .order_by(Refund.id.asc()).all()) if order else []
+    settlement_items = (db.query(SettlementItem).filter(
+        SettlementItem.redemption_id.in_(redemption_ids)
+    ).all()) if redemption_ids else []
+    settlement_ids = sorted({si.settlement_id for si in settlement_items})
+    settlements = {
+        s.id: s for s in db.query(Settlement).filter(Settlement.id.in_(settlement_ids)).all()
+    } if settlement_ids else {}
+    settlement_item_ids = [si.id for si in settlement_items]
+    reversals = (db.query(SettlementReversal).filter(
+        SettlementReversal.item_id.in_(settlement_item_ids)
+    ).all()) if settlement_item_ids else []
+
+    def _iso(dt):
+        return dt.isoformat() if dt is not None else None
+
+    events: list[dict] = []
+    if order is not None:
+        events.append({
+            "at": _iso(order.created_at),
+            "type": "order.created",
+            "ref_type": "order",
+            "ref_id": order.id,
+            "status": order.payment_status,
+            "amount": _money(order.amount),
+            "detail": f"{order.order_type} x{order.quantity}",
+        })
+        if order.paid_at is not None:
+            events.append({
+                "at": _iso(order.paid_at),
+                "type": "order.paid",
+                "ref_type": "order",
+                "ref_id": order.id,
+                "status": order.payment_status,
+                "amount": _money(order.paid_amount),
+                "detail": order.payment_method or "",
+            })
+
+    for p in payments:
+        events.append({
+            "at": _iso(p.created_at),
+            "type": "payment.attempt",
+            "ref_type": "payment",
+            "ref_id": p.id,
+            "status": p.status,
+            "amount": _money(p.amount),
+            "gateway_ref": p.gateway_ref or "",
+            "detail": p.failure_message or p.method or "",
+        })
+
+    for w in wallet_items:
+        events.append({
+            "at": _iso(w.claimed_at),
+            "type": "voucher.issued",
+            "ref_type": "wallet_item",
+            "ref_id": w.id,
+            "status": str(w.status),
+            "amount": _money(w.allocated_paid_amount) if getattr(w, "allocated_paid_amount", None) is not None else None,
+            "detail": f"coupon_id={w.coupon_id} source={w.source}",
+        })
+
+    for r in redemptions:
+        events.append({
+            "at": _iso(r.scanned_at),
+            "type": "voucher.redeemed",
+            "ref_type": "redemption",
+            "ref_id": r.id,
+            "status": "revoked" if r.revoked_at else "redeemed",
+            "amount": None,
+            "detail": f"wallet_item_id={r.wallet_item_id} shop_id={r.shop_id}",
+        })
+        if r.revoked_at is not None:
+            events.append({
+                "at": _iso(r.revoked_at),
+                "type": "voucher.revoked",
+                "ref_type": "redemption",
+                "ref_id": r.id,
+                "status": "revoked",
+                "amount": None,
+                "detail": getattr(r, "revoke_reason", "") or "",
+            })
+
+    for rf in refunds:
+        events.append({
+            "at": _iso(rf.created_at),
+            "type": "order.refund",
+            "ref_type": "refund",
+            "ref_id": rf.id,
+            "status": rf.status,
+            "amount": _money(rf.amount),
+            "gateway_ref": rf.gateway_ref or "",
+            "detail": rf.reason or "",
+        })
+
+    for si in settlement_items:
+        st = settlements.get(si.settlement_id)
+        events.append({
+            "at": _iso(st.created_at if st else None),
+            "type": "settlement.booked",
+            "ref_type": "settlement",
+            "ref_id": si.settlement_id,
+            "status": st.status if st else "",
+            "amount": _money(si.amount),
+            "detail": f"period={st.period if st else ''} commission={_money(si.commission)}",
+        })
+
+    for rv in reversals:
+        events.append({
+            "at": _iso(rv.created_at),
+            "type": "settlement.reversal",
+            "ref_type": "settlement_reversal",
+            "ref_id": rv.item_id,
+            "status": "recorded",
+            "amount": _money(rv.amount),
+            "detail": f"{rv.reason} commission={_money(rv.commission)}",
+        })
+
+    # Audit logs attached to order or settlements
+    audit_targets = []
+    if order is not None:
+        audit_targets.append(("order", order.id))
+    for sid in settlement_ids:
+        audit_targets.append(("settlement", sid))
+    for ttype, tid in audit_targets:
+        for log_row in db.query(AdminAuditLog).filter(
+            AdminAuditLog.target_type == ttype,
+            AdminAuditLog.target_id == tid,
+        ).all():
+            events.append({
+                "at": _iso(log_row.created_at),
+                "type": f"audit.{log_row.action}",
+                "ref_type": ttype,
+                "ref_id": tid,
+                "status": "logged",
+                "amount": None,
+                "detail": log_row.detail or "",
+            })
+
+    events.sort(key=lambda e: (e["at"] is None, e["at"] or "", e["type"], e["ref_id"]))
+
+    return {
+        "query": {
+            "order_id": order_id,
+            "redemption_id": redemption_id,
+            "wallet_item_id": wallet_item_id,
+            "gateway_ref": gateway_ref,
+        },
+        "summary": {
+            "order_id": order.id if order else None,
+            "user_id": order.user_id if order else (wallet_items[0].user_id if wallet_items else None),
+            "shop_id": shop_id,
+            "shop_name": shop.name if shop else "",
+            "payment_status": order.payment_status if order else None,
+            "refund_status": order.refund_status if order else None,
+            "paid_amount": _money(order.paid_amount) if order else None,
+            "voucher_ids": wallet_ids,
+            "redemption_ids": redemption_ids,
+            "refund_ids": [rf.id for rf in refunds],
+            "settlement_ids": settlement_ids,
+        },
+        "events": events,
+    }
 
 
 # ---------- commission rates (F5) ----------

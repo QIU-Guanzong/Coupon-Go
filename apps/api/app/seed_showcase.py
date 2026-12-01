@@ -62,7 +62,7 @@ def seed_showcase(db):
         shop = models.Shop(vendor_id=vendor.id, name=name, name_en=en,
             category_id=db.query(models.Category.id).filter_by(name=category).scalar(),
             area_id=db.query(models.Area.id).filter_by(name=area).scalar(), latitude=lat, longitude=lng,
-            address=f"{district}示範店", description=f"{intro}（MVP 示範商戶）", phone="",
+            address=f"{district}門市", description=intro, phone="",
             image="assets/images/mvp-" + en.lower().replace(" ", "-") + ".jpg", is_approved=True)
         db.add(shop)
         db.flush()
