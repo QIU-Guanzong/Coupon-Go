@@ -121,7 +121,8 @@ class DashboardApi extends ApiClient {
           {
             'offer_name': '晚市套餐',
             'claims': 2,
-            'redemptions': 1,
+            'redemptions': 3,
+            'redeemed_claims': 1,
             'conversion_rate': 0.5,
             'gross_amount': 100,
           },
@@ -303,6 +304,8 @@ void main() {
     expect(find.text('2026-11-16 – 2026-11-22 · UTC'), findsOneWidget);
     await reveal('HK\$30.00（1/1 筆）');
     await reveal('晚市套餐');
+    expect(find.text('領取 2 · 本期核銷 3\n同批領券已核銷 1 · 轉化 50.0%'), findsOneWidget);
+    expect(find.text('本期核銷包括之前領取的券；轉化率只計本期領取並完成可對賬核銷的券。'), findsOneWidget);
     await reveal('中環分店');
     await reveal('未記錄分店');
     expect(tester.takeException(), isNull);

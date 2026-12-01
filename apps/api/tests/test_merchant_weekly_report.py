@@ -229,6 +229,34 @@ def test_dashboard_trend_sums_visible_shops_without_refunds_or_revocations(weekl
         assert report["trend"][-1]["redemptions"] == 1  # free accepted; revoked excluded
 
 
+def test_offer_conversion_excludes_redemption_of_earlier_claim(weekly, monkeypatch):
+    from app.routers import merchant_stats
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat("2026-11-08T23:45:00+00:00")
+
+    monkeypatch.setattr(merchant_stats, "datetime", FixedDatetime)
+    monkeypatch.setattr(mf, "datetime", FixedDatetime)
+    client, headers, (shop_id, _), sessions = weekly
+    with sessions.begin() as db:
+        old = db.query(m.Redemption).filter_by(
+            shop_id=shop_id, scanned_at=datetime.fromisoformat("2026-11-02T00:00:00")).one()
+        current = db.query(m.Redemption).filter_by(
+            shop_id=shop_id, scanned_at=datetime.fromisoformat("2026-11-04T09:00:00")).one()
+        db.get(m.WalletItem, old.wallet_item_id).coupon_id = current.coupon_id
+        old.coupon_id = current.coupon_id
+        coupon_id = current.coupon_id
+
+    for path in (f"/api/v3/merchant/shops/{shop_id}/dashboard", "/api/v3/merchant/dashboard"):
+        response = client.get(path, params={"days": 7}, headers=headers["owner"])
+        assert response.status_code == 200, response.text
+        offer = next(row for row in response.json()["top_offers"] if row["offer_id"] == coupon_id)
+        assert (offer["claims"], offer["redemptions"], offer["redeemed_claims"],
+                offer["conversion_rate"]) == (1, 2, 1, 1.0)
+
+
 def test_report_funnel_trend_top_offers_and_branches(weekly, monkeypatch):
     from app.routers import merchant_stats
 
