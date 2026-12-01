@@ -25,7 +25,9 @@ import 'screens/customer.dart';
 import 'screens/nearby.dart';
 import 'screens/packages.dart';
 import 'screens/personal_activity.dart';
+import 'screens/points_mall.dart';
 import 'screens/reviews_admin.dart';
+import 'screens/stamp_cards.dart';
 import 'screens/vendor.dart';
 import 'share_links.dart';
 import 'theme.dart';
@@ -274,6 +276,12 @@ class _CouponGoAppState extends State<CouponGoApp> {
                     packageId: settings.arguments as int? ?? 0));
           case '/qbot':
             return MaterialPageRoute(builder: (_) => QBotScreen(api: _api));
+          case '/points-mall':
+            return MaterialPageRoute(
+                builder: (_) => PointsMallScreen(api: _api));
+          case '/stamps':
+            return MaterialPageRoute(
+                builder: (_) => StampCardsScreen(api: _api));
           case '/cashback':
             if (!cashbackEnabled) return null;
             return MaterialPageRoute(
@@ -1069,6 +1077,10 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ListTile(leading: Icon(Icons.chat_outlined, color: theme.colorScheme.primary), title: const Text('Q仔'),
             onTap: () { Navigator.of(context).pop(); Navigator.of(context).pushNamed('/qbot'); }),
+          ListTile(leading: Icon(Icons.card_giftcard_outlined, color: theme.colorScheme.primary), title: Text(context.tr('Q Point 商城', 'Q Point Mall')),
+            onTap: () { Navigator.of(context).pop(); Navigator.of(context).pushNamed('/points-mall'); }),
+          ListTile(leading: Icon(Icons.pets_outlined, color: theme.colorScheme.primary), title: Text(context.tr('印花卡', 'Stamp Cards')),
+            onTap: () { Navigator.of(context).pop(); Navigator.of(context).pushNamed('/stamps'); }),
           ListTile(
             leading: Icon(Icons.help_outline, color: theme.colorScheme.primary),
             title: Text(context.tr('新手指南','Guide')),

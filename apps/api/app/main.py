@@ -15,13 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .database import init_db
 from .errors import ApiError
-from .routers import (admin, admin_v2, auth, bargain, cashback, connect, coupons, gifts,
-                      home, merchant_onboarding, merchant_stats, nearby, notifications,
-                      packages, qbot, redemption, reviews, search, uploads,
-                      vendor, wallet)
+from .routers import (admin, admin_v2, auth, bargain, cashback, connect, coupons,
+                      engagement, gifts, home, merchant_onboarding,
+                      merchant_stats, nearby, notifications, packages, qbot,
+                      redemption, reviews, search, uploads, vendor, wallet)
 from .scheduler import start_scheduler, validate_scheduler_config  # noqa: F401  (M1: also registers models_scheduler.scheduler_locks)
 
 from . import models_cashback  # noqa: F401  (Line D: register cashback tables)
+from . import models_engagement  # noqa: F401  (Stage 2: stamps & points mall)
 
 app = FastAPI(title="Coupon GO! API", version="0.1.0-dev")
 
@@ -48,7 +49,8 @@ for router in (auth.router, home.router, coupons.router, wallet.router, gifts.ro
                admin.router, admin_v2.router, uploads.router,
                merchant_onboarding.router, merchant_stats.router,
                connect.router,
-               cashback.router, bargain.router, packages.router, qbot.router):
+               cashback.router, bargain.router, packages.router, qbot.router,
+               engagement.router):
     app.include_router(router, prefix="/api/v3")
 
 # Line F: serve locally uploaded review images (placeholder storage;

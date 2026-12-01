@@ -548,6 +548,35 @@ class ApiClient extends ChangeNotifier {
   Future<Map<String, dynamic>> exchangePoints(int couponId) =>
       post('/points/exchange', query: {'coupon_id': '$couponId'});
 
+  // ---- Q Point Mall & Stamp Cards ----
+  Future<Map<String, dynamic>> pointsMall({
+    String? category,
+    String? q,
+    String sort = 'recommended',
+  }) =>
+      get('/points/mall', query: {
+        if (category != null && category.isNotEmpty && category != 'all')
+          'category': category,
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+        'sort': sort,
+      });
+
+  Future<Map<String, dynamic>> redeemMallItem(int itemId) =>
+      post('/points/mall/$itemId/redeem');
+
+  Future<Map<String, dynamic>> mallOrders() => get('/points/mall/orders');
+
+  Future<Map<String, dynamic>> stampCards() => get('/stamps/cards');
+
+  Future<Map<String, dynamic>> stampCardDetail(int campaignId) =>
+      get('/stamps/cards/$campaignId');
+
+  Future<Map<String, dynamic>> earnStamp(int campaignId) =>
+      post('/stamps/cards/$campaignId/earn');
+
+  Future<Map<String, dynamic>> claimStampReward(int campaignId) =>
+      post('/stamps/cards/$campaignId/claim-reward');
+
   // ---- cashback (Line D) ----
   Future<Map<String, dynamic>> cashback() async => get('/cashback');
   Future<List<dynamic>> cashbackTransactions({String? status}) async =>

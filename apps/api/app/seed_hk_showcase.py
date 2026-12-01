@@ -542,4 +542,102 @@ def seed_hk_showcase(db):
     db.flush()
     for sid in touched_shop_ids:
         recompute_rating(db, sid)
+    seed_engagement_showcase(db)
     db.commit()
+
+
+MALL_SHOWCASE_ITEMS = [
+    ("珍珠奶茶（大杯）", "Bubble Milk Tea (Large)", "指定台式飲品門市換領", "food",
+     1200, 100, "熱門", "assets/images/mvp-offer-iced-lemon-tea.jpg", False),
+    ("精選餐飲 HK$50 禮券", "HK$50 Dining Cash Voucher", "全線合作餐廳通用", "voucher",
+     500, 200, "熱門", "assets/images/mvp-offer-dim-sum-platter.jpg", True),
+    ("手沖精品咖啡雙人券", "Pour-Over Coffee Pair", "慢活咖啡館門市換領", "food",
+     1800, 60, "", "assets/images/mvp-offer-cappuccino-pair.jpg", False),
+    ("Apple AirPods 4", "Apple AirPods 4", "原廠行貨一年保養", "digital",
+     28000, 15, "精選", "assets/images/mvp-offer-amber-sunglasses.jpg", True),
+    ("Philips 健康空氣炸鍋", "Philips Airfryer", "家電生活熱換之選", "home",
+     45000, 10, "", "assets/images/mvp-offer-espresso-cake.jpg", False),
+    ("iPhone 17 Pro 256GB", "iPhone 17 Pro 256GB", "旗艦智能手機限量兌換", "digital",
+     399000, 3, "精選", "assets/images/mvp-offer-prescription-glasses.jpg", True),
+]
+
+
+def seed_engagement_showcase(db):
+    """Idempotently seed Q Point Mall rewards and Stamp Card campaigns."""
+    from .models_engagement import MallItem, StampCampaign, StampEvent, UserStampCard
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for title, title_en, sub, cat, pts, stock, badge, img, featured in MALL_SHOWCASE_ITEMS:
+        if db.query(MallItem.id).filter_by(title=title).first() is None:
+            db.add(MallItem(
+                title=title,
+                title_en=title_en,
+                subtitle=sub,
+                category=cat,
+                points_cost=pts,
+                stock_total=stock,
+                stock_left=stock,
+                badge=badge,
+                image=img,
+                is_featured=featured,
+                status="active",
+                valid_to=now + timedelta(days=90),
+            ))
+
+    stamp_specs = [
+        ("Sakura Sushi", "櫻花壽司印花卡", "消費滿 $100 可獲 1 個印花", 5, "$50 優惠券",
+         "assets/images/mvp-offer-nigiri-selection.jpg", 12, 3),
+        ("Bliss Spa", "Bliss Spa 水療印花卡", "消費滿 $300 可獲 1 個印花", 10, "免費按摩 30 分鐘",
+         "assets/images/mvp-offer-hot-stone-spa.jpg", 18, 5),
+        ("Slow Brew Mong Kok", "慢活咖啡館印花卡", "消費滿 $50 可獲 1 個印花", 8, "1 杯免費咖啡",
+         "assets/images/mvp-offer-cappuccino-pair.jpg", 30, 4),
+    ]
+    demo_customer = db.query(models.User).filter_by(
+        email="demo@coupon-go.example"
+    ).first()
+
+    for shop_en, title, rule, target, reward, cover, days, initial_stamps in stamp_specs:
+        shop = db.query(models.Shop).filter_by(name_en=shop_en).first()
+        if shop is None:
+            continue
+        camp = db.query(StampCampaign).filter_by(
+            shop_id=shop.id, title=title
+        ).first()
+        if camp is None:
+            reward_coupon = db.query(models.Coupon).filter_by(
+                shop_id=shop.id, status="active"
+            ).first()
+            camp = StampCampaign(
+                shop_id=shop.id,
+                title=title,
+                rule_text=rule,
+                target_stamps=target,
+                reward_title=reward,
+                reward_coupon_id=reward_coupon.id if reward_coupon else None,
+                cover_image=cover,
+                valid_to=now + timedelta(days=days),
+                status="active",
+            )
+            db.add(camp)
+            db.flush()
+        if demo_customer is not None:
+            card = db.query(UserStampCard).filter_by(
+                user_id=demo_customer.id, campaign_id=camp.id
+            ).first()
+            if card is None:
+                card = UserStampCard(
+                    user_id=demo_customer.id,
+                    campaign_id=camp.id,
+                    stamps_collected=initial_stamps,
+                    status="in_progress",
+                )
+                db.add(card)
+                db.flush()
+                for idx in range(initial_stamps):
+                    db.add(StampEvent(
+                        card_id=card.id,
+                        delta=1,
+                        note=rule,
+                        created_at=now - timedelta(days=initial_stamps - idx),
+                    ))
+

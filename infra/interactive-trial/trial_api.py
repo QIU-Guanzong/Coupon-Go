@@ -249,7 +249,7 @@ def _trial_get_db(request: Request):
 backend.dependency_overrides[get_db] = _trial_get_db
 
 # Exact method/path matches; native API still owns object permissions.
-CUSTOMER_ROLE = (("POST", r'/api/v3/(?:reviews|points/exchange|admin/merchant-applications|bargain-campaigns/[0-9]+/start)'),)
+CUSTOMER_ROLE = (("POST", r'/api/v3/(?:reviews|points/exchange|points/mall/[0-9]+/redeem|stamps/cards/[0-9]+/(?:earn|claim-reward)|admin/merchant-applications|bargain-campaigns/[0-9]+/start)'),)
 VENDOR_ROLE = (
     ("POST", r'/api/v3/(?:add-coupon-preview|coupon-previewed|assign-branches|packages)'),
     ("POST", r'/api/v3/vendor/(?:coupons|packages)/[0-9]+/(?:pause|resume|unlist|submit)'),

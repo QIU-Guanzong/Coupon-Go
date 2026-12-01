@@ -50,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _areaPending = false, _areaError = false;
   int _homeLoad = 0;
   int _areaLoad = 0;
+  int? _pointsBalance;
   static const _qbotHintSeen = 'home_qbot_hint_seen_v1';
   final _qbotHint = GlobalKey<TooltipState>();
   Timer? _qbotHintTimer;
@@ -133,6 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(_loadPackages(api, load));
       unawaited(_loadCampaigns(api, load));
       unawaited(_loadAreaCoupons());
+      unawaited(_loadPointsBalance(api, load));
     } catch (_) {
       if (!_isCurrentHomeLoad(api, load)) return;
       setState(() {
@@ -169,6 +171,19 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (!_isCurrentHomeLoad(api, load)) return;
     setState(() => _campaigns = campaigns);
+  }
+
+  Future<void> _loadPointsBalance(ApiClient api, int load) async {
+    if (!api.isLoggedIn) return;
+    try {
+      final data = await api.points();
+      final bal = data['balance'];
+      if (_isCurrentHomeLoad(api, load) && bal is int) {
+        setState(() => _pointsBalance = bal);
+      }
+    } catch (_) {
+      // Optional header balance must never break home screen.
+    }
   }
 
   Future<void> _loadAreaCoupons() async {
@@ -361,6 +376,184 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 概念圖 5：Q Point 入口 + 精選紅金膠囊（不含商戶加盟與定位）
+                  Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.vertical(
+                        bottom: Radius.circular(22),
+                      ),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                    child: Row(
+                      children: [
+                        InkWell(
+                          onTap: () =>
+                              Navigator.of(context).pushNamed('/points-mall'),
+                          borderRadius: BorderRadius.circular(18),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'Q Point',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: CgColors.textSecondary,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _pointsBalance != null
+                                      ? '$_pointsBalance'
+                                      : context.tr('兌換', 'Mall'),
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: CgColors.primary),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.monetization_on,
+                                    size: 18, color: Color(0xFFE5A910)),
+                                const SizedBox(width: 2),
+                                const Icon(Icons.chevron_right,
+                                    size: 16, color: CgColors.textSecondary),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        InkWell(
+                          onTap: _openQbot,
+                          child: Image.asset(
+                            'assets/images/img_logo_cropped.png',
+                            height: 44,
+                            errorBuilder: (_, __, ___) => const SizedBox(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 概念圖 5 五大高頻入口（已移除「商戶加盟」與「定位」）
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _HomeQuickAction(
+                          icon: Icons.pets,
+                          label: context.tr('印花卡', 'Stamps'),
+                          highlight: true,
+                          onTap: () =>
+                              Navigator.of(context).pushNamed('/stamps'),
+                        ),
+                        _HomeQuickAction(
+                          icon: Icons.card_giftcard,
+                          label: context.tr('最多人搶', 'Trending'),
+                          onTap: _openPackageList,
+                        ),
+                        _HomeQuickAction(
+                          icon: Icons.storefront_outlined,
+                          label: context.tr('常用商戶', 'Shops'),
+                          onTap: () =>
+                              Navigator.of(context).pushNamed('/nearby'),
+                        ),
+                        _HomeQuickAction(
+                          icon: Icons.monetization_on,
+                          label: context.tr('Q Point 商城', 'Q Mall'),
+                          highlight: true,
+                          onTap: () =>
+                              Navigator.of(context).pushNamed('/points-mall'),
+                        ),
+                        _HomeQuickAction(
+                          icon: Icons.access_time,
+                          label: context.tr('限時搶購', 'Limited'),
+                          onTap: widget.onOpenLimited,
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 精選優惠橫幅
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                    child: InkWell(
+                      onTap: _openPackageList,
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        height: 112,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF8C1414), Color(0xFFD63228)],
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      context.tr('精選餐飲優惠', 'Featured Dining'),
+                                      style: const TextStyle(
+                                          color: Colors.white70, fontSize: 12),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      context.tr(
+                                          '領券即減 \$50', 'Save \$50 instantly'),
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF6E3B4),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        context.tr('立即領取 >', 'Claim now >'),
+                                        style: const TextStyle(
+                                            color: Color(0xFF5A2E00),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Expanded(
+                              flex: 5,
+                              child: CatalogPhoto(
+                                  url:
+                                      'assets/images/mvp-offer-nigiri-selection.jpg'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                   // 定位城市 / 区域芯片
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -621,6 +814,68 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _HomeQuickAction extends StatelessWidget {
+  const _HomeQuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.highlight = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        width: 64,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: highlight ? CgColors.primary : const Color(0xFFFFF3F1),
+                borderRadius: BorderRadius.circular(15),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Icon(
+                icon,
+                color: highlight ? Colors.white : CgColors.primary,
+                size: 24,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: CgColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

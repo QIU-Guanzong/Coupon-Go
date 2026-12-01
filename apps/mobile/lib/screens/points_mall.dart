@@ -1,0 +1,804 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../api_client.dart';
+import '../language.dart';
+import '../theme.dart';
+import '../widgets/widgets.dart';
+
+/// Q Point 商城（對齊概念圖 1）：頂部積分卡、精選輪播、搜尋、分類圖標、排序篩選與獎賞網格。
+class PointsMallScreen extends StatefulWidget {
+  const PointsMallScreen({super.key, required this.api});
+
+  final ApiClient api;
+
+  @override
+  State<PointsMallScreen> createState() => _PointsMallScreenState();
+}
+
+class _PointsMallScreenState extends State<PointsMallScreen> {
+  final _searchCtrl = TextEditingController();
+  final _pageCtrl = PageController();
+  Timer? _searchDebounce;
+
+  int? _balance;
+  List<Map<String, dynamic>> _featured = [];
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  String? _error;
+  String _category = 'all';
+  String _sort = 'recommended';
+  int _bannerPage = 0;
+
+  static const _categories = [
+    ('all', '全部獎賞', 'All', Icons.grid_view_rounded),
+    ('food', '美食飲品', 'Food', Icons.local_cafe_outlined),
+    ('digital', '數碼電子', 'Tech', Icons.headphones_outlined),
+    ('home', '家電生活', 'Home', Icons.kitchen_outlined),
+    ('voucher', '品牌禮券', 'Vouchers', Icons.card_giftcard_outlined),
+  ];
+
+  static const _sorts = [
+    ('recommended', '推薦', 'Featured'),
+    ('points_asc', '積分由低至高', 'Low to high'),
+    ('newest', '最新上架', 'Newest'),
+    ('ending_soon', '即將完結', 'Ending soon'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await widget.api.pointsMall(
+        category: _category,
+        q: _searchCtrl.text,
+        sort: _sort,
+      );
+      if (!mounted) return;
+      final bal = data['balance'];
+      setState(() {
+        _balance = bal is int ? bal : null;
+        _featured = ((data['featured'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _items = ((data['items'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = '未能載入 Q Point 商城，請重試';
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  String _fmtPts(int? v) {
+    if (v == null) return '—';
+    final s = v.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+
+  Future<void> _openOrders() async {
+    if (!widget.api.isLoggedIn) {
+      showCgToast(context, context.tr('請先登錄查看兌換記錄', 'Please sign in to view orders'));
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => _MallOrdersScreen(api: widget.api),
+    ));
+  }
+
+  Future<void> _openItemSheet(Map<String, dynamic> item) async {
+    final cost = (item['points_cost'] as num?)?.toInt() ?? 0;
+    final stock = (item['stock_left'] as num?)?.toInt() ?? 0;
+    final title = context.tr('${item['title'] ?? ''}', '${item['title_en'] ?? item['title'] ?? ''}');
+    bool busy = false;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 76,
+                      height: 76,
+                      child: CatalogPhoto(url: '${item['image'] ?? ''}'),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title,
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text('${item['subtitle'] ?? ''}',
+                            style: const TextStyle(
+                                color: CgColors.textSecondary, fontSize: 13)),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Icon(Icons.monetization_on,
+                                size: 18, color: Color(0xFFE5A910)),
+                            const SizedBox(width: 4),
+                            Text('${_fmtPts(cost)} Q Point',
+                                style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15)),
+                            const Spacer(),
+                            Text(context.tr('剩 $stock 件', '$stock left'),
+                                style: const TextStyle(
+                                    color: CgColors.textSecondary, fontSize: 12)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: CgColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24)),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          if (!widget.api.isLoggedIn) {
+                            Navigator.pop(ctx);
+                            showCgToast(context, context.tr('請先登錄後兌換獎賞', 'Sign in to redeem'));
+                            return;
+                          }
+                          setSheet(() => busy = true);
+                          try {
+                            final res = await widget.api.redeemMallItem(
+                                (item['id'] as num).toInt());
+                            if (!mounted || !ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            final code = res['order']?['redemption_code'] ?? '';
+                            showDialog(
+                              context: context,
+                              builder: (d) => AlertDialog(
+                                title: Text(context.tr('兌換成功', 'Redeemed')),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(title),
+                                    const SizedBox(height: 8),
+                                    Text('${context.tr('兌換碼', 'Code')}: $code',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 16,
+                                            color: CgColors.primary)),
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(d),
+                                    child: Text(context.tr('確定', 'OK')),
+                                  ),
+                                ],
+                              ),
+                            );
+                            _load();
+                          } on ApiException catch (e) {
+                            setSheet(() => busy = false);
+                            if (mounted) showCgToast(context, e.message);
+                          }
+                        },
+                  child: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text(context.tr('立即兌換', 'Redeem now'),
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    return Scaffold(
+      backgroundColor: const Color(0xFFFDF7F5),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                    8, MediaQuery.paddingOf(context).top + 4, 8, 18),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_ios_new,
+                              color: Colors.white),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        Expanded(
+                          child: Text(
+                            t('Q Point 商城', 'Q Point Mall'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: t('兌換記錄', 'Redemption orders'),
+                          icon: const Icon(Icons.receipt_long_outlined,
+                              color: Colors.white),
+                          onPressed: _openOrders,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                              color: const Color(0xFFF7D47A), width: 1.2),
+                        ),
+                        child: Row(
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(t('我的 Q Point', 'My Q Points'),
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 12)),
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    Text(
+                                      _fmtPts(_balance),
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 28,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(Icons.monetization_on,
+                                        color: Color(0xFFFFD54F), size: 26),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const Spacer(),
+                            Image.asset(
+                              'assets/images/img_logo_cropped.png',
+                              height: 52,
+                              errorBuilder: (_, __, ___) => const SizedBox(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_featured.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 124,
+                        child: PageView.builder(
+                          controller: _pageCtrl,
+                          onPageChanged: (i) => setState(() => _bannerPage = i),
+                          itemCount: _featured.length,
+                          itemBuilder: (_, idx) {
+                            final f = _featured[idx];
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: InkWell(
+                                onTap: () => _openItemSheet(f),
+                                borderRadius: BorderRadius.circular(16),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF2B1212),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(14),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                t('${f['title'] ?? ''}',
+                                                    '${f['title_en'] ?? f['title'] ?? ''}'),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.bold),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                '${_fmtPts((f['points_cost'] as num?)?.toInt())} Q Point',
+                                                style: const TextStyle(
+                                                    color: Color(0xFFFFD54F),
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 12, vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFF6E3B4),
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                ),
+                                                child: Text(
+                                                  t('立即兌換 >', 'Redeem >'),
+                                                  style: const TextStyle(
+                                                      color: Color(0xFF5A2E00),
+                                                      fontSize: 12,
+                                                      fontWeight: FontWeight.bold),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        flex: 5,
+                                        child: CatalogPhoto(
+                                            url: '${f['image'] ?? ''}'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      if (_featured.length > 1) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            for (var i = 0; i < _featured.length; i++)
+                              Container(
+                                width: i == _bannerPage ? 14 : 6,
+                                height: 6,
+                                margin: const EdgeInsets.symmetric(horizontal: 3),
+                                decoration: BoxDecoration(
+                                  color: i == _bannerPage
+                                      ? Colors.white
+                                      : Colors.white54,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                child: Column(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2)),
+                        ],
+                      ),
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (_) {
+                          _searchDebounce?.cancel();
+                          _searchDebounce = Timer(
+                              const Duration(milliseconds: 300), _load);
+                        },
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search,
+                              color: CgColors.textSecondary),
+                          hintText: t('搜尋心水獎賞', 'Search rewards'),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 82,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _categories.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (_, idx) {
+                          final (key, zh, en, icon) = _categories[idx];
+                          final active = _category == key;
+                          return InkWell(
+                            onTap: () {
+                              if (_category == key) return;
+                              setState(() => _category = key);
+                              _load();
+                            },
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: 72,
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: active ? CgColors.primary : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color: active
+                                        ? CgColors.primary
+                                        : const Color(0xFFEDE2DF)),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(icon,
+                                      size: 24,
+                                      color: active
+                                          ? Colors.white
+                                          : CgColors.primary),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    t(zh, en),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: active
+                                            ? Colors.white
+                                            : CgColors.textPrimary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _sorts.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final (key, zh, en) = _sorts[idx];
+                          final active = _sort == key;
+                          return ChoiceChip(
+                            label: Text(t(zh, en)),
+                            selected: active,
+                            selectedColor: CgColors.primary,
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              color: active ? Colors.white : CgColors.textPrimary,
+                            ),
+                            onSelected: (_) {
+                              if (_sort == key) return;
+                              setState(() => _sort = key);
+                              _load();
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_loading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: SkeletonBox(height: 220),
+                ),
+              )
+            else if (_error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Text(_error!),
+                      const SizedBox(height: 8),
+                      ElevatedButton(
+                          onPressed: _load, child: Text(t('重試', 'Retry'))),
+                    ],
+                  ),
+                ),
+              )
+            else if (_items.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Center(
+                      child: Text(t('暫時沒有符合條件的獎賞', 'No matching rewards'))),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols =
+                        constraints.crossAxisExtent >= 700 ? 3 : 2;
+                    return SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 0.82,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final item = _items[index];
+                          final badge = '${item['badge'] ?? ''}';
+                          final cost = (item['points_cost'] as num?)?.toInt() ?? 0;
+                          return Card(
+                            clipBehavior: Clip.antiAlias,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                            child: InkWell(
+                              onTap: () => _openItemSheet(item),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        CatalogPhoto(
+                                            url: '${item['image'] ?? ''}'),
+                                        if (badge.isNotEmpty)
+                                          Positioned(
+                                            top: 6,
+                                            right: 6,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: CgColors.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                badge,
+                                                style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 10,
+                                                    fontWeight:
+                                                        FontWeight.bold),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        10, 8, 10, 10),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t('${item['title'] ?? ''}',
+                                              '${item['title_en'] ?? item['title'] ?? ''}'),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.monetization_on,
+                                                size: 16,
+                                                color: Color(0xFFE5A910)),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              _fmtPts(cost),
+                                              style: const TextStyle(
+                                                color: CgColors.primary,
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                        childCount: _items.length,
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MallOrdersScreen extends StatefulWidget {
+  const _MallOrdersScreen({required this.api});
+  final ApiClient api;
+
+  @override
+  State<_MallOrdersScreen> createState() => _MallOrdersScreenState();
+}
+
+class _MallOrdersScreenState extends State<_MallOrdersScreen> {
+  List<Map<String, dynamic>> _orders = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await widget.api.mallOrders();
+      if (!mounted) return;
+      setState(() {
+        _orders = ((data['orders'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    return Scaffold(
+      appBar: AppBar(title: Text(t('兌換記錄', 'Mall Orders'))),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _orders.isEmpty
+              ? Center(child: Text(t('暫無商城兌換記錄', 'No mall orders yet')))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(14),
+                  itemCount: _orders.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final o = _orders[idx];
+                    return Card(
+                      child: ListTile(
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: CatalogPhoto(url: '${o['image'] ?? ''}'),
+                          ),
+                        ),
+                        title: Text('${o['title'] ?? ''}'),
+                        subtitle: Text(
+                            '${t('兌換碼', 'Code')}: ${o['redemption_code'] ?? ''}'),
+                        trailing: Text('-${o['points_spent']} pts',
+                            style: const TextStyle(
+                                color: CgColors.primary,
+                                fontWeight: FontWeight.bold)),
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+}

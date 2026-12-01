@@ -13,6 +13,7 @@ from app.database import Base  # noqa: E402
 from app import models  # noqa: E402,F401
 from app import models_cashback  # noqa: E402,F401  (Line D)
 from app import models_bargain  # noqa: E402,F401  (line E)
+from app import models_engagement  # noqa: E402,F401  (Stage 2)
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
