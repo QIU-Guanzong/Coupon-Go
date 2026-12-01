@@ -517,6 +517,7 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
     setState(() {
       _selected = order;
       _detailPayments = order.payments;
+      _timelineEvents = [];
     });
     _scaffoldKey.currentState?.openEndDrawer();
     try {
@@ -529,6 +530,19 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
       });
     } catch (_) {
       // Drawer still shows the list row's data.
+    }
+    try {
+      final tl = await widget.api.adminTransactionTimeline(orderId: order.id);
+      if (!mounted || _selected?.id != order.id) return;
+      final raw = (tl['events'] as List?) ?? const [];
+      setState(() {
+        _timelineEvents = raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      });
+    } catch (_) {
+      // Timeline is supplementary; keep payment list visible.
     }
   }
 
@@ -584,6 +598,21 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
         'refunded' => '已退款',
         'rejected' => '退款未成功',
         _ => '未退款',
+      };
+
+  List<Map<String, dynamic>> _timelineEvents = [];
+
+  String _eventLabel(String type) => switch (type) {
+        'order.created' => '建立訂單',
+        'order.paid' => '支付完成',
+        'payment.attempt' => '支付嘗試',
+        'voucher.issued' => '發放票券',
+        'voucher.redeemed' => '門市核銷',
+        'voucher.revoked' => '撤銷核銷',
+        'order.refund' => '訂單退款',
+        'settlement.booked' => '計入結算',
+        'settlement.reversal' => '結算沖回',
+        _ => type.startsWith('audit.') ? '後台操作' : type,
       };
 
   Widget _timelineRow(String label, String value) {
@@ -648,6 +677,24 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
               ..._detailPayments.map((p) => _timelineRow(
                   '${p['status'] ?? ''}',
                   '${formatHkd((p['amount'] as num?)?.toDouble() ?? 0)} · ${_timeText(DateTime.tryParse('${p['created_at'] ?? ''}'))}')),
+            if (_timelineEvents.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('統一交易時間軸',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              ..._timelineEvents.map((e) {
+                final type = '${e['type'] ?? ''}';
+                final amt = e['amount'];
+                final detail = '${e['detail'] ?? ''}'.trim();
+                final parts = <String>[
+                  if (amt is num) formatHkd(amt.toDouble()),
+                  if ('${e['status'] ?? ''}'.isNotEmpty) '${e['status']}',
+                  if (detail.isNotEmpty) detail,
+                  _timeText(DateTime.tryParse('${e['at'] ?? ''}')),
+                ];
+                return _timelineRow(_eventLabel(type), parts.join(' · '));
+              }),
+            ],
             if (o.adminRefundable) ...[
               const SizedBox(height: 16),
               SizedBox(

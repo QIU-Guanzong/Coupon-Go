@@ -524,6 +524,19 @@ class ApiClient extends ChangeNotifier {
       }))['orders'] as List<dynamic>;
   Future<Map<String, dynamic>> adminOrderDetail(int id) async =>
       (await get('/admin/orders/$id'))['order'] as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> adminTransactionTimeline({
+    int? orderId,
+    int? redemptionId,
+    int? walletItemId,
+    String? gatewayRef,
+  }) async =>
+      await get('/admin/transactions/timeline', query: {
+        if (orderId != null) 'order_id': '$orderId',
+        if (redemptionId != null) 'redemption_id': '$redemptionId',
+        if (walletItemId != null) 'wallet_item_id': '$walletItemId',
+        if (gatewayRef != null && gatewayRef.isNotEmpty) 'gateway_ref': gatewayRef,
+      });
   // UI_SPEC §9 — single onboarding application incl. qualification
   // photos, for the detail drawer.
   Future<Map<String, dynamic>> adminApplication(int id) async =>
