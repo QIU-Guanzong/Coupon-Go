@@ -37,6 +37,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
     ('digital', '數碼電子', 'Tech', Icons.headphones_outlined),
     ('home', '家電生活', 'Home', Icons.kitchen_outlined),
     ('voucher', '品牌禮券', 'Vouchers', Icons.card_giftcard_outlined),
+    ('auto', '汽車出行', 'Auto', Icons.directions_car_outlined),
   ];
 
   static const _sorts = [
@@ -312,18 +313,18 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     const SizedBox(height: 6),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                              color: const Color(0xFFF7D47A), width: 1.2),
-                        ),
-                        child: Row(
-                          children: [
-                            Column(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                  color: const Color(0xFFF7D47A), width: 1.2),
+                            ),
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(t('我的 Q Point', 'My Q Points'),
@@ -331,6 +332,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                         color: Colors.white70, fontSize: 12)),
                                 const SizedBox(height: 2),
                                 Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
                                       _fmtPts(_balance),
@@ -346,14 +348,21 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                 ),
                               ],
                             ),
-                            const Spacer(),
-                            Image.asset(
-                              'assets/images/img_logo_cropped.png',
-                              height: 52,
-                              errorBuilder: (_, __, ___) => const SizedBox(),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: const Color(0xFFF7D47A)
+                                      .withValues(alpha: 0.45)),
                             ),
-                          ],
-                        ),
+                            child: const Icon(Icons.card_giftcard_rounded,
+                                color: Color(0xFFFFE082), size: 34),
+                          ),
+                        ],
                       ),
                     ),
                     if (_featured.isNotEmpty) ...[

@@ -547,7 +547,7 @@ def seed_hk_showcase(db):
 
 
 MALL_SHOWCASE_ITEMS = [
-    ("Tesla Model 3 後輪驅動版", "Tesla Model 3 RWD", "現已開放 Q Point 兌換", "voucher",
+    ("Tesla Model 3 後輪驅動版", "Tesla Model 3 RWD", "現已開放 Q Point 兌換", "auto",
      4800000, 1, "精選", "assets/images/mall-tesla-model3.jpg", True),
     ("珍珠奶茶（大杯）", "Bubble Milk Tea (Large)", "指定台式飲品門市換領", "food",
      1200, 100, "熱門", "assets/images/mall-bubble-tea.jpg", False),
@@ -585,6 +585,7 @@ def seed_engagement_showcase(db):
                 valid_to=now + timedelta(days=90),
             ))
         else:
+            existing.category = cat
             existing.image = img
             existing.is_featured = featured
             existing.subtitle = sub
