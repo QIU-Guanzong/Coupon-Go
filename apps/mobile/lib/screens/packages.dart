@@ -55,10 +55,20 @@ Future<bool> requirePackageLogin(BuildContext context, ApiClient api) async {
 }
 
 class PackageListScreen extends StatefulWidget {
-  const PackageListScreen({super.key, required this.api, this.shopId});
+  const PackageListScreen({
+    super.key,
+    required this.api,
+    this.shopId,
+    this.initialParty = 0,
+    this.initialScene = '',
+    this.initialCompareMode = false,
+  });
 
   final ApiClient api;
   final int? shopId;
+  final int initialParty;
+  final String initialScene;
+  final bool initialCompareMode;
 
   @override
   State<PackageListScreen> createState() => _PackageListScreenState();
@@ -68,7 +78,13 @@ class _PackageListScreenState extends State<PackageListScreen> {
   List<Package> _items = [];
   bool _loading = true;
   bool _error = false;
-  int _partyFilter = 0; // 0=all, 1=1人, 2=2人, 4=4人+
+  late int _partyFilter = widget.initialParty; // 0=all, 1=1人, 2=2人, 4=4人+
+  late bool _noBookingOnly = widget.initialScene == 'no_booking';
+  late bool _under150Pp = widget.initialScene == 'under_150_pp';
+  late bool _refundableOnly = widget.initialScene == 'refundable';
+  String _sortBy = 'recommended'; // recommended | per_person | save_pct
+  final List<int> _compareIds = [];
+  bool _autoCompareSeeded = false;
   final _searchCtrl = TextEditingController();
 
   @override
@@ -88,10 +104,18 @@ class _PackageListScreenState extends State<PackageListScreen> {
     try {
       final list = await widget.api.packages(shopId: widget.shopId);
       if (!mounted) return;
+      final parsed = list.map((e) => Package.fromJson(e)).toList();
       setState(() {
-        _items = list.map((e) => Package.fromJson(e)).toList();
+        _items = parsed;
         _loading = false;
         _error = false;
+        if (widget.initialCompareMode &&
+            !_autoCompareSeeded &&
+            _compareIds.isEmpty &&
+            parsed.length >= 2) {
+          _autoCompareSeeded = true;
+          _compareIds.addAll([parsed[0].id, parsed[1].id]);
+        }
       });
     } on ApiException catch (_) {
       if (mounted) {
@@ -103,25 +127,105 @@ class _PackageListScreenState extends State<PackageListScreen> {
     }
   }
 
+  double _perPerson(Package p) =>
+      p.personCount > 0 ? p.packagePrice / p.personCount : p.packagePrice;
+
   List<Package> get _filtered {
     final q = _searchCtrl.text.trim().toLowerCase();
-    return _items.where((p) {
+    final res = _items.where((p) {
       if (_partyFilter == 1 && p.personCount != 1) return false;
       if (_partyFilter == 2 && p.personCount != 2) return false;
       if (_partyFilter == 4 && p.personCount < 4) return false;
+      if (_noBookingOnly && p.needBooking) return false;
+      if (_under150Pp && _perPerson(p) > 150) return false;
+      if (_refundableOnly && p.isNonRefundable) return false;
       if (q.isNotEmpty) {
         final hay = '${p.name} ${p.shopName}'.toLowerCase();
         if (!hay.contains(q)) return false;
       }
       return true;
     }).toList();
+    if (_sortBy == 'per_person') {
+      res.sort((a, b) => _perPerson(a).compareTo(_perPerson(b)));
+    } else if (_sortBy == 'save_pct') {
+      res.sort((a, b) => b.savePercent.compareTo(a.savePercent));
+    }
+    return res;
+  }
+
+  void _toggleCompare(Package p) {
+    setState(() {
+      if (_compareIds.contains(p.id)) {
+        _compareIds.remove(p.id);
+      } else if (_compareIds.length >= 3) {
+        showCgToast(context, context.tr('最多同時比較 3 款套餐', 'Compare up to 3 packages'));
+      } else {
+        _compareIds.add(p.id);
+      }
+    });
+  }
+
+  List<Package> get _selectedComparePackages {
+    final byId = {for (final p in _items) p.id: p};
+    return [for (final id in _compareIds) if (byId[id] != null) byId[id]!];
+  }
+
+  void _smartPairAndCompare() {
+    final selected = _selectedComparePackages;
+    if (selected.isEmpty) return;
+    if (selected.length == 1) {
+      final first = selected.first;
+      final peers = _items.where((p) => p.id != first.id).toList();
+      if (peers.isEmpty) {
+        showCgToast(context, context.tr('暫無其他套餐可供比價', 'No other package to compare'));
+        return;
+      }
+      peers.sort((a, b) {
+        final samePartyA = a.personCount == first.personCount ? 0 : 1;
+        final samePartyB = b.personCount == first.personCount ? 0 : 1;
+        if (samePartyA != samePartyB) return samePartyA.compareTo(samePartyB);
+        return (_perPerson(a) - _perPerson(first))
+            .abs()
+            .compareTo((_perPerson(b) - _perPerson(first)).abs());
+      });
+      setState(() => _compareIds.add(peers.first.id));
+    }
+    _openCompareSheet();
+  }
+
+  void _openCompareSheet() {
+    final selected = _selectedComparePackages;
+    if (selected.length < 2) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => PackageCompareSheet(
+        packages: selected,
+        onOpenPackage: (pkg) {
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) =>
+                PackageDetailScreen(api: widget.api, packageId: pkg.id),
+          ));
+        },
+      ),
+    );
   }
 
   Widget _buildPackageCard(Package p) {
+    final inCompare = _compareIds.contains(p.id);
+    final pp = _perPerson(p).round();
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: inCompare ? CgColors.primary : CgColors.cardBorder,
+          width: inCompare ? 1.5 : 1,
+        ),
+      ),
       child: InkWell(
         onTap: () => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => PackageDetailScreen(api: widget.api, packageId: p.id))),
@@ -132,8 +236,8 @@ class _PackageListScreenState extends State<PackageListScreen> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: SizedBox(
-                  width: 82,
-                  height: 72,
+                  width: 84,
+                  height: 80,
                   child: p.images.isEmpty
                       ? const ColoredBox(
                           color: CgColors.statusAttentionBg,
@@ -146,33 +250,75 @@ class _PackageListScreenState extends State<PackageListScreen> {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(p.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(p.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 15, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () => _toggleCompare(p),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: inCompare
+                                  ? CgColors.primary
+                                  : const Color(0xFFFFF3F1),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: inCompare
+                                    ? CgColors.primary
+                                    : CgColors.primary.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              inCompare
+                                  ? context.tr('✓ 已選', '✓ Added')
+                                  : context.tr('+ 比價', '+ Compare'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: inCompare
+                                    ? Colors.white
+                                    : CgColors.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
                     Text(
-                      '${p.shopName} · ${p.personCount} 人用 · 已售 ${p.soldCount}',
+                      '${p.shopName} · ${p.personCount} 人用 · 人均 \$$pp/位',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           color: CgColors.textSecondary, fontSize: 12),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           formatHkd(p.packagePrice),
                           style: const TextStyle(
                             color: CgColors.primary,
-                            fontSize: 17,
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
                         ),
-                        const SizedBox(width: 6),
                         Text(
                           formatHkd(p.originalPrice),
                           style: const TextStyle(
@@ -181,8 +327,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                             fontSize: 12,
                           ),
                         ),
-                        if (p.savePercent >= 1) ...[
-                          const SizedBox(width: 6),
+                        if (p.savePercent >= 1)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
@@ -198,7 +343,23 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                   fontWeight: FontWeight.w700),
                             ),
                           ),
-                        ],
+                        if (!p.needBooking)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              context.tr('免預約', 'Walk-in'),
+                              style: const TextStyle(
+                                color: CgColors.success,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ],
@@ -211,11 +372,131 @@ class _PackageListScreenState extends State<PackageListScreen> {
     );
   }
 
+  Widget _scenePill(String label, bool active, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Material(
+          color: active ? const Color(0xFFFFF0EE) : Colors.white,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: active ? CgColors.primary : CgColors.cardBorder,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: active ? CgColors.primary : CgColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final visible = _filtered;
+    final selectedCount = _compareIds.length;
     return Scaffold(
-      appBar: AppBar(title: const Text('套餐')),
+      appBar: AppBar(title: Text(context.tr('套餐', 'Packages'))),
+      bottomNavigationBar: selectedCount > 0
+          ? SafeArea(
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: CgColors.cardBorder)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 10,
+                      offset: Offset(0, -2),
+                    ),
+                  ],
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1040),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: const BoxDecoration(
+                            color: CgColors.primary,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '$selectedCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            selectedCount == 1
+                                ? context.tr(
+                                    '已選 1 款 · 再選 1 款或一鍵智能配對比價',
+                                    '1 selected · pick 1 more or auto-pair')
+                                : context.tr(
+                                    '已選 $selectedCount/3 款套餐，可並排比價',
+                                    '$selectedCount/3 selected for comparison'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() => _compareIds.clear()),
+                          child: Text(context.tr('清空', 'Clear')),
+                        ),
+                        const SizedBox(width: 4),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: CgColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ),
+                          onPressed: selectedCount == 1
+                              ? _smartPairAndCompare
+                              : _openCompareSheet,
+                          icon: const Icon(Icons.compare_arrows_rounded,
+                              size: 16),
+                          label: Text(
+                            selectedCount == 1
+                                ? context.tr('智能配對比價', 'Auto-pair')
+                                : context.tr('開始比價 PK', 'Compare now'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
       body: _loading
           ? const _LoadingList()
           : _error
@@ -271,7 +552,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                 ),
                               ),
                               SizedBox(
-                                height: 42,
+                                height: 40,
                                 child: ListView(
                                   scrollDirection: Axis.horizontal,
                                   padding: const EdgeInsets.symmetric(
@@ -285,7 +566,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                     ])
                                       Padding(
                                         padding:
-                                            const EdgeInsets.only(right: 8),
+                                            const EdgeInsets.only(right: 6),
                                         child: ChoiceChip(
                                           label: Text(label),
                                           selected: _partyFilter == code,
@@ -302,12 +583,75 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                   ],
                                 ),
                               ),
+                              SizedBox(
+                                height: 36,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.fromLTRB(
+                                      12, 2, 12, 4),
+                                  children: [
+                                    _scenePill(
+                                      context.tr('免預約', 'Walk-in'),
+                                      _noBookingOnly,
+                                      () => setState(() =>
+                                          _noBookingOnly = !_noBookingOnly),
+                                    ),
+                                    _scenePill(
+                                      context.tr('人均 \$150 內', '≤\$150/pp'),
+                                      _under150Pp,
+                                      () => setState(
+                                          () => _under150Pp = !_under150Pp),
+                                    ),
+                                    _scenePill(
+                                      context.tr('隨時退', 'Refundable'),
+                                      _refundableOnly,
+                                      () => setState(() =>
+                                          _refundableOnly = !_refundableOnly),
+                                    ),
+                                    _scenePill(
+                                      _sortBy == 'per_person'
+                                          ? context.tr('↓ 人均最低', '↓ Lowest/pp')
+                                          : _sortBy == 'save_pct'
+                                              ? context.tr(
+                                                  '↓ 省幅最高', '↓ Best savings')
+                                              : context.tr(
+                                                  '排序：推薦', 'Sort: Featured'),
+                                      _sortBy != 'recommended',
+                                      () => setState(() {
+                                        _sortBy = switch (_sortBy) {
+                                          'recommended' => 'per_person',
+                                          'per_person' => 'save_pct',
+                                          _ => 'recommended',
+                                        };
+                                      }),
+                                    ),
+                                  ],
+                                ),
+                              ),
                               Expanded(
                                 child: visible.isEmpty
-                                    ? const Center(
-                                        child: Text('暫無符合條件的套餐',
-                                            style: TextStyle(
-                                                color: CgColors.textSecondary)),
+                                    ? Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Text('暫無符合條件的套餐',
+                                                style: TextStyle(
+                                                    color: CgColors
+                                                        .textSecondary)),
+                                            const SizedBox(height: 8),
+                                            TextButton(
+                                              onPressed: () => setState(() {
+                                                _partyFilter = 0;
+                                                _noBookingOnly = false;
+                                                _under150Pp = false;
+                                                _refundableOnly = false;
+                                                _searchCtrl.clear();
+                                              }),
+                                              child: Text(
+                                                  context.tr('重設篩選', 'Reset')),
+                                            ),
+                                          ],
+                                        ),
                                       )
                                     : LayoutBuilder(
                                         builder: (context, constraints) {
@@ -330,7 +674,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                               crossAxisCount: 2,
                                               mainAxisSpacing: 10,
                                               crossAxisSpacing: 10,
-                                              mainAxisExtent: 108,
+                                              mainAxisExtent: 138,
                                             ),
                                             itemCount: visible.length,
                                             itemBuilder: (_, i) =>
@@ -344,6 +688,379 @@ class _PackageListScreenState extends State<PackageListScreen> {
                         ),
                       ),
                     ),
+    );
+  }
+}
+
+/// 套餐並排比價 PK 表（2–3 款並排，自動高亮最低人均與最高省幅）。
+class PackageCompareSheet extends StatelessWidget {
+  const PackageCompareSheet({
+    super.key,
+    required this.packages,
+    required this.onOpenPackage,
+  });
+
+  final List<Package> packages;
+  final void Function(Package) onOpenPackage;
+
+  double _pp(Package p) =>
+      p.personCount > 0 ? p.packagePrice / p.personCount : p.packagePrice;
+
+  @override
+  Widget build(BuildContext context) {
+    final minPp = packages.map(_pp).reduce((a, b) => a < b ? a : b);
+    final maxSave =
+        packages.map((p) => p.savePercent).reduce((a, b) => a > b ? a : b);
+
+    Widget rowBand(String label, List<Widget> cells, {bool shaded = false}) {
+      return Container(
+        color: shaded ? const Color(0xFFFAF6F5) : Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 78,
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: CgColors.textSecondary,
+                ),
+              ),
+            ),
+            for (final c in cells)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: c,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 920,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.compare_arrows_rounded,
+                        color: CgColors.primary, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.tr('套餐並排比價 PK', 'Side-by-side comparison'),
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: Column(
+                    children: [
+                      // 1. 頭圖 + 名稱 + 商戶
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(width: 78),
+                            for (final p in packages)
+                              Expanded(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: SizedBox(
+                                          height: 76,
+                                          width: double.infinity,
+                                          child: CatalogPhoto(url: p.image),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        p.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        p.shopName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            color: CgColors.textSecondary),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      // 2. 到手總價
+                      rowBand(
+                        context.tr('到手總價', 'Total price'),
+                        shaded: true,
+                        [
+                          for (final p in packages)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  formatHkd(p.packagePrice),
+                                  style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                                if (p.originalPrice > p.packagePrice)
+                                  Text(
+                                    formatHkd(p.originalPrice),
+                                    style: const TextStyle(
+                                      decoration: TextDecoration.lineThrough,
+                                      fontSize: 11,
+                                      color: CgColors.textSecondary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                      // 3. 折合人均（最低高亮）
+                      rowBand(
+                        context.tr('折合人均', 'Per person'),
+                        [
+                          for (final p in packages)
+                            Builder(builder: (_) {
+                              final pp = _pp(p);
+                              final isBest = (pp - minPp).abs() < 0.01;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'HK\$${pp.round()} / 位',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: isBest
+                                          ? CgColors.success
+                                          : CgColors.textPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  if (isBest)
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 3),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE8F5E9),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        context.tr('最低人均', 'Lowest / pp'),
+                                        style: const TextStyle(
+                                          color: CgColors.success,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+                            }),
+                        ],
+                      ),
+                      // 4. 立省幅度
+                      rowBand(
+                        context.tr('立省幅度', 'Savings'),
+                        shaded: true,
+                        [
+                          for (final p in packages)
+                            Builder(builder: (_) {
+                              final isBest = maxSave >= 1 &&
+                                  (p.savePercent - maxSave).abs() < 0.01;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    p.savePercent >= 1
+                                        ? '省 ${p.savePercent.toStringAsFixed(0)}%'
+                                        : '—',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                      color: isBest
+                                          ? CgColors.primary
+                                          : CgColors.textPrimary,
+                                    ),
+                                  ),
+                                  if (p.saveAmount > 0)
+                                    Text(
+                                      '省 ${formatHkd(p.saveAmount)}',
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: CgColors.textSecondary),
+                                    ),
+                                ],
+                              );
+                            }),
+                        ],
+                      ),
+                      // 5. 人數與內容
+                      rowBand(
+                        context.tr('人數 · 內容', 'Party · Items'),
+                        [
+                          for (final p in packages)
+                            Text(
+                              '${p.personCount} 人用 · ${p.itemLines.isNotEmpty ? p.itemLines.length : p.items.length} 項內容',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                        ],
+                      ),
+                      // 6. 預約要求
+                      rowBand(
+                        context.tr('預約要求', 'Booking'),
+                        shaded: true,
+                        [
+                          for (final p in packages)
+                            Text(
+                              p.needBooking
+                                  ? context.tr('需提前預約', 'Required')
+                                  : context.tr('免預約即用', 'No booking'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.needBooking
+                                    ? CgColors.textPrimary
+                                    : CgColors.success,
+                              ),
+                            ),
+                        ],
+                      ),
+                      // 7. 時段與另付
+                      rowBand(
+                        context.tr('時段 · 另付', 'Times · Extra'),
+                        [
+                          for (final p in packages)
+                            Text(
+                              [
+                                if (p.timeSlots.isNotEmpty)
+                                  p.timeSlots.join('、')
+                                else
+                                  context.tr('全時段', 'All hours'),
+                                if (p.excludes.isNotEmpty)
+                                  '另付：${p.excludes.join('、')}',
+                              ].join('\n'),
+                              style: const TextStyle(
+                                  fontSize: 11, color: CgColors.textSecondary),
+                            ),
+                        ],
+                      ),
+                      // 8. 退款保障
+                      rowBand(
+                        context.tr('退款保障', 'Refunds'),
+                        shaded: true,
+                        [
+                          for (final p in packages)
+                            Text(
+                              p.isNonRefundable
+                                  ? context.tr('不可退', 'Non-refundable')
+                                  : context.tr('未使用可退', 'Refundable'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.isNonRefundable
+                                    ? CgColors.textSecondary
+                                    : CgColors.success,
+                              ),
+                            ),
+                        ],
+                      ),
+                      // 行動按鈕
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 78),
+                            for (final p in packages)
+                              Expanded(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: CgColors.primary,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 10),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18)),
+                                    ),
+                                    onPressed: () => onOpenPackage(p),
+                                    child: Text(
+                                      context.tr('查看搶購', 'View deal'),
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -556,6 +1273,37 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
     final refundRule = _shared && p.isNonRefundable
         ? context.tr('該套餐售出後不可退', 'Non-refundable')
         : _displayRefundRule(context, p);
+    final perPerson = p.personCount > 0 && p.packagePrice > 0
+        ? (p.packagePrice / p.personCount).round()
+        : null;
+    Widget factBadge(IconData icon, String text, {bool positive = false}) =>
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: positive
+                ? const Color(0xFFE8F5E9)
+                : const Color(0xFFF7F4F3),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon,
+                  size: 14,
+                  color: positive ? CgColors.success : CgColors.textSecondary),
+              const SizedBox(width: 4),
+              Text(
+                text,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: positive ? CgColors.success : CgColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        );
+
     return Scaffold(
       appBar: AppBar(
         title: Text(_shared ? context.tr('套餐詳情', 'Package details') : '套餐詳情'),
@@ -568,289 +1316,453 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          // Shared preview only shows source-provided fields.
-          if (!_shared || images.isNotEmpty)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                height: 220,
-                child: images.isEmpty
-                    ? const CatalogPhoto(url: '')
-                    : Stack(
-                        children: [
-                          PageView.builder(
-                            itemCount: images.length,
-                            onPageChanged: (i) => setState(() => _page = i),
-                            itemBuilder: (_, i) => CatalogPhoto(url: images[i]),
-                          ),
-                          if (images.length > 1)
-                            Positioned(
-                              bottom: 8,
-                              left: 0,
-                              right: 0,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: List.generate(
-                                  images.length,
-                                  (i) => Container(
-                                    width: 8,
-                                    height: 8,
-                                    margin: const EdgeInsets.symmetric(
-                                        horizontal: 3),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: i == _page
-                                          ? Colors.white
-                                          : Colors.white.withValues(alpha: 0.5),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!_shared || images.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: SizedBox(
+                      height: 220,
+                      child: images.isEmpty
+                          ? const CatalogPhoto(url: '')
+                          : Stack(
+                              children: [
+                                PageView.builder(
+                                  itemCount: images.length,
+                                  onPageChanged: (i) =>
+                                      setState(() => _page = i),
+                                  itemBuilder: (_, i) =>
+                                      CatalogPhoto(url: images[i]),
+                                ),
+                                if (images.length > 1)
+                                  Positioned(
+                                    bottom: 8,
+                                    left: 0,
+                                    right: 0,
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: List.generate(
+                                        images.length,
+                                        (i) => Container(
+                                          width: 8,
+                                          height: 8,
+                                          margin: const EdgeInsets.symmetric(
+                                              horizontal: 3),
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: i == _page
+                                                ? Colors.white
+                                                : Colors.white
+                                                    .withValues(alpha: 0.5),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
+                              ],
+                            ),
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                // 主價與核心履約決策卡
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: CgColors.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.name,
+                          style: const TextStyle(
+                              fontSize: 21, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 5),
+                      Text(
+                          _shared
+                              ? context.tr('${p.shopName} · ${p.personCount} 人用',
+                                  '${p.shopName} · Serves ${p.personCount}')
+                              : '${p.shopName} · ${p.personCount} 人用',
+                          style: const TextStyle(
+                              color: CgColors.textSecondary, fontSize: 13)),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(formatHkd(p.packagePrice),
+                              style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w900,
+                                  fontFeatures: [FontFeature.tabularFigures()])),
+                          if (perPerson != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF0EE),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                context.tr(
+                                    '折合人均 HK\$$perPerson / 位',
+                                    'HK\$$perPerson / person'),
+                                style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          if (!_shared && cashbackEnabled && p.cashbackEligible)
+                            const EligibleCashbackBadge(),
+                          if (p.originalPrice > p.packagePrice)
+                            Text(formatHkd(p.originalPrice),
+                                style: const TextStyle(
+                                    decoration: TextDecoration.lineThrough,
+                                    color: CgColors.textSecondary)),
+                          if (p.saveAmount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: CgColors.statusAttentionBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '省 ${formatHkd(p.saveAmount)}',
+                                style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
                         ],
                       ),
-              ),
-            ),
-          const SizedBox(height: 16),
-          Text(p.name,
-              style:
-                  const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(
-              _shared
-                  ? context.tr('${p.shopName} · ${p.personCount} 人用',
-                      '${p.shopName} · Serves ${p.personCount}')
-                  : '${p.shopName} · ${p.personCount} 人用',
-              style: const TextStyle(color: CgColors.textSecondary)),
-          const SizedBox(height: 12),
-          // 价格区
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(formatHkd(p.packagePrice),
-                  style: const TextStyle(
-                      color: CgColors.primary,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: [FontFeature.tabularFigures()])),
-              if (!_shared && cashbackEnabled && p.cashbackEligible)
-                const EligibleCashbackBadge(),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(formatHkd(p.originalPrice),
-                    style: const TextStyle(
-                        decoration: TextDecoration.lineThrough,
-                        color: CgColors.textSecondary)),
-              ),
-              if (p.saveAmount > 0)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Chip(
-                      label: Text('省 ${formatHkd(p.saveAmount)}'),
-                      visualDensity: VisualDensity.compact),
-                ),
-              if (!_shared)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('已售 ${p.soldCount}',
-                      style: const TextStyle(color: CgColors.textSecondary)),
-                ),
-            ],
-          ),
-          if (!_shared && cashbackEnabled && p.cashbackEligible)
-            DineInCashbackTerms(api: widget.api),
-          const SizedBox(height: 8),
-          // 退款规则：固定放价格区下方一行字，来自接口字段，不可退不允许隐藏。
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: p.isNonRefundable
-                  ? const Color(0xFFFDECEA)
-                  : const Color(0xFFFFF3CD),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-                _shared
-                    ? context.tr('退款規則：$refundRule', 'Refunds: $refundRule')
-                    : '退款規則：$refundRule',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          const SizedBox(height: 16),
-          Text(sharedText('適用分店', 'Valid branches'),
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          if (branches.isEmpty)
-            Text(sharedText('請向商戶確認適用分店。', 'Check eligible branches with the merchant.'))
-          else
-            for (final branch in branches)
-              if (_shared)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(branch.name),
-                  subtitle: branch.address.isEmpty ? null : Text(branch.address),
-                )
-              else
-                OfferBranchTile(
-                  api: widget.api,
-                  branch: branch,
-                  onOpenCoupon: (coupon) => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
-                    ),
-                  ),
-                ),
-          _RuleRow(
-            label: sharedText('有效期', 'Valid dates'),
-            value: p.validTo == null
-                ? ''
-                : p.validFrom == null
-                    ? '至 ${formatDateYmd(p.validTo)}'
-                    : '${formatDateYmd(p.validFrom)} 至 ${formatDateYmd(p.validTo)}',
-          ),
-          if (p.timeSlots.isNotEmpty)
-            _RuleRow(
-                label: sharedText('可用時段', 'Use times'),
-                value: p.timeSlots.join('、')),
-          if (p.needBooking)
-            Text(sharedText('需提前預約', 'Advance booking required')),
-          if (p.usageRules['weekday_only'] == true)
-            Text(sharedText('只限平日', 'Weekdays only')),
-          if (p.usageRules['holiday'] == false)
-            Text(sharedText('公眾假期不適用', 'Excludes public holidays')),
-          if (p.usageRules['min_spend'] case final num minimum when minimum > 0)
-            _RuleRow(
-              label: sharedText('最低消費', 'Minimum spend'),
-              value: formatHkd(minimum.toDouble()),
-            ),
-          if (!_shared) ...[
-            const SizedBox(height: 12),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              onPressed: soldOut ? null : _buy,
-              child: Text(soldOut
-                  ? context.tr('已售罄', 'Sold out')
-                  : context.tr('立即搶購', 'Buy now')),
-            ),
-          ],
-          const Divider(height: 32),
-          // 套餐内容
-          Text(sharedText('套餐內容', 'Included in the package'),
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          if (p.itemLines.isNotEmpty)
-            ...p.itemLines.map((line) {
-              final name = (line['name'] ?? '') as String;
-              final qty = line['qty'] ?? line['quantity'] ?? 1;
-              final unit = (line['unit_price'] as num?)?.toDouble() ??
-                  (line['price'] as num?)?.toDouble();
-              return Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(name)),
-                    Text('x$qty',
-                        style: const TextStyle(color: CgColors.textSecondary)),
-                    if (unit != null) ...[
-                      const SizedBox(width: 12),
-                      SizedBox(
-                        width: 96,
-                        child: Text(formatHkd(unit),
-                            textAlign: TextAlign.right,
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          factBadge(
+                            p.needBooking
+                                ? Icons.event_available_outlined
+                                : Icons.flash_on_rounded,
+                            p.needBooking
+                                ? sharedText('需提前預約', 'Advance booking required')
+                                : sharedText('免預約即用', 'Walk-in ready'),
+                            positive: !p.needBooking,
+                          ),
+                          factBadge(
+                            p.isNonRefundable
+                                ? Icons.info_outline
+                                : Icons.verified_user_outlined,
+                            p.isNonRefundable
+                                ? sharedText('售出不可退', 'Non-refundable')
+                                : sharedText('隨時可退', 'Refundable'),
+                            positive: !p.isNonRefundable,
+                          ),
+                          if (!_shared)
+                            factBadge(Icons.local_fire_department_outlined,
+                                '已售 ${p.soldCount}'),
+                        ],
+                      ),
+                      if (!_shared && cashbackEnabled && p.cashbackEligible) ...[
+                        const SizedBox(height: 8),
+                        DineInCashbackTerms(api: widget.api),
+                      ],
+                      const SizedBox(height: 10),
+                      // 退款规则：固定放价格区下方一行字，来自接口字段，不可退不允许隐藏。
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.isNonRefundable
+                              ? const Color(0xFFFDECEA)
+                              : const Color(0xFFFFF8E1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                            _shared
+                                ? context.tr(
+                                    '退款規則：$refundRule', 'Refunds: $refundRule')
+                                : '退款規則：$refundRule',
                             style: const TextStyle(
-                                fontFeatures: [FontFeature.tabularFigures()])),
+                                fontWeight: FontWeight.w700, fontSize: 13)),
                       ),
                     ],
-                  ],
+                  ),
                 ),
-              );
-            })
-          else
-            ...p.items.map((i) => Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text('· $i'),
-                )),
-          const Divider(height: 24),
-          Row(
-            children: [
-              Text(sharedText('合計', 'Total'),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              Text(formatHkd(p.packagePrice),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: [FontFeature.tabularFigures()])),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // 使用规则
-          Text(sharedText('使用規則', 'Usage terms'),
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          if (p.includes.isNotEmpty)
-            _RuleRow(
-                label: sharedText('已包括', 'Included'),
-                value: p.includes.join('、')),
-          if (p.excludes.isNotEmpty)
-            _RuleRow(
-                label: sharedText('另收費', 'Not included'),
-                value: p.excludes.join('、')),
-          if (!_shared && !p.needBooking)
-            const _RuleRow(label: '是否需預約', value: '無需預約'),
-          if (p.perUserLimit != null)
-            _RuleRow(label: '每人限購', value: '每人限購 ${p.perUserLimit} 份'),
-          if (p.stackable != null)
-            _RuleRow(
-                label: '是否可疊加', value: p.stackable! ? '可與其他優惠疊加' : '不可與其他優惠疊加'),
-          if (!_shared)
-            const Text('· 到店出示 QR 碼核銷，整張一次核銷，不可拆分',
-                style: TextStyle(color: CgColors.textSecondary)),
-          const SizedBox(height: 16),
-          // 评价
-          if (!_shared)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.star, color: CgColors.amber),
-              title: const Text('評價',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: p.rating == null
-                  ? Text(context.tr('暫無評分', 'No ratings yet'))
-                  : Text('總分 ${p.rating!.overall?.toStringAsFixed(1) ?? '-'} · '
-                      '口味 ${p.rating!.taste?.toStringAsFixed(1) ?? '-'} · '
-                      '環境 ${p.rating!.ambience?.toStringAsFixed(1) ?? '-'} · '
-                      '服務 ${p.rating!.service?.toStringAsFixed(1) ?? '-'} '
-                      '（${p.rating!.reviewCount} 條）'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _openReviews,
-            ),
-          if (!_shared && p.reviews.isNotEmpty)
-            ...p.reviews.take(3).map((r) => Padding(
-                  padding: const EdgeInsets.only(top: 8),
+                const SizedBox(height: 12),
+                // 套餐菜單卡（收據風）
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: CgColors.cardBorder),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Text(r.userName.isEmpty ? '用戶' : r.userName,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600)),
-                          const SizedBox(width: 8),
-                          _Stars(value: r.overall),
+                          const Icon(Icons.restaurant_menu_rounded,
+                              size: 18, color: CgColors.primary),
+                          const SizedBox(width: 6),
+                          Text(sharedText('套餐內容', 'Included in the package'),
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w800)),
                         ],
                       ),
-                      if (r.content.isNotEmpty)
+                      const SizedBox(height: 8),
+                      if (p.itemLines.isNotEmpty)
+                        ...p.itemLines.map((line) {
+                          final name = (line['name'] ?? '') as String;
+                          final qty = line['qty'] ?? line['quantity'] ?? 1;
+                          final unit = (line['unit_price'] as num?)?.toDouble() ??
+                              (line['price'] as num?)?.toDouble();
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  margin: const EdgeInsets.only(right: 8),
+                                  decoration: const BoxDecoration(
+                                    color: CgColors.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                Expanded(
+                                    child: Text(name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w500))),
+                                Text('x$qty',
+                                    style: const TextStyle(
+                                        color: CgColors.textSecondary,
+                                        fontSize: 13)),
+                                if (unit != null) ...[
+                                  const SizedBox(width: 12),
+                                  SizedBox(
+                                    width: 88,
+                                    child: Text(formatHkd(unit),
+                                        textAlign: TextAlign.right,
+                                        style: const TextStyle(fontFeatures: [
+                                          FontFeature.tabularFigures()
+                                        ])),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        })
+                      else
+                        ...p.items.map((i) => Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text('· $i'),
+                            )),
+                      const Divider(height: 20),
+                      Row(
+                        children: [
+                          Text(sharedText('合計', 'Total'),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
+                          const Spacer(),
+                          Text(formatHkd(p.packagePrice),
+                              style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: [FontFeature.tabularFigures()])),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // 適用分店與使用規則卡
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: CgColors.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(sharedText('適用分店', 'Valid branches'),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      if (branches.isEmpty)
+                        Text(sharedText('請向商戶確認適用分店。',
+                            'Check eligible branches with the merchant.'))
+                      else
+                        for (final branch in branches)
+                          if (_shared)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(branch.name),
+                              subtitle: branch.address.isEmpty
+                                  ? null
+                                  : Text(branch.address),
+                            )
+                          else
+                            OfferBranchTile(
+                              api: widget.api,
+                              branch: branch,
+                              onOpenCoupon: (coupon) =>
+                                  Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CouponDetailScreen(
+                                      api: widget.api, coupon: coupon),
+                                ),
+                              ),
+                            ),
+                      const Divider(height: 20),
+                      Text(sharedText('使用規則', 'Usage terms'),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      _RuleRow(
+                        label: sharedText('有效期', 'Valid dates'),
+                        value: p.validTo == null
+                            ? ''
+                            : p.validFrom == null
+                                ? '至 ${formatDateYmd(p.validTo)}'
+                                : '${formatDateYmd(p.validFrom)} 至 ${formatDateYmd(p.validTo)}',
+                      ),
+                      if (p.timeSlots.isNotEmpty)
+                        _RuleRow(
+                            label: sharedText('可用時段', 'Use times'),
+                            value: p.timeSlots.join('、')),
+                      if (p.usageRules['weekday_only'] == true)
                         Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(r.content,
-                              maxLines: 3, overflow: TextOverflow.ellipsis),
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(sharedText('只限平日', 'Weekdays only')),
+                        ),
+                      if (p.usageRules['holiday'] == false)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(sharedText(
+                              '公眾假期不適用', 'Excludes public holidays')),
+                        ),
+                      if (p.usageRules['min_spend'] case final num minimum
+                          when minimum > 0)
+                        _RuleRow(
+                          label: sharedText('最低消費', 'Minimum spend'),
+                          value: formatHkd(minimum.toDouble()),
+                        ),
+                      if (p.includes.isNotEmpty)
+                        _RuleRow(
+                            label: sharedText('已包括', 'Included'),
+                            value: p.includes.join('、')),
+                      if (p.excludes.isNotEmpty)
+                        _RuleRow(
+                            label: sharedText('另收費', 'Not included'),
+                            value: p.excludes.join('、')),
+                      if (!_shared && !p.needBooking)
+                        const _RuleRow(label: '是否需預約', value: '無需預約'),
+                      if (p.perUserLimit != null)
+                        _RuleRow(
+                            label: '每人限購', value: '每人限購 ${p.perUserLimit} 份'),
+                      if (p.stackable != null)
+                        _RuleRow(
+                            label: '是否可疊加',
+                            value:
+                                p.stackable! ? '可與其他優惠疊加' : '不可與其他優惠疊加'),
+                      if (!_shared)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text('· 到店出示 QR 碼核銷，整張一次核銷，不可拆分',
+                              style: TextStyle(
+                                  color: CgColors.textSecondary, fontSize: 12)),
                         ),
                     ],
                   ),
-                )),
-        ],
+                ),
+                // 评价
+                if (!_shared) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: CgColors.cardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading:
+                              const Icon(Icons.star, color: CgColors.amber),
+                          title: const Text('評價',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: p.rating == null
+                              ? Text(context.tr('暫無評分', 'No ratings yet'))
+                              : Text(
+                                  '總分 ${p.rating!.overall?.toStringAsFixed(1) ?? '-'} · '
+                                  '口味 ${p.rating!.taste?.toStringAsFixed(1) ?? '-'} · '
+                                  '環境 ${p.rating!.ambience?.toStringAsFixed(1) ?? '-'} · '
+                                  '服務 ${p.rating!.service?.toStringAsFixed(1) ?? '-'} '
+                                  '（${p.rating!.reviewCount} 條）'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _openReviews,
+                        ),
+                        if (p.reviews.isNotEmpty)
+                          ...p.reviews.take(3).map((r) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                            r.userName.isEmpty
+                                                ? '用戶'
+                                                : r.userName,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600)),
+                                        const SizedBox(width: 8),
+                                        _Stars(value: r.overall),
+                                      ],
+                                    ),
+                                    if (r.content.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(r.content,
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis),
+                                      ),
+                                  ],
+                                ),
+                              )),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
       bottomNavigationBar: _shared
           ? SafeArea(
@@ -867,7 +1779,72 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 ),
               ),
             )
-          : null,
+          : SafeArea(
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: CgColors.cardBorder)),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                formatHkd(p.packagePrice),
+                                style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              if (perPerson != null)
+                                Text(
+                                  context.tr('折合人均 HK\$$perPerson / 位',
+                                      'HK\$$perPerson / person'),
+                                  style: const TextStyle(
+                                    color: CgColors.textSecondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 28),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                            onPressed: soldOut ? null : _buy,
+                            child: Text(
+                              soldOut
+                                  ? context.tr('已售罄', 'Sold out')
+                                  : context.tr('立即搶購', 'Buy now'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 15),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

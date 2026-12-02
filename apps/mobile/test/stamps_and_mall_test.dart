@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:coupon_go/api_client.dart';
+import 'package:coupon_go/models.dart';
 import 'package:coupon_go/screens/customer.dart';
+import 'package:coupon_go/screens/packages.dart';
 import 'package:coupon_go/screens/points_mall.dart';
 import 'package:coupon_go/screens/stamp_cards.dart';
 
@@ -20,7 +22,71 @@ class _FakeEngagementApi extends ApiClient {
       };
 
   @override
-  Future<List<dynamic>> packages({int? shopId}) async => [];
+  Future<List<dynamic>> packages({int? shopId}) async => [
+        {
+          'id': 101,
+          'shop_id': 1,
+          'shop_name': '櫻花壽司屋',
+          'name': '雙人極上刺身套餐',
+          'person_count': 2,
+          'package_price': 260,
+          'original_price': 420,
+          'save_amount': 160,
+          'save_percent': 38,
+          'stock_left': 10,
+          'sold_count': 42,
+          'refund_policy': 'anytime',
+          'usage_rules': {'need_booking': false},
+          'items': [
+            {'name': '三文魚腩刺身', 'qty': 1},
+            {'name': '炙燒左口魚壽司', 'qty': 2},
+          ],
+        },
+        {
+          'id': 102,
+          'shop_id': 2,
+          'shop_name': '蜀香麻辣火鍋城',
+          'name': '四人任食火鍋套餐',
+          'person_count': 4,
+          'package_price': 480,
+          'original_price': 680,
+          'save_amount': 200,
+          'save_percent': 29,
+          'stock_left': 8,
+          'sold_count': 55,
+          'refund_policy': 'non_refundable',
+          'usage_rules': {'need_booking': true},
+          'items': [
+            {'name': '手切肥牛', 'qty': 2},
+          ],
+        },
+      ];
+
+  @override
+  Future<Map<String, dynamic>> shopDetails(int id) async => {
+        'shop': {
+          'id': id,
+          'shop_name': '櫻花壽司屋',
+          'area_name': '灣仔',
+          'category_name': '餐飲美食',
+          'rating': 4.8,
+          'review_count': 12,
+        },
+        'branches': [],
+        'coupons': [],
+        'packages': await packages(shopId: id),
+        'stamp_card': {
+          'campaign_id': 1,
+          'shop_id': id,
+          'shop_name': '櫻花壽司屋',
+          'title': '堂食集印賞',
+          'target_stamps': 5,
+          'stamps_collected': 3,
+          'reward_title': '\$50 優惠券',
+          'status': 'in_progress',
+        },
+        'latest_reviews': [],
+      };
 
   @override
   Future<List<dynamic>> bargainCampaigns() async => [];
@@ -156,5 +222,41 @@ void main() {
     expect(find.text('進行中 (1)'), findsOneWidget);
     expect(find.text('櫻花壽司屋'), findsOneWidget);
     expect(find.text('\$50 優惠券'), findsOneWidget);
+  });
+
+  testWidgets('PackageListScreen side-by-side compare PK highlights lowest per-person',
+      (tester) async {
+    final api = _FakeEngagementApi();
+    await tester.pumpWidget(MaterialApp(
+      home: PackageListScreen(api: api, initialCompareMode: true),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('開始比價 PK'), findsOneWidget);
+    await tester.tap(find.text('開始比價 PK'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('套餐並排比價 PK'), findsOneWidget);
+    expect(find.text('最低人均'), findsOneWidget);
+    expect(find.text('HK\$120 / 位'), findsOneWidget);
+    expect(find.text('HK\$130 / 位'), findsOneWidget);
+  });
+
+  testWidgets('ShopDetailScreen renders unified stamp card banner and inline packages',
+      (tester) async {
+    final api = _FakeEngagementApi();
+    await tester.pumpWidget(MaterialApp(
+      home: ShopDetailScreen(
+        api: api,
+        shop: Shop.fromJson({'id': 1, 'shop_name': '櫻花壽司屋'}),
+        onOpenCoupon: (_) {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('堂食集印賞'), findsOneWidget);
+    expect(find.text('去集印'), findsOneWidget);
+    expect(find.text('本店堂食套餐'), findsOneWidget);
+    expect(find.text('雙人極上刺身套餐'), findsOneWidget);
   });
 }

@@ -15,10 +15,12 @@ from ..branch_catalog import (coupon_applies_to_branch, live_coupons, live_packa
                               package_applies_to_branch)
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
+from ..models_engagement import StampCampaign, UserStampCard
 from ..serializers import (coupon_branches_out, coupon_out, coupon_time_slots,
                            coupons_out_batch, home_coupons_out, shop_out, wallet_item_summary)
-from ..serializers_packages import package_out
+from ..serializers_packages import package_out, packages_out_batch
 from ..timeutil import utcnow as _now
+from .engagement import _stamp_card_out
 from .nearby import published_shops
 from .reviews import recent_shop_reviews
 
@@ -184,18 +186,52 @@ def get_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/shop-details")
-def shop_details(shop_id: int, db: Session = Depends(get_db)):
+def shop_details(shop_id: int,
+                 user: models.User | None = Depends(get_optional_user),
+                 db: Session = Depends(get_db)):
     shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
     if shop is None:
         raise HTTPException(status_code=404, detail="找不到此商店")
+    now = _now()
     branches = db.query(models.Branch).filter(models.Branch.shop_id == shop.id).all()
     coupons = _active_coupons(db).filter(models.Coupon.shop_id == shop.id).all()
+    pkgs = (
+        live_packages(db, now)
+        .filter(models.Package.shop_id == shop.id)
+        .order_by(models.Package.id.desc())
+        .all()
+        if shop.is_approved
+        else []
+    )
+    stamp_card_dto = None
+    if shop.is_approved:
+        campaign = (
+            db.query(StampCampaign)
+            .filter(
+                StampCampaign.shop_id == shop.id,
+                StampCampaign.status == "active",
+                StampCampaign.valid_to > now,
+            )
+            .order_by(StampCampaign.id.asc())
+            .first()
+        )
+        if campaign is not None:
+            card = (
+                db.query(UserStampCard)
+                .filter_by(user_id=user.id, campaign_id=campaign.id)
+                .first()
+                if user is not None
+                else None
+            )
+            stamp_card_dto = _stamp_card_out(campaign, shop, card, now)
     return {
-        "shop": shop_out(db, shop),
+        "shop": shop_out(db, shop, user.id if user is not None else None),
         "branches": [{"id": b.id, "branch_id": b.id, "shop_id": b.shop_id,
                       "branch_name": b.name, "address": b.address or "",
                       "phone": b.phone or ""} for b in branches],
-        "coupons": [coupon_out(db, c) for c in coupons],
+        "coupons": coupons_out_batch(db, coupons),
+        "packages": packages_out_batch(db, pkgs),
+        "stamp_card": stamp_card_dto,
         "latest_reviews": recent_shop_reviews(db, shop.id) if shop.is_approved else [],
     }
 

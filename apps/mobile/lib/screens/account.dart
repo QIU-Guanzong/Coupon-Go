@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api_client.dart';
@@ -2059,107 +2060,246 @@ class _QrShowScreenState extends State<QrShowScreen> {
       appBar: AppBar(title: Text(context.tr('出示優惠券', 'Show coupon'))),
       body: Center(
         child: SingleChildScrollView(
-          child: Card(
-            margin: const EdgeInsets.all(24),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x2E000000),
+                    blurRadius: 20,
+                    offset: Offset(0, 8),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_justRefreshed)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8F5E9),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(context.tr('QR 碼已更新', 'QR code refreshed'),
-                          style: const TextStyle(color: CgColors.success)),
-                    ),
-                  Text(widget.item.couponName,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text(widget.item.shopName,
-                      textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: CgColors.textSecondary)),
-                  if (_validToText case final validTo?)
-                  Text(validTo,
-                      textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: CgColors.textSecondary)),
-                  const SizedBox(height: 16),
-                  if (_payload != null)
-                    QrImageView(data: _payload!, size: 220,backgroundColor: Colors.white)
-                  else if (_qrError != null)
-                    Text(_qrError!,textAlign:TextAlign.center)
-                  else
-                    const SkeletonBox(height: 220, width: 220),
-                  const SizedBox(height: 12),
-                  if (_code case final code?) ...[
-                    Text(context.tr('六位驗證碼', '6-digit code')),
-                    Text(code,
-                      style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 6,
-                          fontFeatures: [FontFeature.tabularFigures()])),
-                  ],
-                  const SizedBox(height: 12),
-                  // Show a countdown only after the server reports the actual expiry.
-                  if (_payload != null) SizedBox(
-                    width: 96,
-                    height: 96,
-                    child: Stack(
-                      alignment: Alignment.center,
+                  // 票頭：商戶 + 券名 + 有效期
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFFFFF8F7),
+                    padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                    child: Column(
                       children: [
-                        SizedBox(
-                          width: 96,
-                          height: 96,
-                          child: CircularProgressIndicator(
-                            value: progress,
-                            strokeWidth: 6,
-                            backgroundColor: const Color(0xFFE8E8E8),
-                            color: CgColors.primary,
+                        if (_justRefreshed)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                                context.tr('QR 碼已更新', 'QR code refreshed'),
+                                style: const TextStyle(
+                                    color: CgColors.success,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12)),
                           ),
-                        ),
-                        Text(_countdown,
+                        if (widget.item.shopName.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFEAE8),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              widget.item.shopName,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12),
+                            ),
+                          ),
+                        Text(widget.item.couponName,
+                            textAlign: TextAlign.center,
                             style: const TextStyle(
-                                color: CgColors.primary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                fontFeatures: [
-                                  FontFeature.tabularFigures()
-                                ])),
+                                fontSize: 19, fontWeight: FontWeight.w800)),
+                        if (_validToText case final validTo?) ...[
+                          const SizedBox(height: 4),
+                          Text(validTo,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary, fontSize: 12)),
+                        ],
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(context.tr('請讓店員掃描 QR 碼以使用優惠券',
-                      'Ask the staff to scan this QR code to use the coupon.'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: CgColors.textSecondary)),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF3CD),
-                      borderRadius: BorderRadius.circular(8),
+                  // 打孔票根分割線
+                  SizedBox(
+                    height: 22,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: LayoutBuilder(
+                            builder: (_, c) {
+                              final count = (c.maxWidth / 10).floor().clamp(8, 60);
+                              return Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: List.generate(
+                                  count,
+                                  (_) => const SizedBox(
+                                    width: 5,
+                                    height: 1.5,
+                                    child: ColoredBox(
+                                        color: CgColors.cardBorder),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const Positioned(
+                          left: -11,
+                          child: CircleAvatar(
+                              radius: 11, backgroundColor: CgColors.primary),
+                        ),
+                        const Positioned(
+                          right: -11,
+                          child: CircleAvatar(
+                              radius: 11, backgroundColor: CgColors.primary),
+                        ),
+                      ],
                     ),
-                    child: Text(context.tr(
-                        '請勿轉發 QR 碼。每次出示都會產生新碼。',
-                        'Do not share this QR code. A new one is created each time.'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13)),
                   ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _generating || _expired ? null : () => _generate(),
-                    child: Text(context.tr('取得新碼', 'Get a new code')),
+                  // 核銷二維碼與一鍵複製驗證碼區
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_payload != null)
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: CgColors.cardBorder),
+                            ),
+                            child: QrImageView(
+                                data: _payload!,
+                                size: 212,
+                                backgroundColor: Colors.white),
+                          )
+                        else if (_qrError != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            child: Text(_qrError!, textAlign: TextAlign.center),
+                          )
+                        else
+                          const SkeletonBox(height: 212, width: 212),
+                        const SizedBox(height: 14),
+                        if (_code case final code?) ...[
+                          Text(context.tr('六位驗證碼', '6-digit code'),
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Material(
+                            color: const Color(0xFFFAF6F5),
+                            borderRadius: BorderRadius.circular(14),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () {
+                                Clipboard.setData(ClipboardData(text: code));
+                                showCgToast(
+                                    context,
+                                    context.tr(
+                                        '已複製六位驗證碼：$code', 'Copied code: $code'));
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 18, vertical: 8),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(code,
+                                        style: const TextStyle(
+                                            fontSize: 30,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 6,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures()
+                                            ])),
+                                    const SizedBox(width: 6),
+                                    const Icon(Icons.copy_rounded,
+                                        size: 16, color: CgColors.primary),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        // Show a countdown only after the server reports the actual expiry.
+                        if (_payload != null)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: CircularProgressIndicator(
+                                  value: progress,
+                                  strokeWidth: 3.5,
+                                  backgroundColor: const Color(0xFFE8E8E8),
+                                  color: CgColors.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(_countdown,
+                                  style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ])),
+                            ],
+                          ),
+                        const SizedBox(height: 10),
+                        Text(
+                            context.tr('請讓店員掃描 QR 碼以使用優惠券',
+                                'Ask the staff to scan this QR code to use the coupon.'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                color: CgColors.textSecondary, fontSize: 13)),
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF8E1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                              context.tr(
+                                  '請勿轉發 QR 碼。每次出示都會產生新碼。',
+                                  'Do not share this QR code. A new one is created each time.'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12)),
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          onPressed: _generating || _expired
+                              ? null
+                              : () => _generate(),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: Text(context.tr('取得新碼', 'Get a new code')),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

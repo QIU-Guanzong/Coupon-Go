@@ -21,6 +21,7 @@ import 'account.dart' show openClaimedCouponWallet, openWalletCouponQr;
 import 'bargain.dart';
 import 'packages.dart';
 import 'reviews_admin.dart';
+import 'stamp_cards.dart' show StampCardDetailScreen;
 
 /// Search and region offers lead into category browsing, bargains and packages.
 class HomeScreen extends StatefulWidget {
@@ -856,19 +857,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       );
                     }),
-                  // 附近商户入口（按距離排序）
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(context).pushNamed('/nearby'),
-                        icon: const Icon(Icons.near_me),
-                        label: Text(context.tr('附近商戶 · 按距離排序','Nearby shops by distance')),
-                      ),
-                    ),
-                  ),
                   // 限时砍价：无进行中活动时整块不显示
                   if (activeCampaigns.isNotEmpty) ...[
                     SectionHeader(title: context.tr('限時砍價','Limited-time bargains'), onViewAll: _openBargainList),
@@ -916,8 +904,103 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ],
-                  // 热门套餐：2 列网格
+                  // 热门套餐：场景决策快筛 + 响应式多列网格
                   SectionHeader(title: context.tr('熱門套餐','Popular packages'), onViewAll: _openPackageList),
+                  SizedBox(
+                    height: 38,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                      children: [
+                        for (final (icon, label, highlight, onTap) in [
+                          (
+                            Icons.flash_on_rounded,
+                            context.tr('免預約即食', 'No booking'),
+                            false,
+                            () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => PackageListScreen(
+                                    api: widget.api, initialScene: 'no_booking'))),
+                          ),
+                          (
+                            Icons.savings_outlined,
+                            context.tr('人均 \$150 內', 'Under \$150/pp'),
+                            false,
+                            () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => PackageListScreen(
+                                    api: widget.api, initialScene: 'under_150_pp'))),
+                          ),
+                          (
+                            Icons.people_outline_rounded,
+                            context.tr('雙人約會餐', 'For 2'),
+                            false,
+                            () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => PackageListScreen(
+                                    api: widget.api, initialParty: 2))),
+                          ),
+                          (
+                            Icons.verified_user_outlined,
+                            context.tr('隨時退保障', 'Refundable'),
+                            false,
+                            () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => PackageListScreen(
+                                    api: widget.api, initialScene: 'refundable'))),
+                          ),
+                          (
+                            Icons.compare_arrows_rounded,
+                            context.tr('套餐比價 PK', 'Compare deals'),
+                            true,
+                            () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => PackageListScreen(
+                                    api: widget.api, initialCompareMode: true))),
+                          ),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Material(
+                              color: highlight
+                                  ? CgColors.primary
+                                  : Colors.white,
+                              shape: StadiumBorder(
+                                side: BorderSide(
+                                  color: highlight
+                                      ? CgColors.primary
+                                      : CgColors.cardBorder,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: onTap,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 11, vertical: 6),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(icon,
+                                          size: 14,
+                                          color: highlight
+                                              ? Colors.white
+                                              : CgColors.primary),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: highlight
+                                              ? Colors.white
+                                              : CgColors.textPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   if (_packages.isEmpty && _packagesPending)
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 16),
@@ -1103,6 +1186,9 @@ class _PackageHomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final branch = package.branches.length == 1
         ? OfferBranch.fromJson(package.branches.single).name : '';
+    final perPerson = package.personCount > 0 && package.packagePrice > 0
+        ? (package.packagePrice / package.personCount).round()
+        : null;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1112,7 +1198,34 @@ class _PackageHomeCard extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: 16 / 9,
-              child: CatalogPhoto(url: package.image),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CatalogPhoto(url: package.image),
+                  if (perPerson != null)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          context.tr('人均 \$$perPerson/位', '\$$perPerson/pp'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.all(10),
@@ -2179,109 +2292,519 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
           final coupons = ((data['coupons'] as List?) ?? [])
               .map((e) => Coupon.fromJson(e))
               .toList();
+          final shopPackages = ((data['packages'] as List?) ?? [])
+              .whereType<Map<String, dynamic>>()
+              .map(Package.fromJson)
+              .toList();
+          final stampCard = data['stamp_card'] is Map
+              ? Map<String, dynamic>.from(data['stamp_card'] as Map)
+              : null;
           final branches = (data['branches'] as List?) ?? [];
           final recentReviews = (data['latest_reviews'] as List? ?? const [])
-              .whereType<Map<String, dynamic>>().map(Review.fromJson);
+              .whereType<Map<String, dynamic>>()
+              .map(Review.fromJson)
+              .toList();
           final score = shop.rating?.toStringAsFixed(1);
           void openReviews() => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => ShopReviewsScreen(api: api, shop: shop),
               ));
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: CatalogPhoto(url: shop.image, height: 200),
-              ),
-              const SizedBox(height: 12),
-              Text(shop.name,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-              Text('${shop.areaName} · ${shop.categoryName}'),
-              if (shop.address.isNotEmpty) Text(shop.address),
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                if (shopMapsUri(shop) case final map?)
-                  OutlinedButton.icon(
-                    onPressed: () => _launch(map),
-                    icon: const Icon(Icons.directions_outlined),
-                    label: Text(context.tr('地圖導航', 'Directions')),
-                  ),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => PackageListScreen(api: api, shopId: shop.id),
-                  )),
-                  icon: const Icon(Icons.restaurant_menu_outlined),
-                  label: Text(context.tr('店舖套餐', 'Shop packages')),
-                ),
-              ]),
-              if (!const bool.fromEnvironment('PUBLIC_TRIAL') && phone.trim().isNotEmpty)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.call_outlined),
-                  title: Text(phone),
-                  onTap: canDial ? () => _launch(Uri(scheme: 'tel', path: dialNumber)) : null,
-                ),
-              if (shop.description.isNotEmpty) Text(shop.description),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.star, color: CgColors.amber),
-                title: Text(context.tr('評分與評價', 'Ratings and reviews')),
-                subtitle: Text(score == null || shop.reviewCount == 0
-                    ? context.tr('暫無評價', 'No reviews yet')
-                    : context.tr('$score / 5 · ${shop.reviewCount} 則評價',
-                        '$score / 5 · ${shop.reviewCount} reviews')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: openReviews,
-              ),
-              if (recentReviews.isNotEmpty) ...[
-                Text(context.tr('近期評價', 'Recent reviews'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                for (final review in recentReviews)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${review.userName.isEmpty ? context.tr('顧客', 'Customer') : review.userName}'
-                        ' · ${review.overall.toStringAsFixed(1)} / 5'),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (review.verifiedUse) const VerifiedUseBadge(),
-                        if (review.content.isNotEmpty)
-                          Text(review.content, maxLines: 2, overflow: TextOverflow.ellipsis),
-                        if (review.images.isNotEmpty)
-                          Wrap(spacing: 6, runSpacing: 6, children: [
-                            for (final image in review.images.take(3))
-                              SizedBox.square(dimension: 52, child: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: CatalogPhoto(url: image, apiBaseUrl: api.baseUrl),
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (shop.image.trim().isNotEmpty) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: CatalogPhoto(url: shop.image, height: 196),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    // 門店核心名片卡
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: CgColors.cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(shop.name,
+                                    style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800)),
+                              ),
+                              if (score != null && shop.reviewCount > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF8E1),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.star_rounded,
+                                          size: 16, color: CgColors.amber),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        score,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${shop.areaName} · ${shop.categoryName}',
+                            style: const TextStyle(
+                                color: CgColors.textSecondary, fontSize: 13),
+                          ),
+                          if (shop.address.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 2),
+                                  child: Icon(Icons.location_on_outlined,
+                                      size: 16, color: CgColors.textSecondary),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                    child: Text(shop.address,
+                                        style: const TextStyle(fontSize: 13))),
+                              ],
+                            ),
+                          ],
+                          if (!const bool.fromEnvironment('PUBLIC_TRIAL') &&
+                              phone.trim().isNotEmpty)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              leading: const Icon(Icons.call_outlined,
+                                  size: 18, color: CgColors.primary),
+                              title: Text(phone,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600)),
+                              onTap: canDial
+                                  ? () =>
+                                      _launch(Uri(scheme: 'tel', path: dialNumber))
+                                  : null,
+                            ),
+                          if (shop.description.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(shop.description,
+                                style: const TextStyle(
+                                    color: CgColors.textSecondary,
+                                    fontSize: 13)),
+                          ],
+                          const SizedBox(height: 10),
+                          Wrap(spacing: 8, runSpacing: 6, children: [
+                            if (shopMapsUri(shop) case final map?)
+                              OutlinedButton.icon(
+                                onPressed: () => _launch(map),
+                                icon: const Icon(Icons.directions_outlined,
+                                    size: 18),
+                                label: Text(context.tr('地圖導航', 'Directions')),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context)
+                                  .push(MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    PackageListScreen(api: api, shopId: shop.id),
                               )),
+                              icon: const Icon(Icons.restaurant_menu_outlined,
+                                  size: 18),
+                              label: Text(context.tr('店舖套餐', 'Shop packages')),
+                            ),
                           ]),
-                      ],
+                        ],
+                      ),
                     ),
-                    onTap: openReviews,
-                  ),
-              ],
-              const SizedBox(height: 8),
-              if (branches.isNotEmpty) ...[
-                Text(context.tr('分店', 'Branches'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                for (final row in branches)
-                  OfferBranchTile(
-                    api: api,
-                    branch: OfferBranch.fromJson(row),
-                    onOpenCoupon: widget.onOpenCoupon,
-                    launchMap: _launch,
-                  ),
-              ],
-              const SizedBox(height: 8),
-              Text(context.tr('本店優惠券', 'Store coupons'),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              for (final coupon in coupons)
-                CouponCard(
-                  coupon: coupon,
-                  compact: true,
-                  onTap: () => widget.onOpenCoupon(coupon),
+                    // 跨模組聯動：本店專屬印花卡進度橫幅
+                    if (stampCard != null) ...[
+                      const SizedBox(height: 12),
+                      Material(
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () async {
+                            final cid = stampCard['campaign_id'] as int? ?? 0;
+                            if (cid <= 0) return;
+                            await Navigator.of(context)
+                                .push(MaterialPageRoute<void>(
+                              builder: (_) => StampCardDetailScreen(
+                                  api: api, campaignId: cid),
+                            ));
+                            if (mounted) _reload();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFFB81D24), Color(0xFFD93B30)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(Icons.pets_rounded,
+                                      color: Colors.white, size: 24),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        (stampCard['title'] as String?) ??
+                                            context.tr('本店印花卡', 'Store stamp card'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '已集 ${stampCard['stamps_collected'] ?? 0}/${stampCard['target_stamps'] ?? 5} 枚 · ${(stampCard['reward_title'] as String?) ?? ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.92),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Text(
+                                    context.tr('去集印', 'Collect'),
+                                    style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    // 內嵌本店堂食套餐專區
+                    if (shopPackages.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Text(context.tr('本店堂食套餐', 'Dine-in packages'),
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w800)),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () => Navigator.of(context)
+                                .push(MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  PackageListScreen(api: api, shopId: shop.id),
+                            )),
+                            child: Text(context.tr('查看全部 >', 'View all >')),
+                          ),
+                        ],
+                      ),
+                      for (final pkg in shopPackages.take(4))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            clipBehavior: Clip.antiAlias,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: CgColors.cardBorder),
+                            ),
+                            child: InkWell(
+                              onTap: () => Navigator.of(context)
+                                  .push(MaterialPageRoute<void>(
+                                builder: (_) => PackageDetailScreen(
+                                    api: api, packageId: pkg.id),
+                              )),
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Row(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: SizedBox(
+                                        width: 72,
+                                        height: 64,
+                                        child: CatalogPhoto(url: pkg.image),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(pkg.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14)),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${pkg.personCount} 人用 · 人均 HK\$${(pkg.personCount > 0 ? pkg.packagePrice / pkg.personCount : pkg.packagePrice).round()}/位',
+                                            style: const TextStyle(
+                                                color: CgColors.textSecondary,
+                                                fontSize: 12),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            children: [
+                                              Text(
+                                                formatHkd(pkg.packagePrice),
+                                                style: const TextStyle(
+                                                  color: CgColors.primary,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 15,
+                                                  fontFeatures: [
+                                                    FontFeature.tabularFigures()
+                                                  ],
+                                                ),
+                                              ),
+                                              if (pkg.originalPrice >
+                                                  pkg.packagePrice) ...[
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  formatHkd(pkg.originalPrice),
+                                                  style: const TextStyle(
+                                                    decoration: TextDecoration
+                                                        .lineThrough,
+                                                    color:
+                                                        CgColors.textSecondary,
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: CgColors.primary,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Text(
+                                        context.tr('搶購', 'Buy'),
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                    // 適用分店
+                    if (branches.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(context.tr('分店', 'Branches'),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: CgColors.cardBorder),
+                        ),
+                        child: Column(
+                          children: [
+                            for (final row in branches)
+                              OfferBranchTile(
+                                api: api,
+                                branch: OfferBranch.fromJson(row),
+                                onOpenCoupon: widget.onOpenCoupon,
+                                launchMap: _launch,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    // 本店優惠券
+                    const SizedBox(height: 14),
+                    Text(context.tr('本店優惠券', 'Store coupons'),
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    for (final coupon in coupons)
+                      CouponCard(
+                        coupon: coupon,
+                        compact: true,
+                        onTap: () => widget.onOpenCoupon(coupon),
+                      ),
+                    if (coupons.isEmpty)
+                      Text(context.tr('暫時沒有優惠券。', 'No coupons right now.'),
+                          style:
+                              const TextStyle(color: CgColors.textSecondary)),
+                    // 評分與近期評價
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: CgColors.cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading:
+                                const Icon(Icons.star, color: CgColors.amber),
+                            title: Text(
+                                context.tr('評分與評價', 'Ratings and reviews'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            subtitle: Text(score == null || shop.reviewCount == 0
+                                ? context.tr('暫無評價', 'No reviews yet')
+                                : context.tr('$score / 5 · ${shop.reviewCount} 則評價',
+                                    '$score / 5 · ${shop.reviewCount} reviews')),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: openReviews,
+                          ),
+                          if (recentReviews.isNotEmpty) ...[
+                            const Divider(height: 8),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6, bottom: 4),
+                              child: Text(
+                                  context.tr('近期評價', 'Recent reviews'),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13)),
+                            ),
+                            for (final review in recentReviews)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: const Color(0xFFFFF0EE),
+                                  child: Text(
+                                    (review.userName.isEmpty
+                                            ? '顧'
+                                            : review.userName.characters.first)
+                                        .toUpperCase(),
+                                    style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                    '${review.userName.isEmpty ? context.tr('顧客', 'Customer') : review.userName}'
+                                    ' · ${review.overall.toStringAsFixed(1)} / 5',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13)),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (review.verifiedUse)
+                                      const Padding(
+                                        padding: EdgeInsets.only(top: 2),
+                                        child: VerifiedUseBadge(),
+                                      ),
+                                    if (review.content.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Text(review.content,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis),
+                                      ),
+                                    if (review.images.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              for (final image
+                                                  in review.images.take(3))
+                                                SizedBox.square(
+                                                    dimension: 52,
+                                                    child: ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                      child: CatalogPhoto(
+                                                          url: image,
+                                                          apiBaseUrl:
+                                                              api.baseUrl),
+                                                    )),
+                                            ]),
+                                      ),
+                                  ],
+                                ),
+                                onTap: openReviews,
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              if (coupons.isEmpty) Text(context.tr('暫時沒有優惠券。', 'No coupons right now.')),
-            ],
+              ),
+            ),
           );
         },
       ),

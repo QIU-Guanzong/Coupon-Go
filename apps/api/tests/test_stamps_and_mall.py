@@ -204,3 +204,18 @@ def test_batch_serializers_match_single_item_output(client_and_db):
         assert coupons_out_batch(db, coupons, lat=22.28, lng=114.17) == [
             coupon_out(db, c, lat=22.28, lng=114.17) for c in coupons
         ]
+
+
+def test_shop_details_includes_packages_and_stamp_card(client_and_db):
+    client, headers, _ = client_and_db
+    listed = client.get("/api/v3/stamps/cards", headers=headers).json()
+    first_card = listed["in_progress"][0]
+    shop_id = first_card["shop_id"]
+
+    res = client.get(f"/api/v3/shop-details?shop_id={shop_id}", headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert isinstance(body["packages"], list) and len(body["packages"]) >= 1
+    assert body["stamp_card"] is not None
+    assert body["stamp_card"]["campaign_id"] == first_card["campaign_id"]
+    assert body["stamp_card"]["stamps_collected"] == first_card["stamps_collected"]
