@@ -51,11 +51,10 @@ def ensure_paid_voucher(db, item):
             raise errors.voucher_unpaid()
 
 
-def ensure_redeemable(coupon, *, purchased_order=False, points_exchange=False):
-    allowed = ("active", "paused", "pending_review", "scheduled", "sold_out", "draft")
-    # Selling out prevents new issuance, not use of an already-issued point reward.
-    if (coupon.status != "active" and not (purchased_order and coupon.status in allowed)
-            and not (points_exchange and coupon.status == "sold_out")):
+def ensure_redeemable(coupon, *, purchased_order=False):
+    allowed = ("paused", "pending_review", "scheduled", "draft")
+    # Already-issued vouchers remain usable when the listing sells out.
+    if coupon.status not in ("active", "sold_out") and not (purchased_order and coupon.status in allowed):
         raise errors.coupon_inactive()
     if coupon.valid_to <= _now():
         raise errors.coupon_expired()
@@ -84,6 +83,8 @@ def claim_coupon(coupon_id: int, user: models.User = Depends(get_current_user),
     coupon = db.query(models.Coupon).filter(models.Coupon.id == coupon_id).first()
     if coupon is None:
         raise errors.coupon_not_found()
+    if coupon.status == "sold_out" and coupon.valid_from <= _now() < coupon.valid_to:
+        raise errors.coupon_sold_out()
     if coupon.status != "active" or coupon.valid_to <= _now():
         raise errors.coupon_expired()
     if coupon.valid_from > _now():
@@ -148,8 +149,7 @@ def generate_qr(wallet_item_id: int, user: models.User = Depends(get_current_use
     if item.status != 1:
         raise errors.coupon_not_usable()
     ensure_paid_voucher(db, item)
-    ensure_redeemable(item.coupon, purchased_order=item.source == "purchase",
-                      points_exchange=item.source == "exchange")
+    ensure_redeemable(item.coupon, purchased_order=item.source == "purchase")
     # Line A anti-screenshot: a fresh code is generated on EVERY present,
     # so a screenshot / forwarded photo of an older code is dead as soon
     # as the owner re-presents. Each code is single-use (cleared on scan).
@@ -239,8 +239,7 @@ def _redeem_item(db: Session, item: models.WalletItem,
     if reason:
         raise HTTPException(400, reason)
     ensure_paid_voucher(db, item)
-    ensure_redeemable(coupon, purchased_order=item.source == "purchase",
-                      points_exchange=item.source == "exchange")
+    ensure_redeemable(coupon, purchased_order=item.source == "purchase")
     connect_service.ensure_prior_transfer_closed(db, item.id)
     today_start = _now().replace(hour=0, minute=0, second=0, microsecond=0)
     scans_today = db.query(models.Redemption).filter(

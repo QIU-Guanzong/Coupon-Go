@@ -279,6 +279,17 @@ def rank_offers(rows):
     ))[:5]
 
 
+def rank_low_conversion_offers(rows):
+    return sorted(
+        (row for row in rows if row["claims"] >= 5
+         and row["redeemed_claims"] * 5 <= row["claims"]),
+        key=lambda row: (
+            -(row["claims"] - row["redeemed_claims"]), row["conversion_rate"],
+            row["shop_id"], row["offer_type"], row["offer_id"],
+        ),
+    )[:5]
+
+
 def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
                    end: datetime = None) -> dict:
     """UTC activity, settlement-basis revenue and same-window claim conversion."""
@@ -426,6 +437,7 @@ def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
         "totals": {**totals, "conversion_rate": conversion(totals)},
         "trend": trend, "weekly_trend": weekly_trend(trend),
         "coupons": coupon_results, "top_offers": rank_offers(offers),
+        "low_conversion_offers": rank_low_conversion_offers(offers),
         "branches": [
             {"branch_id": row["branch_id"], "branch_name": row["branch_name"],
              **activity_totals([row])}

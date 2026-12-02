@@ -252,13 +252,50 @@ def test_offer_conversion_excludes_redemption_of_earlier_claim(weekly, monkeypat
         db.get(m.WalletItem, old.wallet_item_id).coupon_id = current.coupon_id
         old.coupon_id = current.coupon_id
         coupon_id = current.coupon_id
+        wallet = db.get(m.WalletItem, current.wallet_item_id)
+        db.add_all([
+            m.WalletItem(user_id=wallet.user_id, coupon_id=coupon_id,
+                         claimed_at=wallet.claimed_at)
+            for _ in range(4)
+        ])
+        shop = db.get(m.Shop, shop_id)
+        package = m.Package(
+            shop_id=shop.id, name="Package across templates", original_price=200,
+            package_price=120, valid_from=datetime(2026, 11, 1),
+            valid_to=datetime(2027, 1, 1), stock_total=10, stock_left=4,
+        )
+        db.add(package)
+        db.flush()
+        package_id = package.id
+        for _ in range(2):
+            template = m.Coupon(
+                shop_id=shop.id, vendor_id=shop.vendor_id, coupon_name="Package voucher",
+                kind="package", package_id=package_id,
+                valid_from=package.valid_from, valid_to=package.valid_to,
+            )
+            db.add(template)
+            db.flush()
+            db.add_all([
+                m.WalletItem(user_id=wallet.user_id, coupon_id=template.id,
+                             claimed_at=wallet.claimed_at, source="purchase")
+                for _ in range(3)
+            ])
 
     for path in (f"/api/v3/merchant/shops/{shop_id}/dashboard", "/api/v3/merchant/dashboard"):
         response = client.get(path, params={"days": 7}, headers=headers["owner"])
         assert response.status_code == 200, response.text
         offer = next(row for row in response.json()["top_offers"] if row["offer_id"] == coupon_id)
         assert (offer["claims"], offer["redemptions"], offer["redeemed_claims"],
-                offer["conversion_rate"]) == (1, 2, 1, 1.0)
+                offer["conversion_rate"]) == (5, 2, 1, 0.2)
+        flagged = response.json()["low_conversion_offers"]
+        assert [(r["offer_type"], r["offer_id"], r["claims"], r["redeemed_claims"])
+                for r in flagged] == [("package", package_id, 6, 0), ("coupon", coupon_id, 5, 1)]
+        assert all(r["can_manage"] for r in flagged)
+        staff = client.get(path, params={"days": 7}, headers=headers["staff"]).json()
+        assert len(staff["low_conversion_offers"]) == 2
+        assert all(not r["can_manage"] for r in staff["low_conversion_offers"])
+    other = client.get("/api/v3/merchant/dashboard", params={"days": 7}, headers=headers["other"])
+    assert other.json()["low_conversion_offers"] == []
 
 
 def test_report_funnel_trend_top_offers_and_branches(weekly, monkeypatch):

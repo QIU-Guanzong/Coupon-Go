@@ -68,7 +68,12 @@ void main() {
         publicTrial ? '/trial/public-coupons/31' : '/public-coupons/31');
     expect(api.requestQuery, publicTrial ? {'key': trialShareKey} : null);
     expect(find.text('Tea coupon'), findsOneWidget);
-    expect(find.text('This offer has sold out'), findsOneWidget);
+    if (publicTrial || publicDemo) {
+      expect(find.text('This offer has sold out'), findsOneWidget);
+    } else {
+      final footer = find.widgetWithText(ElevatedButton, 'Sold out');
+      expect(tester.widget<ElevatedButton>(footer).onPressed, isNull);
+    }
     expect(find.text('Claim now'), findsNothing);
   });
 }

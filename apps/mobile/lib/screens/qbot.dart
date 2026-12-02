@@ -558,6 +558,7 @@ class _QBotScreenState extends State<QBotScreen> {
   Future<void> _openOffer(QBotOffer offer) async {
     if (_openingOffer != null) return;
     final generation = _conversation;
+    final session = widget.api.sessionRevision;
     setState(() => _openingOffer = offer);
     try {
       final Widget page;
@@ -568,8 +569,12 @@ class _QBotScreenState extends State<QBotScreen> {
           if (raw is! Map<String, dynamic> || raw['id'] != offer.id) {
             throw const FormatException('invalid coupon');
           }
-          page =
-              CouponDetailScreen(api: widget.api, coupon: Coupon.fromJson(raw));
+          page = CouponDetailScreen(
+            api: widget.api,
+            coupon: Coupon.fromJson(raw),
+            initialDetail: data,
+            detailSession: session,
+          );
         case QBotOfferKind.package:
           page = PackageDetailScreen(api: widget.api, packageId: offer.id);
         case QBotOfferKind.bargain:
@@ -588,7 +593,9 @@ class _QBotScreenState extends State<QBotScreen> {
           }
           page = BargainCampaignScreen(api: widget.api, campaign: campaign);
       }
-      if (!mounted || generation != _conversation) return;
+      if (!mounted ||
+          generation != _conversation ||
+          session != widget.api.sessionRevision) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     } catch (_) {
       if (mounted && generation == _conversation) {

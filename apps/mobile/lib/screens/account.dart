@@ -1291,9 +1291,11 @@ Future<void> openWalletCouponQr(
   ApiClient api,
   WalletItem item, {
   bool fromCouponDetail = false,
+  int? expectedSession,
 }) async {
-  if (!api.isLoggedIn) return;
   final session = api.sessionRevision;
+  if (!api.isLoggedIn ||
+      (expectedSession != null && expectedSession != session)) return;
   await Navigator.of(context).push<void>(MaterialPageRoute(
     builder: (_) => ListenableBuilder(
       listenable: api,

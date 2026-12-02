@@ -15,6 +15,7 @@ class _ClaimApi extends ApiClient {
   int? availableItem;
   bool redeemed = false;
   bool detailFails = false;
+  int remaining = 3;
   String? claimError;
   Completer<Map<String, dynamic>>? pendingClaim;
 
@@ -22,13 +23,13 @@ class _ClaimApi extends ApiClient {
   Future<Map<String, dynamic>> couponDetails(int id) async {
     if (detailFails) throw Exception('offline');
     return {
-        'is_claimed': alreadyClaimed,
-        'coupon': {'remaining': 3},
-        if (supportsDirectPresentation)
-          'presentable_wallet_item': availableItem == null
-              ? null
-              : _row(availableItem!, id, 'Already in wallet'),
-      };
+      'is_claimed': alreadyClaimed,
+      'coupon': {'remaining': remaining},
+      if (supportsDirectPresentation)
+        'presentable_wallet_item': availableItem == null
+            ? null
+            : _row(availableItem!, id, 'Already in wallet'),
+    };
   }
 
   @override
@@ -139,10 +140,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('an existing coupon shows its receipt and refreshes on return',
+  testWidgets(
+      'a sold-out owned coupon shows its receipt and refreshes on return',
       (tester) async {
     final api = _ClaimApi()
       ..alreadyClaimed = true
+      ..remaining = 0
       ..availableItem = 80;
     await _open(tester, api);
     await tester.tap(find.text('立即出示'));
@@ -164,6 +167,25 @@ void main() {
     final claimed = tester.widget<ElevatedButton>(
         find.widgetWithText(ElevatedButton, '已領取'));
     expect(claimed.onPressed, isNull);
+  });
+
+  testWidgets(
+      'an unowned coupon with zero stock disables the fixed footer action',
+      (tester) async {
+    final api = _ClaimApi()..remaining = 0;
+    await _open(tester, api);
+    final footer =
+        tester.widget<Scaffold>(find.byType(Scaffold)).bottomNavigationBar;
+    expect(footer, isA<SafeArea>());
+    final action = find.descendant(
+      of: find.byWidget(footer!),
+      matching: find.widgetWithText(ElevatedButton, '已售罄'),
+    );
+    expect(tester.widget<ElevatedButton>(action).onPressed, isNull);
+    await tester.tap(action);
+    await tester.pump();
+    expect(api.claims, 0);
+    expect(api.qrRequests, isEmpty);
   });
 
   testWidgets('an older API can still focus the exact claimed wallet item',

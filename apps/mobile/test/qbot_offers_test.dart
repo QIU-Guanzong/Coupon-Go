@@ -21,6 +21,7 @@ class _BotApi extends ApiClient {
   String answer = 'Here are three offers.';
   double packageTotal = 25;
   int packageStock = 5;
+  Map<String, dynamic>? loadedCoupon;
 
   @override
   Future<Map<String, dynamic>> home({double? lat, double? lng}) async => {};
@@ -45,6 +46,7 @@ class _BotApi extends ApiClient {
   Future<Map<String, dynamic>> couponDetails(int id) async {
     reads.add('coupon:$id');
     return waitingCoupon?.future ??
+        loadedCoupon ??
         {
           'coupon': {'id': id, 'name': 'Tea coupon', 'shop_name': 'Central Tea', 'remaining': 5}
         };
@@ -177,6 +179,31 @@ void main() {
             .id,
         69);
     expect(api.reads, ['coupon:11', 'package:42', 'campaigns']);
+    expect(api.posts, ['/qbot/chat']);
+  });
+
+  testWidgets('signed-in Q仔 passes the loaded wallet item to a sold-out coupon',
+      (tester) async {
+    final api = _BotApi()
+      ..activateTrialToken('customer')
+      ..offers = [_offer('coupon', 11, 'Tea coupon')]
+      ..loadedCoupon = {
+        'coupon': {
+          'id': 11,
+          'name': 'Tea coupon',
+          'remaining': 0,
+          'status': 'sold_out'
+        },
+        'is_claimed': true,
+        'presentable_wallet_item': {'id': 80, 'coupon_id': 11, 'status': 1},
+      };
+    addTearDown(api.dispose);
+    await _ask(tester, api);
+    await tester.tap(_tile('coupon', 11));
+    await tester.pumpAndSettle();
+    expect(
+        find.widgetWithText(ElevatedButton, 'Show coupon now'), findsOneWidget);
+    expect(api.reads, ['coupon:11']);
     expect(api.posts, ['/qbot/chat']);
   });
 

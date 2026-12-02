@@ -7,6 +7,8 @@ import '../theme.dart';
 import '../widgets/merchant_layout.dart';
 import '../widgets/merchant_trend.dart';
 import 'merchant_payout.dart';
+import 'vendor_coupon_workspace.dart' show VendorCouponDetail;
+import 'vendor_packages.dart' show VendorPackagesScreen;
 
 const _paper = Color(0xFFFAF7F1);
 const _ink = Color(0xFF26221B);
@@ -269,8 +271,16 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
         if (report != null && shops.isNotEmpty) ...[
           const SizedBox(height: 16),
           _RankedOffers(
+              api: widget.api,
               rows: _reportRows(report['top_offers']),
               showShop: shops.length > 1),
+          const SizedBox(height: 16),
+          _RankedOffers(
+            api: widget.api,
+            rows: _reportRows(report['low_conversion_offers']),
+            showShop: shops.length > 1,
+            lowConversion: true,
+          ),
         ],
       ],
     );
@@ -471,7 +481,14 @@ class _MerchantShopDashboardScreenState
         ),
         if (dashboard != null) ...[
           const SizedBox(height: 16),
-          _RankedOffers(rows: _reportRows(dashboard['top_offers'])),
+          _RankedOffers(
+              api: widget.api, rows: _reportRows(dashboard['top_offers'])),
+          const SizedBox(height: 16),
+          _RankedOffers(
+            api: widget.api,
+            rows: _reportRows(dashboard['low_conversion_offers']),
+            lowConversion: true,
+          ),
           const SizedBox(height: 16),
           _BranchPerformance(rows: _reportRows(dashboard['branches'])),
         ],
@@ -965,23 +982,53 @@ List<Map>? _reportRows(Object? value) =>
         : null;
 
 class _RankedOffers extends StatelessWidget {
-  const _RankedOffers({required this.rows, this.showShop = false});
+  const _RankedOffers({
+    required this.api,
+    required this.rows,
+    this.showShop = false,
+    this.lowConversion = false,
+  });
+  final ApiClient api;
   final List<Map>? rows;
-  final bool showShop;
+  final bool showShop, lowConversion;
+
+  VoidCallback? _manage(BuildContext context, Map row) {
+    final id = row['offer_id'];
+    if (row['can_manage'] != true || id is! int || id <= 0) return null;
+    final page = switch (row['offer_type']) {
+      'coupon' => VendorCouponDetail(api: api, couponId: id),
+      'package' => VendorPackagesScreen(api: api, packageId: id),
+      _ => null,
+    };
+    if (page == null) return null;
+    return () =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
 
   @override
   Widget build(BuildContext context) => _ReportPanel(
-        title: context.tr('熱門優惠', 'Top offers'),
+        title: lowConversion
+            ? context.tr('領取多、核銷少', 'High claims, low redemption')
+            : context.tr('熱門優惠', 'Top offers'),
         children: [
           if (rows == null)
-            Text(context.tr('暫未能讀取熱門優惠。', 'Top offers are unavailable.'))
+            Text(context.tr('暫未能讀取優惠數據。', 'Offer data is unavailable.'))
           else if (rows!.isEmpty)
-            Text(context.tr('這段期間未有優惠活動。', 'No offer activity in this period.'))
+            Text(lowConversion
+                ? context.tr('這段期間沒有符合條件的優惠。',
+                    'No offers meet the criteria in this period.')
+                : context.tr(
+                    '這段期間未有優惠活動。', 'No offer activity in this period.'))
           else ...[
-            Text(context.tr('按核銷數列出首五項，右側為已核銷金額。',
-                'Top five by redemptions. Values show redeemed amounts.')),
-            Text(context.tr('本期核銷包括之前領取的券；轉化率只計本期領取並完成可對賬核銷的券。',
-                'Period redemptions include earlier claims; conversion counts vouchers claimed and reconciled in this period.')),
+            if (lowConversion)
+              Text(context.tr('期內領券至少 5 張、同批核銷率不高於 20%，按未核銷張數列出首五項。',
+                  'At least 5 claims and a same-cohort redemption rate of 20% or less. Top five by unredeemed claims.'))
+            else ...[
+              Text(context.tr('按核銷數列出首五項，右側為已核銷金額。',
+                  'Top five by redemptions. Values show redeemed amounts.')),
+              Text(context.tr('本期核銷包括之前領取的券；轉化率只計本期領取並完成可對賬核銷的券。',
+                  'Period redemptions include earlier claims; conversion counts vouchers claimed and reconciled in this period.')),
+            ],
             for (final row in rows!)
               _ReportLine(
                 title: (row['offer_name'] as String?) ??
@@ -989,12 +1036,21 @@ class _RankedOffers extends StatelessWidget {
                         '優惠 #${row['offer_id']}', 'Offer #${row['offer_id']}'),
                 detail: [
                   if (showShop) row['shop_name'],
-                  context.tr(
-                    '領取 ${_count(row['claims'])} · 本期核銷 ${_count(row['redemptions'])}\n同批領券已核銷 ${_count(row['redeemed_claims'])} · 轉化 ${_rate(row['conversion_rate'], row['claims'])}',
-                    '${_count(row['claims'])} claims · ${_count(row['redemptions'])} period redemptions\n${_count(row['redeemed_claims'])} claims redeemed · ${_rate(row['conversion_rate'], row['claims'])} conversion',
-                  ),
+                  if (lowConversion)
+                    context.tr(
+                      '同批領券 ${_count(row['claims'])} · 同批核銷 ${_count(row['redeemed_claims'])}',
+                      '${_count(row['claims'])} cohort claims · ${_count(row['redeemed_claims'])} cohort redemptions',
+                    )
+                  else
+                    context.tr(
+                      '領取 ${_count(row['claims'])} · 本期核銷 ${_count(row['redemptions'])}\n同批領券已核銷 ${_count(row['redeemed_claims'])} · 轉化 ${_rate(row['conversion_rate'], row['claims'])}',
+                      '${_count(row['claims'])} claims · ${_count(row['redemptions'])} period redemptions\n${_count(row['redeemed_claims'])} claims redeemed · ${_rate(row['conversion_rate'], row['claims'])} conversion',
+                    ),
                 ].whereType<String>().join('\n'),
-                value: _money(row['gross_amount']),
+                value: lowConversion
+                    ? _rate(row['conversion_rate'], row['claims'])
+                    : _money(row['gross_amount']),
+                onTap: _manage(context, row),
               ),
           ],
         ],
@@ -1190,27 +1246,40 @@ class _ShopLink extends StatelessWidget {
 
 class _ReportLine extends StatelessWidget {
   const _ReportLine(
-      {required this.title, required this.value, this.detail, this.status});
+      {required this.title,
+      required this.value,
+      this.detail,
+      this.status,
+      this.onTap});
   final String title, value;
   final String? detail;
   final Widget? status;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(title, style: Theme.of(context).textTheme.titleSmall),
-                if (detail != null) Text(detail!),
-                if (status != null) ...[const SizedBox(height: 4), status!],
-              ])),
-          const SizedBox(width: 12),
-          Flexible(child: MerchantAmountValue(value: value)),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: Theme.of(context).textTheme.titleSmall),
+          if (detail != null) Text(detail!),
+          if (status != null) ...[const SizedBox(height: 4), status!],
+        ])),
+        const SizedBox(width: 12),
+        Flexible(child: MerchantAmountValue(value: value)),
+        if (onTap != null) const Icon(Icons.chevron_right),
+      ]),
+    );
+    return onTap == null
+        ? content
+        : Material(
+            type: MaterialType.transparency,
+            child: InkWell(onTap: onTap, child: content),
+          );
+  }
 }
 
 String _entryState(BuildContext context, Object? value) => switch (value) {

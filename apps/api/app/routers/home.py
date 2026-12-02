@@ -15,7 +15,8 @@ from ..branch_catalog import (coupon_applies_to_branch, live_coupons, live_packa
                               package_applies_to_branch)
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
-from ..serializers import coupon_branches_out, coupon_out, coupon_time_slots, shop_out, wallet_item_summary
+from ..serializers import (coupon_branches_out, coupon_out, coupon_time_slots,
+                           home_coupons_out, shop_out, wallet_item_summary)
 from ..serializers_packages import package_out
 from ..timeutil import utcnow as _now
 from .nearby import published_shops
@@ -44,14 +45,10 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
     recommended = active.order_by(models.Coupon.id).limit(10).all()
     limited = active.filter(models.Coupon.is_limited_time.is_(True)).all()
     rendered_shops = published_shops(db, limit=10)
-    # Gap 10: distance_km on the home coupon lists, only when the
-    # caller sent a location (both lat and lng); otherwise null.
-    has_loc = lat is not None and lng is not None
-    loc = (lat, lng) if has_loc else (None, None)
-    rendered_coupons = {}
-    for coupon in (*popular, *week, *recommended, *limited):
-        if coupon.id not in rendered_coupons:
-            rendered_coupons[coupon.id] = coupon_out(db, coupon, lat=loc[0], lng=loc[1])
+    rendered_coupons = home_coupons_out(
+        db, {coupon.id: coupon for coupon in (*popular, *week, *recommended, *limited)},
+        lat=lat, lng=lng,
+    )
     return {
         "banners": [
             {"image": "assets/images/bg_main.png", "title": "全新優惠券平台",
@@ -251,7 +248,7 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
     if (c.kind == "coupon" and c.package_id is None
             and not c.is_points_exchange and (c.sale_price or 0) <= 0):
         now = _now()
-        if (wallet is not None and user.role == "customer" and c.status == "active"
+        if (wallet is not None and user.role == "customer" and c.status in ("active", "sold_out")
                 and c.valid_from <= now < c.valid_to):
             item = (wallet.filter(models.WalletItem.status == 1,
                                   models.WalletItem.source.in_(("claim", "gift")))

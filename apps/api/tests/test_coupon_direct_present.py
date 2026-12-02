@@ -35,6 +35,8 @@ def test_coupon_details_support_owner_only_direct_redemption(sqlite_api):
 
     first = claim()
     latest = claim()
+    with sessions.begin() as db:
+        db.get(models.Coupon, coupon_id).status = "sold_out"
     owned = details(owner_headers)
     assert owned["coupon"]["remaining"] == 0
     assert owned["is_claimed"] is True
@@ -43,6 +45,9 @@ def test_coupon_details_support_owner_only_direct_redemption(sqlite_api):
         unowned = details(headers)
         assert unowned["is_claimed"] is False
         assert unowned["presentable_wallet_item"] is None
+    unavailable = client.post("/api/v3/new-favorite-coupon", params=params, headers=auth(other))
+    assert unavailable.status_code == 400
+    assert unavailable.json()["code"] == "coupon_sold_out"
 
     issue_url = "/api/v3/store-scaned-qr-values"
     issue_params = {"wallet_item_id": latest["id"]}
@@ -65,6 +70,8 @@ def test_coupon_details_support_owner_only_direct_redemption(sqlite_api):
     assert used.status_code == 200, used.text
     assert details(owner_headers)["presentable_wallet_item"] == first
 
+    with sessions.begin() as db:
+        db.get(models.Coupon, coupon_id).status = "active"
     gift = client.post(f"/api/v3/wallet/items/{first['id']}/gift", headers=owner_headers)
     assert gift.status_code == 200, gift.text
     accepted = client.post("/api/v3/wallet/gifts/accept",

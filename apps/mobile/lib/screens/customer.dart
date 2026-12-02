@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
+import '../discovery_location.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../share_links.dart';
@@ -100,29 +100,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     final api = widget.api;
     final load = ++_homeLoad;
+    final position = lastDiscoveryPosition;
     setState(() => _loading = true);
     try {
-      // Gap 10: best-effort last-known position only — no permission
-      // prompt on the home page. When the OS has no cached position
-      // (or permission was never granted) home() is called without a
-      // location and the server returns distance_km null, which the
-      // coupon card already hides.
-      double? lat;
-      double? lng;
-      try {
-        final permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.always ||
-            permission == LocationPermission.whileInUse) {
-          final pos = await Geolocator.getLastKnownPosition();
-          lat = pos?.latitude;
-          lng = pos?.longitude;
-        }
-      } catch (_) {
-        lat = null;
-        lng = null;
-      }
-      if (!_isCurrentHomeLoad(api, load)) return;
-      final data = await api.home(lat: lat, lng: lng);
+      final firstHome = api.home(lat: position?.lat, lng: position?.lng);
+      final location = position == null ? _locate() : null;
+      final data = await firstHome;
       if (!_isCurrentHomeLoad(api, load)) return;
       setState(() {
         _home = data;
@@ -135,12 +118,47 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(_loadCampaigns(api, load));
       unawaited(_loadAreaCoupons());
       unawaited(_loadPointsBalance(api, load));
+      if (location != null) unawaited(_refreshDistances(api, load, location));
     } catch (_) {
       if (!_isCurrentHomeLoad(api, load)) return;
       setState(() {
         _loading = false;
         _error = true;
       });
+    }
+  }
+
+  Future<DiscoveryPosition?> _locate() async {
+    try {
+      return await findDiscoveryPosition(requestPermission: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _refreshDistances(
+      ApiClient api, int load, Future<DiscoveryPosition?> location) async {
+    final position = await location;
+    if (position == null || !_isCurrentHomeLoad(api, load)) return;
+    try {
+      final data = await api.home(lat: position.lat, lng: position.lng);
+      if (!_isCurrentHomeLoad(api, load)) return;
+      final current = _home;
+      final coupons = current?['popular_coupons'];
+      final located = data['popular_coupons'];
+      if (current == null || coupons is! List || located is! List) return;
+      final distances = {
+        for (final row in located.whereType<Map>()) row['id']: row['distance_km'],
+      };
+      setState(() => _home = {
+        ...current,
+        'popular_coupons': [
+          for (final row in coupons.cast<Map<String, dynamic>>())
+            {...row, 'distance_km': distances[row['id']]},
+        ],
+      });
+    } catch (_) {
+      // Keep the first result when the optional distance refresh fails.
     }
   }
 
@@ -197,12 +215,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _areaPending = area != '全部地區';
       _areaError = false;
     });
+    if (area == '全部地區') return;
     try {
-      final list = area == '全部地區'
-          ? _coupons('popular_coupons')
-          : (await api.classification(area: area))
-              .map((e) => Coupon.fromJson(e as Map<String, dynamic>))
-              .toList();
+      final list = (await api.classification(area: area))
+          .map((e) => Coupon.fromJson(e as Map<String, dynamic>))
+          .toList();
       if (current()) {
         setState(() {
           _areaCoupons = list;
@@ -218,9 +235,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
   }
-
-  List<Coupon> _coupons(String key) =>
-      ((_home?[key] as List?) ?? []).map((e) => Coupon.fromJson(e)).toList();
 
   void _openBargainList() {
     Navigator.of(context).push(MaterialPageRoute(
@@ -245,6 +259,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final categories = (_home?['categories'] as List?) ?? [];
+    final areaCoupons = _area == '全部地區'
+        ? ((_home?['popular_coupons'] as List?) ?? [])
+            .map((row) => Coupon.fromJson(row))
+            .toList()
+        : _areaCoupons;
     // 进行中的砍价活动（未售罄），最多 6 张；无活动时整块不显示。
     final activeCampaigns =
         _campaigns.where((c) => c.status == 'active' && !c.isSoldOut).take(6).toList();
@@ -532,18 +551,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: _openPackageList,
                       borderRadius: BorderRadius.circular(18),
                       child: Container(
-                        height: 118,
+                        constraints: const BoxConstraints(minHeight: 118),
                         decoration: BoxDecoration(
                           color: const Color(0xFF7E1111),
                           borderRadius: BorderRadius.circular(18),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: Stack(
-                          fit: StackFit.expand,
+                          alignment: Alignment.centerLeft,
                           children: [
-                            const Align(
-                              alignment: Alignment.centerRight,
+                            const Positioned.fill(
                               child: FractionallySizedBox(
+                                alignment: Alignment.centerRight,
                                 widthFactor: 0.72,
                                 heightFactor: 1.0,
                                 child: CatalogPhoto(
@@ -551,7 +570,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                         'assets/images/mvp-offer-nigiri-selection.jpg'),
                               ),
                             ),
-                            Container(
+                            Positioned.fill(
+                                child: DecoratedBox(
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
                                   colors: [
@@ -567,7 +587,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   end: Alignment.centerRight,
                                 ),
                               ),
-                            ),
+                            )),
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 18, vertical: 12),
@@ -577,6 +597,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   constraints:
                                       const BoxConstraints(maxWidth: 260),
                                   child: Column(
+                                    mainAxisSize: MainAxisSize.min,
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -654,7 +675,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: EdgeInsets.symmetric(horizontal: 16),
                       child: SkeletonBox(height: 96),
                     )
-                  else if (_areaError || _areaCoupons.isEmpty)
+                  else if (_areaError || areaCoupons.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
@@ -678,7 +699,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (!wide) {
                         return Column(
                           children: [
-                            for (final coupon in _areaCoupons)
+                            for (final coupon in areaCoupons)
                               Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
                                 child: CouponCard(
@@ -697,7 +718,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           spacing: 10,
                           runSpacing: 4,
                           children: [
-                            for (final coupon in _areaCoupons)
+                            for (final coupon in areaCoupons)
                               SizedBox(
                                 width: cardWidth,
                                 child: CouponCard(
@@ -1247,14 +1268,23 @@ class _SearchScreenState extends State<SearchScreen> {
 
 /// Coupon detail: image, amount, validity, terms, claim button (>=56px).
 class CouponDetailScreen extends StatefulWidget {
-  const CouponDetailScreen({super.key, required this.api, required this.coupon,
-    this.fromShare = false, this.readOnly = false, this.shareKey});
+  const CouponDetailScreen(
+      {super.key,
+      required this.api,
+      required this.coupon,
+      this.fromShare = false,
+      this.readOnly = false,
+      this.shareKey,
+      this.initialDetail,
+      this.detailSession});
 
   final ApiClient api;
   final Coupon coupon;
   final bool fromShare;
   final bool readOnly;
   final String? shareKey;
+  final Map<String, dynamic>? initialDetail;
+  final int? detailSession;
 
   @override
   State<CouponDetailScreen> createState() => _CouponDetailScreenState();
@@ -1266,8 +1296,11 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
   bool _checkingShare = false;
   bool _presentationKnown = false;
   bool _openingQr = false;
+  bool _readingClaim = false;
+  Future<void>? _claimRefresh;
   WalletItem? _presentableItem;
   int? _remaining, _claimedWalletItemId;
+  String? _status;
   bool? _cashbackEligible;
   int _claimRead = 0;
   late int _session;
@@ -1279,7 +1312,14 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     _purchaseRef = 'coupon-${widget.coupon.id}-${DateTime.now().microsecondsSinceEpoch}';
     _session = widget.api.sessionRevision;
     widget.api.addListener(_sessionChanged);
-    if (!widget.readOnly && widget.api.isLoggedIn && widget.coupon.packageId == null) _readClaim();
+    if (!widget.readOnly && widget.coupon.packageId == null) {
+      final detail = widget.initialDetail;
+      if (detail != null && widget.detailSession == _session) {
+        _applyDetail(detail);
+      } else if (widget.api.isLoggedIn) {
+        _claimRefresh = _readClaim();
+      }
+    }
   }
 
   @override
@@ -1291,14 +1331,19 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
   void _sessionChanged() {
     if (_session == widget.api.sessionRevision) return;
     _session = widget.api.sessionRevision;
+    _claimRefresh = null;
     setState(() {
+      _readingClaim = false;
       _claimed = false;
       _claimedWalletItemId = _remaining = null;
+      _status = null;
       _presentableItem = null;
       _presentationKnown = false;
     });
-    if (!widget.readOnly && widget.api.isLoggedIn && widget.coupon.packageId == null) {
-      unawaited(_readClaim());
+    if (!widget.readOnly &&
+        widget.api.isLoggedIn &&
+        widget.coupon.packageId == null) {
+      _claimRefresh = _readClaim();
     }
   }
 
@@ -1348,19 +1393,12 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
   Future<void> _readClaim() async {
     final session = _session;
     final read = ++_claimRead;
+    setState(() => _readingClaim = true);
     try {
       final detail = await widget.api.couponDetails(widget.coupon.id)
           .timeout(const Duration(seconds: 8));
       if (!mounted || session != _session || read != _claimRead) return;
-      final item = _presentationItem(detail['presentable_wallet_item']);
-      setState(() {
-        _claimed = detail['is_claimed'] == true;
-        _presentationKnown = detail.containsKey('presentable_wallet_item');
-        _presentableItem = item;
-        _remaining = detail['coupon']?['remaining'] as int?;
-        final eligible = detail['coupon']?['cashback_eligible'];
-        if (eligible is bool) _cashbackEligible = eligible;
-      });
+      setState(() => _applyDetail(detail));
     } catch (_) {
       if (!mounted || session != _session || read != _claimRead) return;
       // Do not offer a potentially redeemed item after a failed refresh.
@@ -1368,7 +1406,21 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
         _presentableItem = null;
         _presentationKnown = false;
       });
+    } finally {
+      if (mounted && session == _session && read == _claimRead) {
+        setState(() => _readingClaim = false);
+      }
     }
+  }
+
+  void _applyDetail(Map<String, dynamic> detail) {
+    _presentableItem = _presentationItem(detail['presentable_wallet_item']);
+    _claimed = _presentableItem != null || detail['is_claimed'] == true;
+    _presentationKnown = detail.containsKey('presentable_wallet_item');
+    _remaining = detail['coupon']?['remaining'] as int?;
+    _status = detail['coupon']?['status'] as String?;
+    final eligible = detail['coupon']?['cashback_eligible'];
+    if (eligible is bool) _cashbackEligible = eligible;
   }
 
   WalletItem? _presentationItem(dynamic raw) {
@@ -1381,23 +1433,117 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
 
   Future<void> _showClaimedCoupon() async {
     final item = _presentableItem;
-    if (item == null) {
-      if (!_presentationKnown) {
-        final session = _session;
-        await openClaimedCouponWallet(context, widget.api,
-            couponId: widget.coupon.id, walletItemId: _claimedWalletItemId);
-        if (mounted && session == _session && widget.api.isLoggedIn) {
-          await _readClaim();
-        }
-      }
-      return;
-    }
-    if (_openingQr) return;
+    if (_openingQr || (item == null && _presentationKnown)) return;
     final session = _session;
     setState(() => _openingQr = true);
-    await openWalletCouponQr(context, widget.api, item, fromCouponDetail: true);
-    if (mounted && session == _session) await _readClaim();
-    if (mounted) setState(() => _openingQr = false);
+    try {
+      if (item == null) {
+        await openClaimedCouponWallet(context, widget.api,
+            couponId: widget.coupon.id, walletItemId: _claimedWalletItemId);
+      } else {
+        await openWalletCouponQr(context, widget.api, item,
+            fromCouponDetail: true, expectedSession: session);
+      }
+      if (mounted && session == _session && widget.api.isLoggedIn) {
+        await _readClaim();
+      }
+    } finally {
+      if (mounted) setState(() => _openingQr = false);
+    }
+  }
+
+  bool get _soldOut =>
+      (_remaining ?? widget.coupon.remaining) <= 0 ||
+      (_status ?? widget.coupon.status) == 'sold_out';
+
+  Future<void> _activateCoupon(Coupon c, bool eligibleCashback) async {
+    if (_claiming || _openingQr) return;
+    if (!c.isPaid && _claimed) {
+      await _showClaimedCoupon();
+      return;
+    }
+    if (_soldOut) return;
+    var claimSession = _session;
+    setState(() => _claiming = true);
+    try {
+      if (!widget.api.isLoggedIn) {
+        if (!await guestLoginPrompt(context) || !context.mounted) return;
+        await Navigator.of(context).pushNamed('/login');
+        if (!widget.api.isLoggedIn || !mounted) return;
+        claimSession = _session;
+        await _claimRefresh;
+        if (!mounted || claimSession != _session) return;
+        if (!c.isPaid && _claimed) {
+          await _showClaimedCoupon();
+          return;
+        }
+        if (_soldOut) return;
+      }
+      if (c.isPaid) {
+        final result = await widget.api
+            .purchasePaidCoupon(c.id, 'card', clientRef: _purchaseRef);
+        final order =
+            PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
+        if (!context.mounted) return;
+        final done = await showPaymentSheet(context, widget.api, order,
+            cashbackEligible: eligibleCashback);
+        if (done == true && context.mounted) {
+          _purchaseRef =
+              'coupon-${c.id}-${DateTime.now().microsecondsSinceEpoch}';
+          await Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) =>
+                  PaymentResultScreen(api: widget.api, initialOrder: order)));
+        }
+        return;
+      }
+      claimSession = _session;
+      ++_claimRead;
+      final result = await widget.api.claimCoupon(c.id);
+      if (!mounted || claimSession != _session) return;
+      final presentable = _presentationItem(result['wallet_item']);
+      setState(() {
+        _claimed = true;
+        final item = result['wallet_item_id'];
+        _claimedWalletItemId = item is int && item > 0 ? item : null;
+        _presentableItem = presentable;
+        _presentationKnown = presentable != null;
+        _remaining = result['coupon']?['remaining'] as int?;
+      });
+      if (context.mounted) {
+        final points = widget.api.appConfig.value.pointsClaim;
+        showCgToast(
+            context,
+            points != null && points > 0
+                ? context.tr('已存入 Q Wallet，+$points 積分',
+                    'Saved to Q Wallet, +$points points')
+                : context.tr('已存入 Q Wallet', 'Saved to Q Wallet'));
+      }
+    } on ApiException catch (e) {
+      if (!context.mounted || (!c.isPaid && claimSession != _session)) return;
+      if (!c.isPaid && e.status == 409 && e.code == 'coupon_already_claimed') {
+        setState(() => _claimed = true);
+        unawaited(_readClaim());
+      }
+      if (e.code == 'coupon_sold_out') {
+        setState(() => _remaining = 0);
+      } else if (e.code == 'coupon_unavailable') {
+        unawaited(_readClaim());
+      }
+      showCgToast(context, e.message);
+    } catch (_) {
+      if (context.mounted)
+        showCgToast(
+            context,
+            context.tr(
+                '未能確認領券結果，請重試', 'Could not confirm the claim. Try again.'));
+    } finally {
+      if (mounted) {
+        setState(() => _claiming = false);
+        if (claimSession != _session && widget.api.isLoggedIn) {
+          unawaited(_readClaim());
+        }
+      }
+    }
   }
 
   @override
@@ -1423,14 +1569,45 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
           : context.tr('只限過期自動退款。', 'Automatically refunded on expiry only.'),
       _ => context.tr('請向商戶確認退款條件。', 'Check the refund terms with the merchant.'),
     };
-    final expired = widget.fromShare && c.status == 'expired';
-    final unavailable = widget.fromShare && (expired || c.status == 'sold_out' || remaining <= 0);
+    final expired = (_status ?? c.status) == 'expired';
+    final invalidPrice = c.isPaid && (c.salePrice ?? 0) <= 0;
     final claimed = !c.isPaid && _claimed;
-    final canPresent = _presentableItem != null;
+    final canPresent = claimed && _presentableItem != null;
     if (c.packageId != null) {
       return PackageDetailScreen(api: widget.api, packageId: c.packageId!);
     }
+    final actionLabel = switch (c) {
+      _ when canPresent => context.tr('立即出示', 'Show coupon now'),
+      _ when claimed && _presentationKnown => context.tr('已領取', 'Claimed'),
+      _ when claimed => context.tr('去錢包出示', 'Show in wallet'),
+      _ when expired => context.tr('已到期', 'Expired'),
+      _ when _soldOut => context.tr('已售罄', 'Sold out'),
+      _ when invalidPrice => context.tr('價格暫不可用', 'Price unavailable'),
+      _ when _claiming || _readingClaim => context.tr('處理中…', 'Processing…'),
+      _ when c.isPaid => context.tr(
+          '購買 HK\$${c.salePrice!.toStringAsFixed(2)}',
+          'Buy HK\$${c.salePrice!.toStringAsFixed(2)}',
+        ),
+      _ => context.tr('立即領取', 'Claim now'),
+    };
+    final actionDisabled = _claiming ||
+        _openingQr ||
+        _readingClaim ||
+        (claimed
+            ? _presentationKnown && !canPresent
+            : expired || _soldOut || invalidPrice);
     return Scaffold(
+      bottomNavigationBar: widget.readOnly
+          ? null
+          : SafeArea(
+              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: ElevatedButton(
+                onPressed: actionDisabled
+                    ? null
+                    : () => _activateCoupon(c, eligibleCashback),
+                child: Text(actionLabel),
+              ),
+            ),
       appBar: AppBar(
         title: Text(context.tr('優惠券詳情', 'Coupon details')),
         actions: [
@@ -1530,101 +1707,12 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
             Text(c.terms.trim()),
           ],
           const SizedBox(height: 8),
-          Text(context.tr('剩餘數量：$remaining / ${c.total}', 'Remaining: $remaining / ${c.total}')),
-          if (unavailable)
-            Text(expired ? context.tr('此優惠已到期', 'This offer has expired')
+          Text(context.tr('剩餘數量：$remaining / ${c.total}',
+              'Remaining: $remaining / ${c.total}')),
+          if (widget.readOnly && (expired || _soldOut))
+            Text(expired
+                ? context.tr('此優惠已到期', 'This offer has expired')
                 : context.tr('此優惠已售罄', 'This offer has sold out')),
-          if (!widget.readOnly) ...[
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: _claiming || _openingQr || (claimed && _presentationKnown && !canPresent) ||
-                      (unavailable && !_claimed) || (c.isPaid && remaining <= 0) ||
-                      (c.isPaid && (c.salePrice == null || c.salePrice! <= 0))
-                  ? null
-                  : () async {
-                      if (_claiming || _openingQr) return;
-                      if (claimed) {
-                        await _showClaimedCoupon();
-                        return;
-                      }
-                      var claimSession = _session;
-                      setState(() => _claiming = true);
-                      try {
-                        if (!widget.api.isLoggedIn) {
-                          if (!await guestLoginPrompt(context) || !context.mounted) return;
-                          await Navigator.of(context).pushNamed('/login');
-                          if (!widget.api.isLoggedIn || !mounted) return;
-                        }
-                        if (c.isPaid) {
-                          final result = await widget.api.purchasePaidCoupon(c.id, 'card', clientRef: _purchaseRef);
-                          final order = PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
-                          if (!context.mounted) return;
-                          final done = await showPaymentSheet(context, widget.api, order,
-                              cashbackEligible: eligibleCashback);
-                          if (done == true && context.mounted) {
-                            _purchaseRef = 'coupon-${c.id}-${DateTime.now().microsecondsSinceEpoch}';
-                            await Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => PaymentResultScreen(api: widget.api, initialOrder: order)));
-                          }
-                          return;
-                        }
-                        claimSession = _session;
-                        ++_claimRead;
-                        final result = await widget.api.claimCoupon(c.id);
-                        if (!mounted || claimSession != _session) return;
-                        final presentable = _presentationItem(result['wallet_item']);
-                        setState(() {
-                          _claimed = true;
-                          final item = result['wallet_item_id'];
-                          _claimedWalletItemId = item is int && item > 0 ? item : null;
-                          _presentableItem = presentable;
-                          _presentationKnown = presentable != null;
-                          _remaining = result['coupon']?['remaining'] as int?;
-                        });
-                        if (context.mounted) {
-                          final points = widget.api.appConfig.value.pointsClaim;
-                          showCgToast(context, points != null && points > 0
-                              ? context.tr('已存入 Q Wallet，+$points 積分',
-                                  'Saved to Q Wallet, +$points points')
-                              : context.tr('已存入 Q Wallet', 'Saved to Q Wallet'));
-                        }
-                      } on ApiException catch (e) {
-                        if (!context.mounted || (!c.isPaid && claimSession != _session)) return;
-                        if (!c.isPaid && e.status == 409 && e.code == 'coupon_already_claimed') {
-                          setState(() => _claimed = true);
-                          unawaited(_readClaim());
-                        }
-                        showCgToast(context, e.message);
-                      } catch (_) {
-                        if (context.mounted) showCgToast(context, context.tr('未能確認領券結果，請重試', 'Could not confirm the claim. Try again.'));
-                      } finally {
-                        if (mounted) {
-                          setState(() => _claiming = false);
-                          if (claimSession != _session && widget.api.isLoggedIn) {
-                            unawaited(_readClaim());
-                          }
-                        }
-                      }
-                    },
-              child: Text(unavailable && !_claimed
-                  ? expired ? context.tr('已到期', 'Expired') : context.tr('已售罄', 'Sold out')
-                  : c.isPaid && remaining <= 0
-                  ? context.tr('已售罄', 'Sold out')
-                  : c.isPaid && (c.salePrice == null || c.salePrice! <= 0)
-                  ? context.tr('價格暫不可用', 'Price unavailable')
-                  : claimed
-                  ? canPresent
-                      ? context.tr('立即出示', 'Show coupon now')
-                      : _presentationKnown
-                          ? context.tr('已領取', 'Claimed')
-                          : context.tr('去錢包出示', 'Show in wallet')
-                  : _claiming
-                      ? context.tr('處理中…', 'Processing…')
-                      : c.isPaid
-                          ? context.tr('購買 HK\$${c.salePrice!.toStringAsFixed(2)}', 'Buy HK\$${c.salePrice!.toStringAsFixed(2)}')
-                          : context.tr('立即領取', 'Claim now')),
-            ),
-          ],
         ],
       ),
     );
