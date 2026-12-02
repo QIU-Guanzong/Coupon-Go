@@ -501,9 +501,23 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     final validTo = widget.showForUse ? item.validTo?.toLocal() : null;
     final canShow = !item.orderNeedsReview &&
         !const {'requested', 'refunded'}.contains(item.refundStatus);
+    final activeTicket = item.status == 1;
     final tile = ListTile(
-      leading: const Icon(Icons.local_offer, color: CgColors.primary),
-      title: Text(item.couponName),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: activeTicket ? const Color(0xFFFFF1F1) : CgColors.pageBg,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          Icons.local_offer,
+          size: 20,
+          color: activeTicket ? CgColors.primary : CgColors.textSecondary,
+        ),
+      ),
+      title: Text(item.couponName,
+          style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(
         '${item.shopName} · ${_couponStatus(context, item)}'
         '${item.giftStatus == 'pending' ? ' · ${context.tr('待好友領取', 'Gift pending')}' : ''}'
@@ -521,7 +535,12 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     icon: const Icon(Icons.assignment_return_outlined),
                   ),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(minimumSize: const Size(64, 44), maximumSize: const Size(96, 56)),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(64, 44),
+                    maximumSize: const Size(96, 56),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                  ),
                   onPressed: !canShow
                       ? null
                       : () async {
@@ -549,25 +568,41 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               : null,
     );
     return Card(
-      child: canGift
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                tile,
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 12, bottom: 4),
-                  child: TextButton.icon(
-                    key: ValueKey('wallet-gift-${item.id}'),
-                    icon: const Icon(Icons.card_giftcard_outlined),
-                    onPressed: () => _gift(item),
-                    label: Text(item.giftStatus == 'pending'
-                        ? context.tr('管理轉贈', 'Manage gift')
-                        : context.tr('轉贈好友', 'Gift to a friend')),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFEDE4E2)),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              width: 4,
+              color: activeTicket ? CgColors.primary : const Color(0xFFBDBDBD),
+            ),
+          ),
+        ),
+        child: canGift
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  tile,
+                  Padding(
+                    padding:
+                        const EdgeInsetsDirectional.only(end: 12, bottom: 4),
+                    child: TextButton.icon(
+                      key: ValueKey('wallet-gift-${item.id}'),
+                      icon: const Icon(Icons.card_giftcard_outlined),
+                      onPressed: () => _gift(item),
+                      label: Text(item.giftStatus == 'pending'
+                          ? context.tr('管理轉贈', 'Manage gift')
+                          : context.tr('轉贈好友', 'Gift to a friend')),
+                    ),
                   ),
-                ),
-              ],
-            )
-          : tile,
+                ],
+              )
+            : tile,
+      ),
     );
   }
 
@@ -632,121 +667,218 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   Widget _pointsCard(BuildContext context) {
     return Container(
       width: double.infinity,
-      color: CgColors.primary,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFB81D24), Color(0xFFCE2E39)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+      ),
       padding: EdgeInsets.fromLTRB(
         16,
         12 + MediaQuery.paddingOf(context).top,
         16,
-        14,
+        16,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            key: const ValueKey('wallet-points-history'),
-            onTap: _pointsHistory,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr('Q Wallet 積分', 'Q Wallet points'),
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      Text(
-                        context.tr(
-                          "${_balance ?? '—'} 分",
-                          "${_balance ?? '—'} points",
-                        ),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (_expiring != null && _expiryDays != null)
-                        Text(
-                          context.tr(
-                            '$_expiryDays 日內到期：$_expiring 分',
-                            '$_expiring points expire within $_expiryDays days',
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                key: const ValueKey('wallet-points-history'),
+                onTap: _pointsHistory,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.tr('Q Wallet 積分', 'Q Wallet points'),
+                            style: const TextStyle(color: Colors.white70),
                           ),
-                          style: const TextStyle(color: Colors.white),
+                          Text(
+                            context.tr(
+                              "${_balance ?? '—'} 分",
+                              "${_balance ?? '—'} points",
+                            ),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 32,
+                              fontWeight: FontWeight.bold,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          if (_expiring != null && _expiryDays != null)
+                            Text(
+                              context.tr(
+                                '$_expiryDays 日內到期：$_expiring 分',
+                                '$_expiring points expire within $_expiryDays days',
+                              ),
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        context.tr('積分流水', 'Activity'),
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!widget.guest) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    InkWell(
+                      onTap: () =>
+                          Navigator.of(context).pushNamed('/points-mall'),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
                         ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.monetization_on,
+                                size: 15, color: Color(0xFFE5A910)),
+                            const SizedBox(width: 5),
+                            Text(
+                              context.tr('Q Point 商城', 'Q Point Mall'),
+                              style: const TextStyle(
+                                color: CgColors.primary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => Navigator.of(context).pushNamed('/stamps'),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.pets,
+                                size: 15, color: Color(0xFFFFE082)),
+                            const SizedBox(width: 5),
+                            Text(
+                              context.tr('我的印花卡', 'Stamp Cards'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (!widget.guest && (_expiring ?? 0) > 0)
+                TextButton(
+                  key: const ValueKey('wallet-expiring-rewards'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(44, 44),
+                  ),
+                  onPressed: _exchangePoints,
+                  child: Text(context.tr('查看可兌換優惠', 'View redeemable offers')),
+                ),
+              if (cashbackEnabled) ...[
+                const SizedBox(height: 10),
+                InkWell(
+                  onTap: widget.guest
+                      ? null
+                      : () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => CashbackScreen(api: widget.api),
+                            ),
+                          );
+                          if (mounted) await _refresh();
+                        },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              context.tr(
+                                '回贈可提現',
+                                'Cashback available to withdraw',
+                              ),
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            Text(
+                              _cashbackWithdrawable == null
+                                  ? '—'
+                                  : formatHkd(_cashbackWithdrawable!),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              context.tr(
+                                '${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)} 待確認或解鎖',
+                                '${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)} awaiting confirmation or unlock',
+                              ),
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            if (!widget.guest)
+                              Text(
+                                  context.tr(
+                                      '查看回贈明細', 'View cashback activity'),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                      if (!widget.guest)
+                        const Icon(Icons.chevron_right, color: Colors.white),
                     ],
                   ),
                 ),
-                Text(
-                  context.tr('積分流水', 'Activity'),
-                  style: const TextStyle(color: Colors.white),
-                ),
               ],
-            ),
+            ],
           ),
-          if (!widget.guest && (_expiring ?? 0) > 0)
-            TextButton(
-              key: const ValueKey('wallet-expiring-rewards'),
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                minimumSize: const Size(44, 44),
-              ),
-              onPressed: _exchangePoints,
-              child: Text(context.tr('查看可兌換優惠', 'View redeemable offers')),
-            ),
-          if (cashbackEnabled) ...[
-            const SizedBox(height: 10),
-            InkWell(
-              onTap: widget.guest
-                  ? null
-                  : () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => CashbackScreen(api: widget.api),
-                        ),
-                      );
-                      if (mounted) await _refresh();
-                    },
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.tr(
-                            '回贈可提現',
-                            'Cashback available to withdraw',
-                          ),
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        Text(
-                          _cashbackWithdrawable == null ? '—' : formatHkd(_cashbackWithdrawable!),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          context.tr(
-                            '${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)} 待確認或解鎖',
-                            '${_cashbackPending == null ? '—' : formatHkd(_cashbackPending!)} awaiting confirmation or unlock',
-                          ),
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        if (!widget.guest)
-                          Text(context.tr('查看回贈明細', 'View cashback activity'),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                  ),
-                  if (!widget.guest) const Icon(Icons.chevron_right, color: Colors.white),
-                ],
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -808,32 +940,50 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     final name = _name != null && _name!.isNotEmpty ? _name : null;
     final label = name ??
         (widget.guest ? context.tr('未登入', 'Not signed in') : context.tr('我的帳戶', 'My account'));
-    return ListView(
-      key: const ValueKey('my-page'),
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        12,
-        12 + MediaQuery.paddingOf(context).top,
-        12,
-        18,
-      ),
-      children: [
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          leading: CircleAvatar(
-            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-            child: name == null
-                ? const Icon(Icons.person_outline)
-                : Text(name.characters.first.toUpperCase()),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          key: const ValueKey('my-page'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            12,
+            12 + MediaQuery.paddingOf(context).top,
+            12,
+            18,
           ),
-          title: Text(label, style: Theme.of(context).textTheme.titleLarge),
-          trailing: widget.guest && widget.onRequireSignIn != null
-              ? TextButton(
-                  onPressed: widget.onRequireSignIn,
-                  child: Text(context.tr('登入', 'Sign in')),
-                )
-              : null,
-        ),
+          children: [
+            Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: Color(0xFFEDE4E2)),
+              ),
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                leading: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: const Color(0xFFFFF1F1),
+                  foregroundColor: CgColors.primary,
+                  child: name == null
+                      ? const Icon(Icons.person_outline)
+                      : Text(name.characters.first.toUpperCase(),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 18)),
+                ),
+                title: Text(label,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+                trailing: widget.guest && widget.onRequireSignIn != null
+                    ? TextButton(
+                        onPressed: widget.onRequireSignIn,
+                        child: Text(context.tr('登入', 'Sign in')),
+                      )
+                    : null,
+              ),
+            ),
         Card(
           child: Column(
             children: [
@@ -938,6 +1088,32 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                   ),
                 ],
               ),
+              const Divider(height: 1),
+              Row(
+                children: [
+                  Expanded(
+                    child: _assetTile(
+                      context,
+                      key: const ValueKey('my-points-mall'),
+                      icon: Icons.storefront_rounded,
+                      label: context.tr('Q Point 商城', 'Q Point Mall'),
+                      value: context.tr('兌換精選禮品', 'Redeem rewards'),
+                      onTap: () =>
+                          Navigator.of(context).pushNamed('/points-mall'),
+                    ),
+                  ),
+                  Expanded(
+                    child: _assetTile(
+                      context,
+                      key: const ValueKey('my-stamp-cards'),
+                      icon: Icons.pets_outlined,
+                      label: context.tr('印花卡', 'Stamp cards'),
+                      value: context.tr('集印花換優惠券', 'Collect & claim'),
+                      onTap: () => Navigator.of(context).pushNamed('/stamps'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -1016,7 +1192,9 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               widget.onOpenCorporate,
             ),
           ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -1295,7 +1473,9 @@ Future<void> openWalletCouponQr(
 }) async {
   final session = api.sessionRevision;
   if (!api.isLoggedIn ||
-      (expectedSession != null && expectedSession != session)) return;
+      (expectedSession != null && expectedSession != session)) {
+    return;
+  }
   await Navigator.of(context).push<void>(MaterialPageRoute(
     builder: (_) => ListenableBuilder(
       listenable: api,

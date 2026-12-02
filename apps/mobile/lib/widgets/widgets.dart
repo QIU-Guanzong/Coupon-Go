@@ -250,6 +250,11 @@ class CouponCard extends StatelessWidget {
       condition: condition,
     );
     return Card(
+      elevation: 0.5,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFEDE4E2)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -260,10 +265,37 @@ class CouponCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
                       child: SizedBox.square(
                         dimension: 88,
-                        child: CatalogPhoto(url: coupon.image),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CatalogPhoto(url: coupon.image),
+                            if (coupon.remaining > 0 && coupon.remaining <= 5)
+                              Positioned(
+                                left: 4,
+                                bottom: 4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.68),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    context.tr('剩 ${coupon.remaining} 張',
+                                        '${coupon.remaining} left'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -271,17 +303,24 @@ class CouponCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
+                          horizontal: 13, vertical: 7),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF1F1),
-                        borderRadius: BorderRadius.circular(16),
+                        color: CgColors.primary,
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: CgColors.primary.withValues(alpha: 0.22),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
                       child: Text(
                         coupon.isPaid
                             ? context.tr('購買', 'Buy')
                             : context.tr('領取', 'Collect'),
                         style: const TextStyle(
-                          color: CgColors.primary,
+                          color: Colors.white,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -324,9 +363,30 @@ class CouponCard extends StatelessWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                    child: Text(
-                      coupon.isPaid ? context.tr('購買', 'Buy') : context.tr('領取', 'Collect'),
-                      style: const TextStyle(color: CgColors.primary, fontWeight: FontWeight.w600),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1F1),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            coupon.isPaid
+                                ? context.tr('購買', 'Buy')
+                                : context.tr('領取', 'Collect'),
+                            style: const TextStyle(
+                                color: CgColors.primary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(Icons.chevron_right,
+                              size: 14, color: CgColors.primary),
+                        ],
+                      ),
                     ),
                   ),
                 ],

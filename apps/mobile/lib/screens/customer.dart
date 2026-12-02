@@ -1308,40 +1308,117 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         onChanged: (value) => setState(() => _query = value.trim()),
       )),
-      body: _query.isEmpty
-          ? ListView(padding: const EdgeInsets.all(16), children: [
-              ListenableBuilder(
-                  listenable: widget.api,
-                  builder: (context, _) {
-                    if (!widget.api.isLoggedIn) {
-                      return _recentSearches(const []);
-                    }
-                    return RequestView(
-                      key: ValueKey(
-                          (widget.api.sessionRevision, _historyRevision)),
-                      load: widget.api.recentSearches,
-                      content: _recentSearches,
-                    );
-                  }),
-              const SizedBox(height: 16),
-              Text(t('熱門搜尋', 'Popular Searches'),
-                  style: Theme.of(context).textTheme.titleMedium),
-              Text(t('沒有資料', 'No Data Found')),
-            ])
-          : RequestView(
-              key: ValueKey(_query),
-              load: () => widget.api.suggestions(_query),
-              content: (rows) => rows.isEmpty
-                  ? Center(child: Text(t('沒有資料', 'No Data Found')))
-                  : ListView(children: [
-                      for (final row in rows)
-                        ListTile(
-                          title: Text(row['title']),
-                          subtitle: Text(row['subtitle'] ?? ''),
-                          onTap: () => _openResult(row),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: _query.isEmpty
+              ? ListView(padding: const EdgeInsets.all(16), children: [
+                  ListenableBuilder(
+                      listenable: widget.api,
+                      builder: (context, _) {
+                        if (!widget.api.isLoggedIn) {
+                          return _recentSearches(const []);
+                        }
+                        return RequestView(
+                          key: ValueKey(
+                              (widget.api.sessionRevision, _historyRevision)),
+                          load: widget.api.recentSearches,
+                          content: _recentSearches,
+                        );
+                      }),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      const Icon(Icons.local_fire_department_outlined,
+                          size: 18, color: CgColors.primary),
+                      const SizedBox(width: 6),
+                      Text(t('熱門搜尋', 'Popular Searches'),
+                          style: Theme.of(context).textTheme.titleMedium),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (zh, en) in const [
+                        ('壽司', 'Sushi'),
+                        ('火鍋', 'Hotpot'),
+                        ('灣仔', 'Wan Chai'),
+                        ('銅鑼灣', 'Causeway Bay'),
+                        ('尖沙咀', 'Tsim Sha Tsui'),
+                        ('點心', 'Dim Sum'),
+                        ('咖啡', 'Coffee'),
+                        ('水療', 'Spa'),
+                      ])
+                        InkWell(
+                          onTap: () => _useSearchText(t(zh, en)),
+                          borderRadius: BorderRadius.circular(18),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border:
+                                  Border.all(color: const Color(0xFFEBDCD8)),
+                            ),
+                            child: Text(
+                              t(zh, en),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: CgColors.textPrimary,
+                              ),
+                            ),
+                          ),
                         ),
-                    ]),
-            ),
+                    ],
+                  ),
+                ])
+              : RequestView(
+                  key: ValueKey(_query),
+                  load: () => widget.api.suggestions(_query),
+                  content: (rows) => rows.isEmpty
+                      ? Center(child: Text(t('沒有資料', 'No Data Found')))
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          itemCount: rows.length,
+                          separatorBuilder: (_, __) => const Divider(
+                              height: 1, indent: 64, endIndent: 16),
+                          itemBuilder: (_, idx) {
+                            final row = rows[idx];
+                            final kind = row['kind'];
+                            final isCoupon = kind == 'coupon';
+                            final isBranch =
+                                kind == 'branch' || row['has_branch'] == 1;
+                            final icon = isCoupon
+                                ? Icons.confirmation_number_outlined
+                                : isBranch
+                                    ? Icons.place_outlined
+                                    : Icons.storefront_outlined;
+                            return ListTile(
+                              leading: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFFFF3F1),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(icon,
+                                    size: 19, color: CgColors.primary),
+                              ),
+                              title: Text(row['title']),
+                              subtitle: Text(row['subtitle'] ?? ''),
+                              trailing: const Icon(Icons.north_west,
+                                  size: 16, color: CgColors.textSecondary),
+                              onTap: () => _openResult(row),
+                            );
+                          },
+                        ),
+                ),
+        ),
+      ),
     );
   }
 }
@@ -1547,7 +1624,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     setState(() => _claiming = true);
     try {
       if (!widget.api.isLoggedIn) {
-        if (!await guestLoginPrompt(context) || !context.mounted) return;
+        if (!await guestLoginPrompt(context) || !mounted) return;
         await Navigator.of(context).pushNamed('/login');
         if (!widget.api.isLoggedIn || !mounted) return;
         claimSession = _session;
@@ -1564,10 +1641,10 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
             .purchasePaidCoupon(c.id, 'card', clientRef: _purchaseRef);
         final order =
             PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
-        if (!context.mounted) return;
+        if (!mounted) return;
         final done = await showPaymentSheet(context, widget.api, order,
             cashbackEligible: eligibleCashback);
-        if (done == true && context.mounted) {
+        if (done == true && mounted) {
           _purchaseRef =
               'coupon-${c.id}-${DateTime.now().microsecondsSinceEpoch}';
           await Navigator.of(context).push(MaterialPageRoute(
@@ -1611,11 +1688,12 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       }
       showCgToast(context, e.message);
     } catch (_) {
-      if (context.mounted)
+      if (mounted) {
         showCgToast(
             context,
             context.tr(
                 '未能確認領券結果，請重試', 'Could not confirm the claim. Try again.'));
+      }
     } finally {
       if (mounted) {
         setState(() => _claiming = false);
@@ -1677,15 +1755,48 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
             ? _presentationKnown && !canPresent
             : expired || _soldOut || invalidPrice);
     return Scaffold(
+      backgroundColor: CgColors.pageBg,
       bottomNavigationBar: widget.readOnly
           ? null
           : SafeArea(
-              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: ElevatedButton(
-                onPressed: actionDisabled
-                    ? null
-                    : () => _activateCoupon(c, eligibleCashback),
-                child: Text(actionLabel),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border:
+                      const Border(top: BorderSide(color: Color(0xFFEDE4E2))),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 8,
+                      offset: const Offset(0, -2),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 820),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(50),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25)),
+                          ),
+                          onPressed: actionDisabled
+                              ? null
+                              : () => _activateCoupon(c, eligibleCashback),
+                          child: Text(actionLabel,
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
       appBar: AppBar(
@@ -1701,102 +1812,212 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
             FavoriteControl(api: widget.api, id: c.id, initial: c.isFavorite),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (c.image.isNotEmpty) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: CatalogPhoto(url: c.image, height: 160),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Text(c.name,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(c.shopName, style: const TextStyle(color: CgColors.textSecondary)),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              if (amount.isNotEmpty && amount != c.name)
-                Text(amount,
-                  style: const TextStyle(
-                      color: CgColors.primary,
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold)),
-              if (c.comparableOriginalPrice case final original?)
-                Text(formatHkd(original),
-                    style: const TextStyle(
-                        decoration: TextDecoration.lineThrough,
-                        color: CgColors.textSecondary)),
-              if (eligibleCashback) const EligibleCashbackBadge(),
-              if (validDate != null)
-                Chip(label: Text(c.daysLeft > 0
-                  ? context.tr('剩 ${c.daysLeft} 日', '${c.daysLeft} days left')
-                  : validDate.isBefore(DateTime.now())
-                      ? context.tr('已到期', 'Expired')
-                      : context.tr('即將到期', 'Ends soon'))),
+              if (c.image.isNotEmpty) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: CatalogPhoto(url: c.image, height: 200),
+                ),
+                const SizedBox(height: 14),
+              ],
+              Card(
+                margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFEDE4E2)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(c.name,
+                          style: const TextStyle(
+                              fontSize: 21, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(Icons.storefront_outlined,
+                              size: 16, color: CgColors.textSecondary),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(c.shopName,
+                                style: const TextStyle(
+                                    color: CgColors.textSecondary,
+                                    fontSize: 13)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (amount.isNotEmpty && amount != c.name)
+                            Text(amount,
+                                style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ])),
+                          if (c.comparableOriginalPrice case final original?)
+                            Text(formatHkd(original),
+                                style: const TextStyle(
+                                    decoration: TextDecoration.lineThrough,
+                                    color: CgColors.textSecondary)),
+                          if (eligibleCashback) const EligibleCashbackBadge(),
+                          if (validDate != null)
+                            Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(c.daysLeft > 0
+                                    ? context.tr('剩 ${c.daysLeft} 日',
+                                        '${c.daysLeft} days left')
+                                    : validDate.isBefore(DateTime.now())
+                                        ? context.tr('已到期', 'Expired')
+                                        : context.tr('即將到期', 'Ends soon'))),
+                        ],
+                      ),
+                      if (c.isPaid && benefit != c.name && benefit != amount) ...[
+                        const SizedBox(height: 6),
+                        Text(benefit),
+                      ],
+                      if (eligibleCashback)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: DineInCashbackTerms(
+                              api: widget.api, payAtStore: !c.isPaid),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFEDE4E2)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.tr('適用分店', 'Valid branches'),
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      if (c.branches
+                          .any((branch) => branch.name.isNotEmpty)) ...[
+                        for (final branch in c.branches)
+                          if (branch.name.isNotEmpty)
+                            OfferBranchTile(
+                              api: widget.api,
+                              branch: branch,
+                              onOpenCoupon: widget.readOnly
+                                  ? null
+                                  : (coupon) {
+                                      Navigator.of(context)
+                                          .push(MaterialPageRoute<void>(
+                                        builder: (_) => CouponDetailScreen(
+                                            api: widget.api, coupon: coupon),
+                                      ));
+                                    },
+                            ),
+                      ] else
+                        Text(c.branchRestricted
+                            ? context.tr('只限指定分店，請向商戶確認。',
+                                'Selected branches only. Check with the merchant.')
+                            : c.branchScopeKnown
+                                ? context.tr(
+                                    '全線分店適用', 'Valid at all branches')
+                                : context.tr('請向商戶確認適用分店。',
+                                    'Check eligible branches with the merchant.')),
+                      const Divider(height: 22),
+                      if (validText != null)
+                        _couponMetaRow(
+                            Icons.event_outlined,
+                            context.tr(
+                                '有效日期：至 $validText', 'Valid until $validText')),
+                      if (c.minSpend > 0)
+                        _couponMetaRow(
+                            Icons.payments_outlined,
+                            context.tr('於本店惠顧滿 ${formatHkd(c.minSpend)}',
+                                'Minimum spend ${formatHkd(c.minSpend)}')),
+                      if (c.timeSlots.isNotEmpty)
+                        _couponMetaRow(
+                            Icons.schedule_outlined,
+                            context.tr('使用時段：${c.timeSlots.join('、')}',
+                                'Use times: ${c.timeSlots.join(', ')}')),
+                      if (c.isPaid)
+                        _couponMetaRow(
+                            Icons.assignment_return_outlined,
+                            context.tr('退款規則：$refund', 'Refunds: $refund')),
+                      if (c.terms.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(context.tr('條款和條件', 'Terms and conditions'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text(c.terms.trim(),
+                            style: const TextStyle(
+                                color: CgColors.textSecondary, height: 1.45)),
+                      ],
+                      const SizedBox(height: 12),
+                      Text(
+                          context.tr('剩餘數量：$remaining / ${c.total}',
+                              'Remaining: $remaining / ${c.total}'),
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      if (c.total > 0) ...[
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            minHeight: 6,
+                            value: (remaining / c.total).clamp(0.0, 1.0),
+                            backgroundColor: const Color(0xFFF3E6E4),
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                                CgColors.primary),
+                          ),
+                        ),
+                      ],
+                      if (widget.readOnly && (expired || _soldOut)) ...[
+                        const SizedBox(height: 8),
+                        Text(expired
+                            ? context.tr('此優惠已到期', 'This offer has expired')
+                            : context.tr('此優惠已售罄', 'This offer has sold out')),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
-          if (c.isPaid && benefit != c.name && benefit != amount)
-            Text(benefit),
-          if (eligibleCashback)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: DineInCashbackTerms(api: widget.api, payAtStore: !c.isPaid),
-            ),
-          const Divider(height: 24),
-          Text(context.tr('適用分店', 'Valid branches'),
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          if (c.branches.any((branch) => branch.name.isNotEmpty)) ...[
-            for (final branch in c.branches)
-              if (branch.name.isNotEmpty)
-                OfferBranchTile(
-                  api: widget.api,
-                  branch: branch,
-                  onOpenCoupon: widget.readOnly ? null : (coupon) {
-                    Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
-                    ));
-                  },
-                ),
-          ] else
-            Text(c.branchRestricted
-                ? context.tr('只限指定分店，請向商戶確認。', 'Selected branches only. Check with the merchant.')
-                : c.branchScopeKnown
-                    ? context.tr('全線分店適用', 'Valid at all branches')
-                    : context.tr('請向商戶確認適用分店。', 'Check eligible branches with the merchant.')),
-          const SizedBox(height: 8),
-          if (validText != null)
-            Text(context.tr('有效日期：至 $validText', 'Valid until $validText')),
-          if (c.minSpend > 0)
-            Text(context.tr('於本店惠顧滿 ${formatHkd(c.minSpend)}',
-                'Minimum spend ${formatHkd(c.minSpend)}')),
-          if (c.timeSlots.isNotEmpty)
-            Text(context.tr('使用時段：${c.timeSlots.join('、')}',
-                'Use times: ${c.timeSlots.join(', ')}')),
-          if (c.isPaid)
-            Text(context.tr('退款規則：$refund', 'Refunds: $refund')),
-          if (c.terms.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(context.tr('條款和條件', 'Terms and conditions'),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text(c.terms.trim()),
-          ],
-          const SizedBox(height: 8),
-          Text(context.tr('剩餘數量：$remaining / ${c.total}',
-              'Remaining: $remaining / ${c.total}')),
-          if (widget.readOnly && (expired || _soldOut))
-            Text(expired
-                ? context.tr('此優惠已到期', 'This offer has expired')
-                : context.tr('此優惠已售罄', 'This offer has sold out')),
-        ],
+        ),
       ),
     );
   }
+
+  Widget _couponMetaRow(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 16, color: CgColors.primary),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          ],
+        ),
+      );
 }
 
 typedef _SharedCoupon = ({Coupon coupon, String? key});

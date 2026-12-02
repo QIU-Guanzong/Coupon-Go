@@ -854,31 +854,84 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       drawer: _drawer(),
       body: IndexedStack(index: _index, children: [for (var i = 0; i < pages.length; i++) _visited.contains(i) ? pages[i] : const SizedBox.shrink()]),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _index,
-        type: BottomNavigationBarType.fixed,
-        onTap: (i) async {
-          if (i == 2) {
-            _openDiscovery();
-            return;
-          }
-          _selectCustomerTab(i);
-        },
-        items: [
-          BottomNavigationBarItem(icon: Image.asset('assets/images/ic_home.png',height: 24, width: 24), label: context.tr('主頁', 'Home')),
-          BottomNavigationBarItem(
-              icon: Image.asset('assets/images/ic_heart_empty.png',height: 24, width: 24), label: context.tr('收藏', 'Collect')),
-          BottomNavigationBarItem(
-            icon: const Icon(Icons.explore_outlined),
-            label: context.tr('發現', 'Discover'),
-          ),
-          BottomNavigationBarItem(
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: const Border(top: BorderSide(color: Color(0xFFECE2DF))),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 10,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        child: BottomNavigationBar(
+          currentIndex: _index,
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: Colors.white,
+          elevation: 0,
+          selectedItemColor: CgColors.primary,
+          unselectedItemColor: CgColors.textSecondary,
+          selectedFontSize: 12,
+          unselectedFontSize: 11,
+          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
+          onTap: (i) async {
+            if (i == 2) {
+              _openDiscovery();
+              return;
+            }
+            _selectCustomerTab(i);
+          },
+          items: [
+            BottomNavigationBarItem(
+              icon: Image.asset('assets/images/ic_home.png',
+                  height: 24, width: 24, color: CgColors.textSecondary),
+              activeIcon: Image.asset('assets/images/ic_home.png',
+                  height: 24, width: 24, color: CgColors.primary),
+              label: context.tr('主頁', 'Home'),
+            ),
+            BottomNavigationBarItem(
+              icon: Image.asset('assets/images/ic_heart_empty.png',
+                  height: 24, width: 24, color: CgColors.textSecondary),
+              activeIcon: Image.asset('assets/images/ic_heart_empty.png',
+                  height: 24, width: 24, color: CgColors.primary),
+              label: context.tr('收藏', 'Collect'),
+            ),
+            BottomNavigationBarItem(
+              icon: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: CgColors.primary,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: CgColors.primary.withValues(alpha: 0.28),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.explore_rounded,
+                    color: Colors.white, size: 19),
+              ),
+              label: context.tr('發現', 'Discover'),
+            ),
+            BottomNavigationBarItem(
               icon: const Icon(Icons.confirmation_number_outlined),
-              label: context.tr('用券', 'Use coupons')),
-          BottomNavigationBarItem(
-              icon: Image.asset('assets/images/ic_wallet.png',height: 24, width: 24),
-              label: context.tr('我的', 'Me')),
-        ],
+              activeIcon: const Icon(Icons.confirmation_number_rounded),
+              label: context.tr('用券', 'Use coupons'),
+            ),
+            BottomNavigationBarItem(
+              icon: Image.asset('assets/images/ic_wallet.png',
+                  height: 24, width: 24, color: CgColors.textSecondary),
+              activeIcon: Image.asset('assets/images/ic_wallet.png',
+                  height: 24, width: 24, color: CgColors.primary),
+              label: context.tr('我的', 'Me'),
+            ),
+          ],
+        ),
       ),
     );
   }

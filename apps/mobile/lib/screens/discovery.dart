@@ -80,19 +80,103 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               icon: const Icon(Icons.search),
               label: Text(t('搜尋商戶或優惠', 'Search stores and offers')))),
       body: Column(children: [
-        Wrap(alignment: WrapAlignment.spaceEvenly, children: [
-          TextButton(
-              onPressed: () => open(true), child: Text(t('地區', 'Region'))),
-          TextButton(
-              onPressed: () => open(false), child: Text(t('分類', 'Category'))),
-          TextButton(
-              onPressed: () => Navigator.pushNamed(context, '/nearby'),
-              child: Text(t('附近', 'Nearby'))),
-          if (widget.onOpenLimited case final openLimited?)
-            TextButton(
-                onPressed: openLimited,
-                child: Text(t('限時', 'Limited time'))),
-        ]),
+        Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(bottom: BorderSide(color: Color(0xFFEDE4E2))),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1080),
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _filterPill(
+                    label: t('地區', 'Region'),
+                    active: regionPanel == true || area != null,
+                    hasDropdown: true,
+                    onTap: () => open(true),
+                  ),
+                  _filterPill(
+                    label: t('分類', 'Category'),
+                    active: regionPanel == false || category != null,
+                    hasDropdown: true,
+                    onTap: () => open(false),
+                  ),
+                  _filterPill(
+                    label: t('附近', 'Nearby'),
+                    active: false,
+                    icon: Icons.near_me_outlined,
+                    onTap: () => Navigator.pushNamed(context, '/nearby'),
+                  ),
+                  if (widget.onOpenLimited case final openLimited?)
+                    _filterPill(
+                      label: t('限時', 'Limited time'),
+                      active: false,
+                      icon: Icons.access_time,
+                      onTap: openLimited,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (regionPanel == null && (area != null || category != null))
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFFDF7F5),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          if (area != null)
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: const Color(0xFFFFF1F1),
+                              label: Text(area!,
+                                  style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600)),
+                              onDeleted: () => setState(() => area = null),
+                            ),
+                          if (category != null)
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: const Color(0xFFFFF1F1),
+                              label: Text(t('已選分類', 'Category active'),
+                                  style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600)),
+                              onDeleted: () => setState(() => category = null),
+                            ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        area = null;
+                        category = null;
+                      }),
+                      child: Text(t('重設', 'Reset')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (regionPanel != null) ...[
           Expanded(
               child: regionPanel!
@@ -144,13 +228,64 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               ])),
         ] else
           Expanded(
-              child: CouponResults(
-                  key: ValueKey((area, category)),
-                  api: widget.api,
-                  load: () => widget.api
-                      .classification(categoryId: category, area: area),
-                  onOpenCoupon: widget.onOpenCoupon)),
+              child: Center(
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: CouponResults(
+                          key: ValueKey((area, category)),
+                          api: widget.api,
+                          load: () => widget.api
+                              .classification(categoryId: category, area: area),
+                          onOpenCoupon: widget.onOpenCoupon)))),
       ]),
+    );
+  }
+
+  Widget _filterPill({
+    required String label,
+    required bool active,
+    bool hasDropdown = false,
+    IconData? icon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFFFFF1F1) : const Color(0xFFF7F5F4),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: active ? CgColors.primary : const Color(0xFFE6DDD9),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon,
+                  size: 15,
+                  color: active ? CgColors.primary : CgColors.textSecondary),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                color: active ? CgColors.primary : CgColors.textPrimary,
+              ),
+            ),
+            if (hasDropdown) ...[
+              const SizedBox(width: 2),
+              Icon(Icons.keyboard_arrow_down,
+                  size: 16,
+                  color: active ? CgColors.primary : CgColors.textSecondary),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
