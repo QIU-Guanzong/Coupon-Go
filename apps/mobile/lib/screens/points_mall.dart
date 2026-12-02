@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../api_client.dart';
 import '../language.dart';
@@ -21,6 +22,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
   final _searchCtrl = TextEditingController();
   final _pageCtrl = PageController();
   Timer? _searchDebounce;
+  Timer? _bannerTimer;
 
   int? _balance;
   List<Map<String, dynamic>> _featured = [];
@@ -51,10 +53,24 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
   void initState() {
     super.initState();
     _load();
+    final isTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!isTest) {
+      _bannerTimer = Timer.periodic(const Duration(milliseconds: 4500), (_) {
+        if (!mounted || _featured.length <= 1 || !_pageCtrl.hasClients) return;
+        final next = (_bannerPage + 1) % _featured.length;
+        _pageCtrl.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 360),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    }
   }
 
   @override
   void dispose() {
+    _bannerTimer?.cancel();
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     _pageCtrl.dispose();
@@ -230,6 +246,19 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                   ],
                                 ),
                                 actions: [
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Clipboard.setData(
+                                          ClipboardData(text: '$code'));
+                                      showCgToast(
+                                          context,
+                                          context.tr(
+                                              '已複製兌換碼', 'Code copied'));
+                                    },
+                                    icon: const Icon(Icons.copy, size: 16),
+                                    label: Text(
+                                        context.tr('複製兌換碼', 'Copy code')),
+                                  ),
                                   TextButton(
                                     onPressed: () => Navigator.pop(d),
                                     child: Text(context.tr('確定', 'OK')),
@@ -283,8 +312,11 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                 ),
                 padding: EdgeInsets.fromLTRB(
                     8, MediaQuery.paddingOf(context).top + 4, 8, 18),
-                child: Column(
-                  children: [
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: Column(
+                      children: [
                     Row(
                       children: [
                         IconButton(
@@ -508,42 +540,60 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                       ],
                     ],
                   ],
+                    ),
+                  ),
                 ),
               ),
             ),
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-                child: Column(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [
-                          BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2)),
-                        ],
-                      ),
-                      child: TextField(
-                        controller: _searchCtrl,
-                        onChanged: (_) {
-                          _searchDebounce?.cancel();
-                          _searchDebounce = Timer(
-                              const Duration(milliseconds: 300), _load);
-                        },
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search,
-                              color: CgColors.textSecondary),
-                          hintText: t('搜尋心水獎賞', 'Search rewards'),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 980),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                    child: Column(
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.05),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2)),
+                            ],
+                          ),
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (_) {
+                              setState(() {});
+                              _searchDebounce?.cancel();
+                              _searchDebounce = Timer(
+                                  const Duration(milliseconds: 300), _load);
+                            },
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search,
+                                  color: CgColors.textSecondary),
+                              suffixIcon: _searchCtrl.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close,
+                                          size: 18,
+                                          color: CgColors.textSecondary),
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() {});
+                                        _load();
+                                      },
+                                    )
+                                  : null,
+                              hintText: t('搜尋心水獎賞', 'Search rewards'),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 12),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
                     const SizedBox(height: 12),
                     SizedBox(
                       height: 82,
@@ -627,6 +677,8 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                       ),
                     ),
                   ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -660,13 +712,15 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                 ),
               )
             else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-                sliver: SliverLayoutBuilder(
-                  builder: (context, constraints) {
-                    final cols =
-                        constraints.crossAxisExtent >= 700 ? 3 : 2;
-                    return SliverGrid(
+              SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final hPad = ((constraints.crossAxisExtent - 980) / 2)
+                      .clamp(14.0, double.infinity);
+                  final usable = constraints.crossAxisExtent - hPad * 2;
+                  final cols = usable >= 700 ? 3 : 2;
+                  return SliverPadding(
+                    padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24),
+                    sliver: SliverGrid(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: cols,
                         mainAxisSpacing: 10,
@@ -743,14 +797,52 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                                 size: 16,
                                                 color: Color(0xFFE5A910)),
                                             const SizedBox(width: 4),
-                                            Text(
-                                              _fmtPts(cost),
-                                              style: const TextStyle(
-                                                color: CgColors.primary,
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w800,
+                                            Expanded(
+                                              child: Text(
+                                                _fmtPts(cost),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: CgColors.primary,
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontFeatures: [
+                                                    FontFeature.tabularFigures()
+                                                  ],
+                                                ),
                                               ),
                                             ),
+                                            if (_balance != null &&
+                                                _balance! >= cost)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFE8F5E9),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  t('可兌換', 'Ready'),
+                                                  style: const TextStyle(
+                                                      color: Color(0xFF1B5E20),
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700),
+                                                ),
+                                              )
+                                            else
+                                              Text(
+                                                t('剩 ${item['stock_left'] ?? 0}',
+                                                    '${item['stock_left'] ?? 0} left'),
+                                                style: const TextStyle(
+                                                    color:
+                                                        CgColors.textSecondary,
+                                                    fontSize: 10),
+                                              ),
                                           ],
                                         ),
                                       ],
@@ -763,9 +855,9 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                         },
                         childCount: _items.length,
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
           ],
         ),
@@ -836,10 +928,26 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
                         title: Text('${o['title'] ?? ''}'),
                         subtitle: Text(
                             '${t('兌換碼', 'Code')}: ${o['redemption_code'] ?? ''}'),
-                        trailing: Text('-${o['points_spent']} pts',
-                            style: const TextStyle(
-                                color: CgColors.primary,
-                                fontWeight: FontWeight.bold)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('-${o['points_spent']} pts',
+                                style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontWeight: FontWeight.bold)),
+                            IconButton(
+                              tooltip: t('複製兌換碼', 'Copy code'),
+                              icon: const Icon(Icons.copy,
+                                  size: 18, color: CgColors.textSecondary),
+                              onPressed: () {
+                                Clipboard.setData(ClipboardData(
+                                    text: '${o['redemption_code'] ?? ''}'));
+                                showCgToast(
+                                    context, t('已複製兌換碼', 'Code copied'));
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                     );
                   },

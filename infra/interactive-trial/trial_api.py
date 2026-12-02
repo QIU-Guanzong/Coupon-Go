@@ -204,9 +204,18 @@ def _new_session():
                 shift = max(0, int(now) - int(created))
                 # Preserve each sample offer's original duration when the
                 # template has been online longer than its seed validity.
+                existing_tables = {
+                    row[0] for row in dest.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
                 for table, columns in (('coupons', ('valid_from', 'valid_to')),
                                        ('packages', ('valid_from', 'valid_to')),
-                                       ('bargain_campaigns', ('expires_at',))):
+                                       ('bargain_campaigns', ('expires_at',)),
+                                       ('stamp_campaigns', ('valid_to',)),
+                                       ('mall_items', ('valid_to',))):
+                    if table not in existing_tables:
+                        continue
                     for column in columns:
                         dest.execute(f'UPDATE {table} SET {column}=datetime({column}, ?) WHERE {column} IS NOT NULL',
                                      (f'+{shift} seconds',))

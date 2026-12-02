@@ -123,7 +123,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
 
     expect(find.text('Q Point'), findsOneWidget);
-    expect(find.text('5869'), findsOneWidget);
+    expect(find.text('5,869'), findsOneWidget);
     expect(find.text('印花卡'), findsOneWidget);
     expect(find.text('Q Point 商城'), findsOneWidget);
     expect(find.text('商戶加盟'), findsNothing);

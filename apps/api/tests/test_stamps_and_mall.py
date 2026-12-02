@@ -162,3 +162,45 @@ def test_alembic_0034_engagement_tables(tmp_path, monkeypatch):
         } <= tables
     finally:
         eng.dispose()
+
+
+def test_seed_grants_5869_qpoints_idempotently(tmp_path):
+    from app.deps import points_balance
+    from app.seed_hk_showcase import seed_engagement_showcase
+
+    db_path = tmp_path / "pts.db"
+    engine = create_engine(
+        f"sqlite:///{db_path}", connect_args={"check_same_thread": False}
+    )
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    try:
+        with SessionLocal() as db:
+            seed(db)
+            seed_showcase(db)
+            seed_hk_showcase(db)
+            cust = db.query(models.User).filter_by(email="demo@coupon-go.example").one()
+            assert points_balance(db, cust.id) == 5869
+            seed_engagement_showcase(db)
+            db.commit()
+            assert points_balance(db, cust.id) == 5869
+    finally:
+        engine.dispose()
+
+
+def test_batch_serializers_match_single_item_output(client_and_db):
+    from app.models_packages import Package
+    from app.serializers import coupon_out, coupons_out_batch
+    from app.serializers_packages import package_out, packages_out_batch
+
+    _, _, SessionLocal = client_and_db
+    with SessionLocal() as db:
+        pkgs = db.query(Package).order_by(Package.id).all()
+        assert len(pkgs) >= 20
+        assert packages_out_batch(db, pkgs) == [package_out(db, p) for p in pkgs]
+
+        coupons = db.query(models.Coupon).order_by(models.Coupon.id).limit(25).all()
+        assert len(coupons) >= 10
+        assert coupons_out_batch(db, coupons, lat=22.28, lng=114.17) == [
+            coupon_out(db, c, lat=22.28, lng=114.17) for c in coupons
+        ]

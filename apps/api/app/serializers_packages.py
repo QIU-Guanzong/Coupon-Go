@@ -1,6 +1,7 @@
 """Serializers for line C (packages / orders / payments / refunds)."""
 import json
 
+from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -153,6 +154,220 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
         "stackable": stackable,
         "per_user_limit": per_user_limit,
     }
+
+
+def _review_out_with_name(r: Review, user_name: str) -> dict:
+    return {
+        "id": r.id, "user_id": r.user_id,
+        "user_name": user_name,
+        "shop_id": r.shop_id, "redemption_id": r.redemption_id,
+        "wallet_item_id": r.wallet_item_id,
+        "taste": r.taste, "ambience": r.ambience, "service": r.service,
+        "overall": r.overall, "content": r.content or "",
+        "images": r.images_list, "tags": r.tags_list,
+        "points_given": r.points_given,
+        "counts_toward_rating": r.counts_toward_rating,
+        "status": r.status, "reply_text": r.reply_text or "",
+        "replied_at": r.replied_at, "created_at": r.created_at,
+    }
+
+
+def packages_out_batch(
+    db: Session, packages: list[Package], user_id: int | None = None
+) -> list[dict]:
+    """Batch version of package_out: ~7 SQL queries instead of ~12*N."""
+    if not packages:
+        return []
+    pkg_ids = [p.id for p in packages]
+    shop_ids = {p.shop_id for p in packages if p.shop_id is not None}
+
+    shops_by_id = {
+        s.id: s
+        for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()
+    } if shop_ids else {}
+
+    coupons_by_pkg: dict[int, list[models.Coupon]] = {pid: [] for pid in pkg_ids}
+    for c in (
+        db.query(models.Coupon)
+        .filter(models.Coupon.package_id.in_(pkg_ids),
+                models.Coupon.kind == "package")
+        .order_by(models.Coupon.id)
+        .all()
+    ):
+        coupons_by_pkg[c.package_id].append(c)
+
+    resolved_coupons: dict[int, models.Coupon | None] = {}
+    coupon_ids = []
+    for p in packages:
+        rows = coupons_by_pkg.get(p.id, [])
+        current = [row for row in rows if row.is_package_template is True]
+        if len(current) == 1:
+            if current[0].shop_id != p.shop_id:
+                raise HTTPException(409, "套餐券商戶資料需要人工核對")
+            resolved_coupons[p.id] = current[0]
+            coupon_ids.append(current[0].id)
+        elif len(current) > 1:
+            raise HTTPException(409, "套餐券模板需要人工核對")
+        else:
+            legacy = [row for row in rows if row.is_package_template is None]
+            if len(legacy) == 1:
+                if legacy[0].shop_id != p.shop_id:
+                    raise HTTPException(409, "歷史套餐券商戶資料需要人工核對")
+                resolved_coupons[p.id] = legacy[0]
+                coupon_ids.append(legacy[0].id)
+            elif len(legacy) > 1:
+                raise HTTPException(409, "歷史套餐券模板需要人工核對")
+            else:
+                resolved_coupons[p.id] = None
+
+    cb_by_coupon: dict[int, set[int]] = {}
+    if coupon_ids:
+        for cid, bid in (
+            db.query(models.CouponBranch.coupon_id, models.CouponBranch.branch_id)
+            .filter(models.CouponBranch.coupon_id.in_(coupon_ids))
+            .all()
+        ):
+            cb_by_coupon.setdefault(cid, set()).add(bid)
+
+    branches_by_shop: dict[int, list] = {}
+    if shop_ids:
+        for b in (
+            db.query(models.Branch)
+            .filter(models.Branch.shop_id.in_(shop_ids))
+            .order_by(models.Branch.id)
+            .all()
+        ):
+            branches_by_shop.setdefault(b.shop_id, []).append(b)
+
+    ratings_by_shop = {
+        r.shop_id: {
+            "shop_id": r.shop_id,
+            "overall": r.overall,
+            "taste": r.taste,
+            "ambience": r.ambience,
+            "service": r.service,
+            "review_count": r.review_count,
+            "updated_at": r.updated_at,
+        }
+        for r in db.query(ShopRating).filter(ShopRating.shop_id.in_(shop_ids)).all()
+    } if shop_ids else {}
+
+    reviews_by_shop: dict[int, list[Review]] = {}
+    reviewer_ids: set[int] = set()
+    if shop_ids:
+        for rev in (
+            db.query(Review)
+            .filter(Review.shop_id.in_(shop_ids), Review.status == "visible")
+            .order_by(Review.created_at.desc(), Review.id.desc())
+            .all()
+        ):
+            bucket = reviews_by_shop.setdefault(rev.shop_id, [])
+            if len(bucket) < 5:
+                bucket.append(rev)
+                if rev.user_id is not None:
+                    reviewer_ids.add(rev.user_id)
+
+    reviewers_by_id = {
+        uid: (uname or "")
+        for uid, uname in db.query(models.User.id, models.User.name)
+        .filter(models.User.id.in_(reviewer_ids)).all()
+    } if reviewer_ids else {}
+
+    sold_by_pkg = {
+        pid: int(total or 0)
+        for pid, total in (
+            db.query(Order.package_id, func.coalesce(func.sum(Order.quantity), 0))
+            .filter(Order.package_id.in_(pkg_ids),
+                    Order.payment_status == "paid",
+                    Order.refund_status != "refunded")
+            .group_by(Order.package_id)
+            .all()
+        )
+    }
+
+    reserved_by_pkg: dict[int, int] = {}
+    if user_id is not None:
+        reserved_by_pkg = {
+            pid: int(total or 0)
+            for pid, total in (
+                db.query(Order.package_id, func.coalesce(func.sum(Order.quantity), 0))
+                .filter(Order.user_id == user_id,
+                        Order.package_id.in_(pkg_ids),
+                        Order.payment_status.in_(("pending", "paid")),
+                        Order.refund_status != "refunded")
+                .group_by(Order.package_id)
+                .all()
+            )
+        }
+
+    out = []
+    for p in packages:
+        shop = shops_by_id.get(p.shop_id)
+        original = float(p.original_price or 0)
+        price = float(p.package_price or 0)
+        save = max(0.0, original - price)
+        rules = _parse_json(p.usage_rules, {})
+        if not isinstance(rules, dict):
+            rules = {}
+        coupon = resolved_coupons.get(p.id)
+        images: list[str] = []
+        for src in (coupon.image if coupon else "", shop.image if shop else ""):
+            if src and src not in images:
+                images.append(src)
+        shop_branches = branches_by_shop.get(p.shop_id, [])
+        assigned = cb_by_coupon.get(coupon.id) if coupon else None
+        branches = [b for b in shop_branches if b.id in assigned] if assigned else shop_branches
+        try:
+            per_user_limit = int(rules["per_user_limit"])
+            reserved = reserved_by_pkg.get(p.id, 0) if user_id is not None else 0
+            limit_remaining = max(0, min(p.stock_left, per_user_limit - reserved))
+        except (KeyError, TypeError, ValueError):
+            per_user_limit = None
+            limit_remaining = p.stock_left
+        time_slots = rules.get("time_slots") or []
+        if not isinstance(time_slots, list):
+            time_slots = []
+        time_slots = [str(t) for t in time_slots]
+        stackable = rules.get("stackable")
+        latest = reviews_by_shop.get(p.shop_id, [])
+        out.append({
+            "id": p.id,
+            "package_id": p.id,
+            "shop_id": p.shop_id,
+            "shop_name": shop.name if shop else "",
+            "name": p.name,
+            "name_en": p.name_en or "",
+            "items": _parse_json(p.items, []),
+            "person_count": p.person_count,
+            "original_price": original,
+            "package_price": price,
+            "cashback_eligible": bool(
+                shop and shop.is_approved and coupon and p.status == "active"
+                and dinein_offer_eligible(p.package_price)),
+            "save_amount": round(save, 2),
+            "save_percent": round(save / original * 100, 1) if original else 0,
+            "valid_from": p.valid_from,
+            "valid_to": p.valid_to,
+            "usage_rules": rules,
+            "stock_total": p.stock_total,
+            "stock_left": p.stock_left,
+            "sold_count": sold_by_pkg.get(p.id, 0),
+            "refund_policy": p.refund_policy,
+            "refund_policy_text": REFUND_POLICY_TEXT.get(p.refund_policy, ""),
+            "status": p.status,
+            "images": images,
+            "branches": [_branch_out(b) for b in branches],
+            "rating": ratings_by_shop.get(p.shop_id),
+            "latest_reviews": [
+                _review_out_with_name(r, reviewers_by_id.get(r.user_id, ""))
+                for r in latest
+            ],
+            "limit_remaining": limit_remaining,
+            "time_slots": time_slots,
+            "stackable": stackable,
+            "per_user_limit": per_user_limit,
+        })
+    return out
 
 
 def payment_out(pay: Payment) -> dict:

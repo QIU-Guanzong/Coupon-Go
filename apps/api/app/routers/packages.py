@@ -57,7 +57,7 @@ from ..payments_gateway import (
     retrieve_payment_intent, retrieve_refund, verify_webhook_signature,
 )
 from ..serializers_packages import (
-    order_out, package_out, payment_out, purchase_allowance, refund_out,
+    order_out, package_out, packages_out_batch, payment_out, purchase_allowance, refund_out,
 )
 from .. import schemas_packages as sp
 
@@ -615,7 +615,7 @@ def vendor_package_workspace(
     packages = (db.query(Package).filter(Package.shop_id.in_(shop_ids))
                 .order_by(Package.id.desc()).all()) if shop_ids else []
     return {"shops": [{"id": shop.id, "name": shop.name} for shop in shops],
-            "packages": [package_out(db, package) for package in packages]}
+            "packages": packages_out_batch(db, packages)}
 
 
 @router.get("/packages")
@@ -628,7 +628,7 @@ def list_packages(shop_id: int = Query(None),
     if status:
         query = query.filter(Package.status == status)
     packages = query.order_by(Package.id).all()
-    return {"packages": [package_out(db, p) for p in packages]}
+    return {"packages": packages_out_batch(db, packages)}
 
 
 @router.get("/package-details")

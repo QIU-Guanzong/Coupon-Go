@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../api_client.dart';
 import '../language.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
+import 'account.dart' show openClaimedCouponWallet;
 
 /// 印花卡列表頁（對齊概念圖 3 & 4）：進行中/已完成切換、貓爪/禮盒印花進度條、換領記錄。
 class StampCardsScreen extends StatefulWidget {
@@ -79,33 +81,36 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                 ),
                 padding: EdgeInsets.fromLTRB(
                     8, MediaQuery.paddingOf(context).top + 4, 14, 18),
-                child: Column(
-                  children: [
-                    Row(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 920),
+                    child: Column(
                       children: [
-                        IconButton(
-                          icon: const Icon(Icons.arrow_back_ios_new,
-                              color: Colors.white),
-                          onPressed: () => Navigator.of(context).maybePop(),
+                        Row(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.arrow_back_ios_new,
+                                  color: Colors.white),
+                              onPressed: () => Navigator.of(context).maybePop(),
+                            ),
+                            Expanded(
+                              child: Text(
+                                t('印花卡', 'Stamp Cards'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            Image.asset(
+                              'assets/images/qbot_peeking.png',
+                              height: 44,
+                              errorBuilder: (_, __, ___) =>
+                                  const SizedBox(width: 44),
+                            ),
+                          ],
                         ),
-                        Expanded(
-                          child: Text(
-                            t('印花卡', 'Stamp Cards'),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Image.asset(
-                          'assets/images/img_logo_cropped.png',
-                          height: 36,
-                          errorBuilder: (_, __, ___) =>
-                              const SizedBox(width: 36),
-                        ),
-                      ],
-                    ),
                     const SizedBox(height: 8),
                     Container(
                       margin: const EdgeInsets.symmetric(horizontal: 8),
@@ -160,31 +165,38 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                       ),
                     ),
                   ],
+                    ),
+                  ),
                 ),
               ),
             ),
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _TabPill(
-                        label:
-                            '${t('進行中', 'In progress')} (${_inProgress.length})',
-                        selected: !_showCompleted,
-                        onTap: () => setState(() => _showCompleted = false),
-                      ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _TabPill(
+                            label:
+                                '${t('進行中', 'In progress')} (${_inProgress.length})',
+                            selected: !_showCompleted,
+                            onTap: () => setState(() => _showCompleted = false),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _TabPill(
+                            label: '${t('已完成', 'Completed')} (${_completed.length})',
+                            selected: _showCompleted,
+                            onTap: () => setState(() => _showCompleted = true),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _TabPill(
-                        label: '${t('已完成', 'Completed')} (${_completed.length})',
-                        selected: _showCompleted,
-                        onTap: () => setState(() => _showCompleted = true),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -214,49 +226,76 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
                     final card = list[index];
-                    return _StampCardSummary(
-                      card: card,
-                      onTap: () =>
-                          _openDetail((card['campaign_id'] as num).toInt()),
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 920),
+                        child: _StampCardSummary(
+                          card: card,
+                          onTap: () =>
+                              _openDetail((card['campaign_id'] as num).toInt()),
+                        ),
+                      ),
                     );
                   },
                   childCount: list.length,
                 ),
               ),
             SliverToBoxAdapter(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFB71C1C), Color(0xFFE05248)],
-                  ),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(t('更多印花獎賞', 'More Stamp Rewards'),
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 4),
-                          Text(
-                            t('發掘更多合作商戶，賺取印花！',
-                                'Discover partner shops and earn stamps!'),
-                            style: const TextStyle(
-                                color: Colors.white70, fontSize: 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pushNamed('/nearby'),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFB71C1C), Color(0xFFE05248)],
                           ),
-                        ],
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(t('更多印花獎賞', 'More Stamp Rewards'),
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    t('發掘更多合作商戶，賺取印花！',
+                                        'Discover partner shops and earn stamps!'),
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.card_giftcard,
+                                color: Color(0xFFFFD54F), size: 32),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.chevron_right,
+                                  color: Colors.white, size: 20),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const Icon(Icons.card_giftcard,
-                        color: Color(0xFFFFD54F), size: 34),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -441,7 +480,7 @@ class _StampCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final child = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -457,6 +496,14 @@ class _StampCircle extends StatelessWidget {
         size: size * 0.56,
         color: filled ? Colors.white : const Color(0xFFBDB3B3),
       ),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: filled ? 0.85 : 1.0, end: 1.0),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutBack,
+      builder: (_, s, w) => Transform.scale(scale: s, child: w),
+      child: child,
     );
   }
 }
@@ -552,11 +599,31 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
     final canClaim = status == 'completed' ||
         (collected >= target && status != 'claimed');
 
+    final walletItemId = (c['reward_wallet_item_id'] as num?)?.toInt();
+    final remaining = (target - collected).clamp(0, target);
+
     return Scaffold(
       backgroundColor: const Color(0xFFFDF7F5),
-      appBar: AppBar(title: Text(t('印花卡詳情', 'Stamp Card Detail'))),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 96),
+      appBar: AppBar(
+        title: Text(t('印花卡詳情', 'Stamp Card Detail')),
+        actions: [
+          IconButton(
+            tooltip: t('分享印花卡', 'Share stamp card'),
+            icon: const Icon(Icons.ios_share_outlined),
+            onPressed: () {
+              final text =
+                  '${c['shop_name'] ?? ''} · ${c['title'] ?? ''}：${c['rule_text'] ?? ''}，集齊 $target 個換領 ${c['reward_title'] ?? ''}';
+              Clipboard.setData(ClipboardData(text: text));
+              showCgToast(context, t('已複製印花卡優惠資訊', 'Stamp card info copied'));
+            },
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 96),
         children: [
           SizedBox(
             height: 150,
@@ -641,6 +708,26 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
                     style: const TextStyle(
                         fontSize: 15, fontWeight: FontWeight.bold),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    status == 'claimed'
+                        ? t('已換領優惠券，可隨時到卡包出示使用',
+                            'Reward claimed and ready in Q Wallet')
+                        : remaining == 0
+                            ? t('已集齊全部印花！立即換領優惠券',
+                                'All stamps collected! Claim your reward now')
+                            : t('尚差 $remaining 個印花即可換領獎賞',
+                                '$remaining more stamp(s) to unlock reward'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: remaining == 0
+                          ? CgColors.success
+                          : CgColors.textSecondary,
+                      fontWeight: remaining == 0
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -705,31 +792,55 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
           ),
         ],
       ),
+        ),
+      ),
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            height: 48,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    status == 'claimed' ? Colors.grey : CgColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24)),
-              ),
-              onPressed: (_busy || status == 'claimed')
-                  ? null
-                  : (canClaim ? _claim : _earn),
-              icon: Icon(canClaim ? Icons.card_giftcard : Icons.qr_code_scanner),
-              label: Text(
-                status == 'claimed'
-                    ? t('已換領獎賞', 'Reward claimed')
-                    : canClaim
-                        ? t('立即換領優惠券', 'Claim reward')
-                        : t('掃描收據賺印花', 'Scan receipt for stamp'),
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 920),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: (status == 'claimed' && walletItemId == null)
+                        ? Colors.grey
+                        : CgColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24)),
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : status == 'claimed'
+                          ? (walletItemId != null
+                              ? () => openClaimedCouponWallet(
+                                    context,
+                                    widget.api,
+                                    walletItemId: walletItemId,
+                                  )
+                              : null)
+                          : (canClaim ? _claim : _earn),
+                  icon: Icon(status == 'claimed'
+                      ? Icons.confirmation_number_outlined
+                      : canClaim
+                          ? Icons.card_giftcard
+                          : Icons.qr_code_scanner),
+                  label: Text(
+                    status == 'claimed'
+                        ? (walletItemId != null
+                            ? t('前往卡包查看優惠券', 'View coupon in Q Wallet')
+                            : t('已換領獎賞', 'Reward claimed'))
+                        : canClaim
+                            ? t('立即換領優惠券', 'Claim reward')
+                            : t('掃描收據賺印花', 'Scan receipt for stamp'),
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                ),
               ),
             ),
           ),

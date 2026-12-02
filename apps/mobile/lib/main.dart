@@ -362,20 +362,95 @@ class _CouponGoAppState extends State<CouponGoApp> {
   }
 }
 
-/// Splash: original splash.gif, ~3.1s, full screen.
+/// Seamless splash matching web/index.html #launch so startup has zero grey flicker.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: CgColors.pageBg,
+    final isTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final animate = !isTest && !reduced;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -0.24),
+          radius: 1.0,
+          colors: [Color(0xFFFFFDFB), Color(0xFFFDF7F5), Color(0xFFF7EBE8)],
+        ),
+      ),
       child: Center(
-        child: Text('Coupon GO!', style: TextStyle(
-          inherit: false, fontFamily: 'Roboto', color: CgColors.primary,
-          fontSize: 32, fontWeight: FontWeight.w800,
-          fontStyle: FontStyle.italic, letterSpacing: -1,
-        )),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: const Color(0xFFF7D47A).withValues(alpha: 0.85),
+                      width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFB31B1B).withValues(alpha: 0.14),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.all(10),
+                child: Image.asset(
+                  'assets/images/img_logo_cropped.png',
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.pets,
+                      color: CgColors.primary, size: 36),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Coupon GO!',
+                style: TextStyle(
+                  inherit: false,
+                  fontFamily: 'Roboto',
+                  color: Color(0xFFC8232C),
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  fontStyle: FontStyle.italic,
+                  letterSpacing: -0.6,
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: 168,
+                height: 4,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: animate ? null : 0.65,
+                    backgroundColor:
+                        const Color(0xFFC8232C).withValues(alpha: 0.14),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                        Color(0xFFD63228)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '正在載入香港本地優惠…',
+                style: TextStyle(
+                  inherit: false,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF7C6765),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

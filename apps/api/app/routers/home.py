@@ -15,7 +15,8 @@ from ..branch_catalog import (coupon_applies_to_branch, live_coupons, live_packa
                               package_applies_to_branch)
 from ..database import get_db
 from ..deps import get_current_user, get_optional_user
-from ..serializers import coupon_branches_out, coupon_out, coupon_time_slots, shop_out, wallet_item_summary
+from ..serializers import (coupon_branches_out, coupon_out, coupon_time_slots,
+                           coupons_out_batch, shop_out, wallet_item_summary)
 from ..serializers_packages import package_out
 from ..timeutil import utcnow as _now
 from .nearby import published_shops
@@ -48,10 +49,16 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
     # caller sent a location (both lat and lng); otherwise null.
     has_loc = lat is not None and lng is not None
     loc = (lat, lng) if has_loc else (None, None)
-    rendered_coupons = {}
+    unique_coupons = []
+    seen_ids = set()
     for coupon in (*popular, *week, *recommended, *limited):
-        if coupon.id not in rendered_coupons:
-            rendered_coupons[coupon.id] = coupon_out(db, coupon, lat=loc[0], lng=loc[1])
+        if coupon.id not in seen_ids:
+            seen_ids.add(coupon.id)
+            unique_coupons.append(coupon)
+    rendered_coupons = {
+        row["id"]: row
+        for row in coupons_out_batch(db, unique_coupons, lat=loc[0], lng=loc[1])
+    }
     return {
         "banners": [
             {"image": "assets/images/bg_main.png", "title": "全新優惠券平台",
@@ -96,25 +103,25 @@ def get_classification(category_id: int = None, area: str = None,
             or_(models.Area.id.in_(region_ids), models.Area.parent_id.in_(region_ids))
         )
         q = q.filter(models.Coupon.shop_id.in_(shop_ids))
-    return {"coupons": [coupon_out(db, c) for c in q.all()]}
+    return {"coupons": coupons_out_batch(db, q.all())}
 
 
 @router.get("/get-limited-time-coupons")
 def get_limited_time(db: Session = Depends(get_db)):
     q = _active_coupons(db).filter(models.Coupon.is_limited_time.is_(True))
-    return {"coupons": [coupon_out(db, c) for c in q.all()]}
+    return {"coupons": coupons_out_batch(db, q.all())}
 
 
 @router.get("/get-most-people-grab")
 def get_most_grab(db: Session = Depends(get_db)):
     q = _active_coupons(db).order_by(models.Coupon.downloads.desc())
-    return {"coupons": [coupon_out(db, c) for c in q.all()]}
+    return {"coupons": coupons_out_batch(db, q.all())}
 
 
 @router.get("/recomandation-coupons")
 def get_recommended(db: Session = Depends(get_db)):
     q = _active_coupons(db).order_by(models.Coupon.id)
-    return {"coupons": [coupon_out(db, c) for c in q.all()]}
+    return {"coupons": coupons_out_batch(db, q.all())}
 
 
 @router.get("/get-used-merchents-shop")

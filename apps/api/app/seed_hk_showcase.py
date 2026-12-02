@@ -551,6 +551,8 @@ MALL_SHOWCASE_ITEMS = [
      4800000, 1, "精選", "assets/images/mall-tesla-model3.jpg", True),
     ("珍珠奶茶（大杯）", "Bubble Milk Tea (Large)", "指定台式飲品門市換領", "food",
      1200, 100, "熱門", "assets/images/mall-bubble-tea.jpg", False),
+    ("手沖精品咖啡雙人券", "Pour-Over Coffee Pair", "慢活咖啡館門市換領", "food",
+     1800, 60, "", "assets/images/mvp-offer-cappuccino-pair.jpg", False),
     ("Apple AirPods 4", "Apple AirPods 4", "原廠行貨一年保養", "digital",
      28000, 15, "精選", "assets/images/mall-airpods-4.jpg", True),
     ("Philips 健康空氣炸鍋", "Philips Airfryer", "家電生活熱換之選", "home",
@@ -563,8 +565,9 @@ MALL_SHOWCASE_ITEMS = [
 
 
 def seed_engagement_showcase(db):
-    """Idempotently seed Q Point Mall rewards and Stamp Card campaigns."""
-    from .models_engagement import MallItem, StampCampaign, StampEvent, UserStampCard
+    """Idempotently seed Q Point Mall rewards, Stamp Card campaigns, and initial customer Q Points."""
+    from .deps import add_points, points_balance
+    from .models_engagement import MallItem, MallOrder, StampCampaign, StampEvent, UserStampCard
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     for title, title_en, sub, cat, pts, stock, badge, img, featured in MALL_SHOWCASE_ITEMS:
@@ -602,6 +605,14 @@ def seed_engagement_showcase(db):
     demo_customer = db.query(models.User).filter_by(
         email="demo@coupon-go.example"
     ).first()
+    if demo_customer is not None:
+        has_mall_order = (
+            db.query(MallOrder.id).filter_by(user_id=demo_customer.id).first()
+            is not None
+        )
+        cur_bal = points_balance(db, demo_customer.id)
+        if not has_mall_order and cur_bal < 5869:
+            add_points(db, demo_customer.id, 5869 - cur_bal, "welcome_bonus")
 
     for shop_en, title, rule, target, reward, cover, days, initial_stamps in stamp_specs:
         shop = db.query(models.Shop).filter_by(name_en=shop_en).first()

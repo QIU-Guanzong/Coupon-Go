@@ -352,133 +352,177 @@ class _HomeScreenState extends State<HomeScreen> {
                         end: Alignment.bottomCenter,
                       ),
                     ),
-                    child: Stack(
-                      clipBehavior: Clip.none,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                              child: SizedBox(
-                                height: 54,
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: InkWell(
-                                    onTap: () => Navigator.of(context)
-                                        .pushNamed('/points-mall'),
-                                    borderRadius: BorderRadius.circular(18),
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1080),
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                                  child: SizedBox(
+                                    height: 54,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: InkWell(
+                                        onTap: () => Navigator.of(context)
+                                            .pushNamed('/points-mall'),
+                                        borderRadius: BorderRadius.circular(18),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.10),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Text(
+                                                'Q Point',
+                                                style: TextStyle(
+                                                    fontSize: 12,
+                                                    color:
+                                                        CgColors.textSecondary,
+                                                    fontWeight:
+                                                        FontWeight.w600),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              if (_pointsBalance != null)
+                                                TweenAnimationBuilder<double>(
+                                                  tween: Tween(
+                                                      end: _pointsBalance!
+                                                          .toDouble()),
+                                                  duration: MediaQuery
+                                                          .disableAnimationsOf(
+                                                              context)
+                                                      ? Duration.zero
+                                                      : const Duration(
+                                                          milliseconds: 360),
+                                                  builder: (_, val, __) => Text(
+                                                    _fmtHomePoints(val.round()),
+                                                    style: const TextStyle(
+                                                        fontSize: 16,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: CgColors.primary,
+                                                        fontFeatures: [
+                                                          FontFeature
+                                                              .tabularFigures()
+                                                        ]),
+                                                  ),
+                                                )
+                                              else
+                                                Text(
+                                                  context.tr('兌換', 'Mall'),
+                                                  style: const TextStyle(
+                                                      fontSize: 16,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: CgColors.primary),
+                                                ),
+                                              const SizedBox(width: 4),
+                                              const Icon(Icons.monetization_on,
+                                                  size: 18,
+                                                  color: Color(0xFFE5A910)),
+                                              const SizedBox(width: 2),
+                                              const Icon(Icons.chevron_right,
+                                                  size: 16,
+                                                  color:
+                                                      CgColors.textSecondary),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  right: 20,
+                                  top: 4,
+                                  child: GestureDetector(
+                                    onTap: _openQbot,
+                                    child: Semantics(
+                                      button: true,
+                                      label: context.tr('問 Q仔', 'Ask Q仔'),
+                                      child: Image.asset(
+                                        'assets/images/qbot_peeking.png',
+                                        height: 70,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) =>
+                                            const SizedBox(),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Container(
+                          decoration: const BoxDecoration(
+                            color: CgColors.pageBg,
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(24),
+                            ),
+                          ),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1080),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                                child: Semantics(
+                                  button: true,
+                                  label: context.tr(
+                                      '搜尋商戶或優惠', 'Search stores and offers'),
+                                  child: GestureDetector(
+                                    onTap: widget.onOpenSearch,
                                     child: Container(
+                                      height: 44,
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 8),
+                                          horizontal: 14),
                                       decoration: BoxDecoration(
                                         color: Colors.white,
-                                        borderRadius: BorderRadius.circular(18),
+                                        borderRadius: BorderRadius.circular(22),
                                         boxShadow: [
                                           BoxShadow(
                                             color: Colors.black
-                                                .withValues(alpha: 0.10),
+                                                .withValues(alpha: 0.08),
                                             blurRadius: 8,
                                             offset: const Offset(0, 2),
                                           ),
                                         ],
                                       ),
                                       child: Row(
-                                        mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Text(
-                                            'Q Point',
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                color: CgColors.textSecondary,
-                                                fontWeight: FontWeight.w600),
-                                          ),
+                                          const Icon(Icons.search,
+                                              color: CgColors.textSecondary),
                                           const SizedBox(width: 8),
                                           Text(
-                                            _pointsBalance != null
-                                                ? '$_pointsBalance'
-                                                : context.tr('兌換', 'Mall'),
-                                            style: const TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w800,
-                                                color: CgColors.primary),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          const Icon(Icons.monetization_on,
-                                              size: 18,
-                                              color: Color(0xFFE5A910)),
-                                          const SizedBox(width: 2),
-                                          const Icon(Icons.chevron_right,
-                                              size: 16,
-                                              color: CgColors.textSecondary),
+                                              context.tr('搜尋商戶或優惠',
+                                                  'Search stores and offers'),
+                                              style: const TextStyle(
+                                                  color:
+                                                      CgColors.textSecondary)),
                                         ],
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                            Container(
-                              decoration: const BoxDecoration(
-                                color: CgColors.pageBg,
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(24),
-                                ),
-                              ),
-                              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                              child: Semantics(
-                                button: true,
-                                label: context.tr(
-                                    '搜尋商戶或優惠', 'Search stores and offers'),
-                                child: GestureDetector(
-                                  onTap: widget.onOpenSearch,
-                                  child: Container(
-                                    height: 44,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 14),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(22),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.08),
-                                          blurRadius: 8,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.search,
-                                            color: CgColors.textSecondary),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                            context.tr('搜尋商戶或優惠',
-                                                'Search stores and offers'),
-                                            style: const TextStyle(
-                                                color: CgColors.textSecondary)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Positioned(
-                          right: 20,
-                          top: 4,
-                          child: GestureDetector(
-                            onTap: _openQbot,
-                            child: Semantics(
-                              button: true,
-                              label: context.tr('問 Q仔', 'Ask Q仔'),
-                              child: Image.asset(
-                                'assets/images/qbot_peeking.png',
-                                height: 70,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const SizedBox(),
                               ),
                             ),
                           ),
@@ -486,6 +530,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                   // 概念圖 5 五大高頻入口（已移除「商戶加盟」與「定位」）
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
@@ -646,9 +696,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       }).toList(),
                     ),
                   ),
-                  SectionHeader(title: _area == '全部地區'
-                      ? context.tr('熱門優惠', 'Popular offers')
-                      : context.tr('區內優惠', 'Offers in this region')),
+                  SectionHeader(
+                      title: _area == '全部地區'
+                          ? context.tr('熱門優惠', 'Popular offers')
+                          : context.tr('區內優惠', 'Offers in this region'),
+                      onViewAll: _openPackageList),
                   if (_areaPending)
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 16),
@@ -879,6 +931,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       );
                     }),
                   const SizedBox(height: 24),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -889,7 +945,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _HomeQuickAction extends StatelessWidget {
+String _fmtHomePoints(int v) {
+  final s = v.toString();
+  return s.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+}
+
+class _HomeQuickAction extends StatefulWidget {
   const _HomeQuickAction({
     required this.icon,
     required this.label,
@@ -903,38 +964,55 @@ class _HomeQuickAction extends StatelessWidget {
   final bool highlight;
 
   @override
+  State<_HomeQuickAction> createState() => _HomeQuickActionState();
+}
+
+class _HomeQuickActionState extends State<_HomeQuickAction> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 64,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: highlight ? CgColors.primary : const Color(0xFFFFF3F1),
-                borderRadius: BorderRadius.circular(15),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.93 : 1.0,
+        duration: const Duration(milliseconds: 130),
+        curve: Curves.easeOut,
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: SizedBox(
+            width: 68,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: widget.highlight
+                        ? CgColors.primary
+                        : const Color(0xFFFFF3F1),
+                    borderRadius: BorderRadius.circular(15),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.05),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: Icon(
-                icon,
-                color: highlight ? Colors.white : CgColors.primary,
-                size: 24,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
+                  child: Icon(
+                    widget.icon,
+                    color: widget.highlight ? Colors.white : CgColors.primary,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  widget.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -944,7 +1022,9 @@ class _HomeQuickAction extends StatelessWidget {
                 color: CgColors.textPrimary,
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

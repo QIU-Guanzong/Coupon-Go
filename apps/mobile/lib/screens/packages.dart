@@ -68,11 +68,19 @@ class _PackageListScreenState extends State<PackageListScreen> {
   List<Package> _items = [];
   bool _loading = true;
   bool _error = false;
+  int _partyFilter = 0; // 0=all, 1=1人, 2=2人, 4=4人+
+  final _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -95,8 +103,117 @@ class _PackageListScreenState extends State<PackageListScreen> {
     }
   }
 
+  List<Package> get _filtered {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    return _items.where((p) {
+      if (_partyFilter == 1 && p.personCount != 1) return false;
+      if (_partyFilter == 2 && p.personCount != 2) return false;
+      if (_partyFilter == 4 && p.personCount < 4) return false;
+      if (q.isNotEmpty) {
+        final hay = '${p.name} ${p.shopName}'.toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Widget _buildPackageCard(Package p) {
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => PackageDetailScreen(api: widget.api, packageId: p.id))),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 82,
+                  height: 72,
+                  child: p.images.isEmpty
+                      ? const ColoredBox(
+                          color: CgColors.statusAttentionBg,
+                          child: Icon(Icons.restaurant_menu,
+                              color: CgColors.primary))
+                      : CatalogPhoto(url: p.images.first),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(p.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${p.shopName} · ${p.personCount} 人用 · 已售 ${p.soldCount}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: CgColors.textSecondary, fontSize: 12),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Text(
+                          formatHkd(p.packagePrice),
+                          style: const TextStyle(
+                            color: CgColors.primary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          formatHkd(p.originalPrice),
+                          style: const TextStyle(
+                            decoration: TextDecoration.lineThrough,
+                            color: CgColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                        if (p.savePercent >= 1) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: CgColors.statusAttentionBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '省 ${p.savePercent.toStringAsFixed(0)}%',
+                              style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visible = _filtered;
     return Scaffold(
       appBar: AppBar(title: const Text('套餐')),
       body: _loading
@@ -111,48 +228,120 @@ class _PackageListScreenState extends State<PackageListScreen> {
                     )
                   : RefreshIndicator(
                       onRefresh: _load,
-                      child: ListView.builder(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _items.length,
-                        itemBuilder: (_, i) {
-                          final p = _items[i];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            child: ListTile(
-                              leading: p.images.isEmpty ? const Icon(Icons.restaurant_menu, color: CgColors.primary)
-                                  : SizedBox(width: 64, height: 56, child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(6), child: CatalogPhoto(url: p.images.first))),
-                              title: Text(p.name),
-                              subtitle: Text(
-                                  '${p.shopName} · ${p.personCount} 人用 · 已售 ${p.soldCount}'),
-                              trailing: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(formatHkd(p.packagePrice),
-                                      style: const TextStyle(
-                                          color: CgColors.primary,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures()
-                                          ])),
-                                  Text(
-                                      '${formatHkd(p.originalPrice)} · 省 ${p.savePercent.toStringAsFixed(0)}%',
-                                      style: const TextStyle(
-                                          decoration:
-                                              TextDecoration.lineThrough,
-                                          color: CgColors.textSecondary,
-                                          fontSize: 12)),
-                                ],
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1040),
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                                child: TextField(
+                                  controller: _searchCtrl,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(Icons.search,
+                                        size: 20,
+                                        color: CgColors.textSecondary),
+                                    suffixIcon: _searchCtrl.text.isNotEmpty
+                                        ? IconButton(
+                                            icon: const Icon(Icons.close,
+                                                size: 18),
+                                            onPressed: () {
+                                              _searchCtrl.clear();
+                                              setState(() {});
+                                            },
+                                          )
+                                        : null,
+                                    hintText: '搜尋套餐或商戶名稱',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(22),
+                                      borderSide: const BorderSide(
+                                          color: CgColors.cardBorder),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(22),
+                                      borderSide: const BorderSide(
+                                          color: CgColors.cardBorder),
+                                    ),
+                                  ),
+                                ),
                               ),
-                              onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                      builder: (_) => PackageDetailScreen(
-                                          api: widget.api, packageId: p.id))),
-                            ),
-                          );
-                        },
+                              SizedBox(
+                                height: 42,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  children: [
+                                    for (final (code, label) in const [
+                                      (0, '全部'),
+                                      (1, '1人餐'),
+                                      (2, '2人餐'),
+                                      (4, '4人聚餐'),
+                                    ])
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 8),
+                                        child: ChoiceChip(
+                                          label: Text(label),
+                                          selected: _partyFilter == code,
+                                          selectedColor: CgColors.primary,
+                                          labelStyle: TextStyle(
+                                            color: _partyFilter == code
+                                                ? Colors.white
+                                                : CgColors.textPrimary,
+                                          ),
+                                          onSelected: (_) => setState(
+                                              () => _partyFilter = code),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: visible.isEmpty
+                                    ? const Center(
+                                        child: Text('暫無符合條件的套餐',
+                                            style: TextStyle(
+                                                color: CgColors.textSecondary)),
+                                      )
+                                    : LayoutBuilder(
+                                        builder: (context, constraints) {
+                                          final wide =
+                                              constraints.maxWidth >= 760;
+                                          if (!wide) {
+                                            return ListView.separated(
+                                              padding: const EdgeInsets.all(12),
+                                              itemCount: visible.length,
+                                              separatorBuilder: (_, __) =>
+                                                  const SizedBox(height: 10),
+                                              itemBuilder: (_, i) =>
+                                                  _buildPackageCard(visible[i]),
+                                            );
+                                          }
+                                          return GridView.builder(
+                                            padding: const EdgeInsets.all(12),
+                                            gridDelegate:
+                                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                              crossAxisCount: 2,
+                                              mainAxisSpacing: 10,
+                                              crossAxisSpacing: 10,
+                                              mainAxisExtent: 108,
+                                            ),
+                                            itemCount: visible.length,
+                                            itemBuilder: (_, i) =>
+                                                _buildPackageCard(visible[i]),
+                                          );
+                                        },
+                                      ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
     );
