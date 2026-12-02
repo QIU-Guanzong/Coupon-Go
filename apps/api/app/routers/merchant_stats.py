@@ -13,7 +13,7 @@ from .. import models
 from ..schemas_line_f import SettlementDisputeIn
 from ..database import get_db
 from ..deps import get_current_user
-from ..permissions_line_f import can_view_settlement_shop, get_shop_or_404
+from ..permissions_line_f import can_view_settlement_shop, get_shop_or_404, shop_permissions
 from ..settlement_basis import BASIS_EXPLAINER
 from . import admin_v2
 from .admin_v2 import _settlement_out
@@ -88,6 +88,19 @@ def shop_balance_entries(shop_id: int, page: int = Query(1, ge=1),
 
 
 # ---------- dashboard (§2.4) ----------
+def _dashboard_for_user(db, shop, user, *, days, end=None):
+    report = mf.shop_dashboard(db, shop, days=days, end=end)
+    can_manage_coupons = "manage_coupons" in shop_permissions(db, user, shop)
+    can_manage_packages = shop.vendor_id == user.id and user.role in ("vendor", "admin")
+    for key in ("top_offers", "low_conversion_offers"):
+        report[key] = [
+            {**row, "can_manage": (can_manage_packages if row["offer_type"] == "package"
+                                   else can_manage_coupons)}
+            for row in report[key]
+        ]
+    return report
+
+
 @router.get("/merchant/shops/{shop_id}/dashboard")
 def shop_dashboard_endpoint(shop_id: int, response: Response,
                             days: int = Query(30, ge=1, le=90),
@@ -97,7 +110,7 @@ def shop_dashboard_endpoint(shop_id: int, response: Response,
     if not can_view_settlement_shop(db, user, shop):
         raise HTTPException(status_code=403, detail="沒有權限查看此商户")
     response.headers["Cache-Control"] = "no-store"
-    return mf.shop_dashboard(db, shop, days=days)
+    return _dashboard_for_user(db, shop, user, days=days)
 
 
 @router.get("/merchant/shops/{shop_id}/weekly-report")
@@ -121,7 +134,7 @@ def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
     shops = (db.query(models.Shop).filter(models.Shop.id.in_(shop_ids))
              .order_by(models.Shop.id).all()) if shop_ids else []
     as_of = datetime.now(timezone.utc)
-    per_shop = [mf.shop_dashboard(db, shop, days=days, end=as_of) for shop in shops]
+    per_shop = [_dashboard_for_user(db, shop, user, days=days, end=as_of) for shop in shops]
     trend = []
     if per_shop:
         for rows in zip(*(shop["trend"] for shop in per_shop), strict=True):
@@ -152,6 +165,8 @@ def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
         "totals": totals,
         "trend": trend, "weekly_trend": mf.weekly_trend(trend),
         "top_offers": mf.rank_offers(offer for shop in per_shop for offer in shop["top_offers"]),
+        "low_conversion_offers": mf.rank_low_conversion_offers(
+            offer for shop in per_shop for offer in shop["low_conversion_offers"]),
         "shops": [{"shop_id": s["shop_id"], "shop_name": s["shop_name"],
                    "totals": s["totals"]} for s in per_shop],
     }

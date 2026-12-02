@@ -17,8 +17,9 @@ import 'vendor_coupon_workspace.dart'
 
 /// Merchant package workspace. Server status is always the source of truth.
 class VendorPackagesScreen extends StatefulWidget {
-  const VendorPackagesScreen({super.key, required this.api});
+  const VendorPackagesScreen({super.key, required this.api, this.packageId});
   final ApiClient api;
+  final int? packageId;
 
   @override
   State<VendorPackagesScreen> createState() => _VendorPackagesScreenState();
@@ -182,7 +183,8 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
   List<Map<String, dynamic>> get _visiblePackages {
     final query = _query.trim().toLowerCase();
     return _packages.where((item) {
-      return (_statusFilter.isEmpty || item['status'] == _statusFilter) &&
+      return (widget.packageId == null || item['id'] == widget.packageId) &&
+          (_statusFilter.isEmpty || item['status'] == _statusFilter) &&
           (_shopFilter == null || item['shop_id'] == _shopFilter) &&
           (query.isEmpty ||
               ['name', 'name_en', 'shop_name'].any(
@@ -223,19 +225,20 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
                         'Account changed. Return to the workspace.'),
                   )
                 else ...[
-                  MerchantOfferHeading(
-                    title: t('我的套餐', 'My packages'),
-                    subtitle: t('管理套餐內容、價格和可售份數。',
-                        'Manage package details, prices and available quantities.'),
-                    action: t('建立套餐', 'Create package'),
-                    icon: Icons.add,
-                    onPressed: _loading ||
-                            _error != null ||
-                            _busyId != null ||
-                            _shops.isEmpty
-                        ? null
-                        : () => _edit(),
-                  ),
+                  if (widget.packageId == null)
+                    MerchantOfferHeading(
+                      title: t('我的套餐', 'My packages'),
+                      subtitle: t('管理套餐內容、價格和可售份數。',
+                          'Manage package details, prices and available quantities.'),
+                      action: t('建立套餐', 'Create package'),
+                      icon: Icons.add,
+                      onPressed: _loading ||
+                              _error != null ||
+                              _busyId != null ||
+                              _shops.isEmpty
+                          ? null
+                          : () => _edit(),
+                    ),
                   const SizedBox(height: CgTheme.space16),
                   if (_loading)
                     const SkeletonBox(height: 164)
@@ -254,6 +257,14 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
                       description: t('完成商戶入駐後可建立套餐。',
                           'You can create packages after merchant onboarding.'),
                     )
+                  else if (widget.packageId != null)
+                    if (rows.isEmpty)
+                      MerchantOfferEmpty(
+                        icon: Icons.restaurant_menu,
+                        title: t('未能找到此套餐', 'Package not found'),
+                      )
+                    else
+                      _packageTile(rows.single)
                   else if (_packages.isEmpty)
                     MerchantOfferEmpty(
                       icon: Icons.restaurant_menu,

@@ -36,6 +36,27 @@ class DeniedLocation extends GeolocatorPlatform {
       LocationPermission.denied;
 }
 
+class PendingLocation extends GeolocatorPlatform {
+  final permission = Completer<LocationPermission>();
+  final fix = Completer<Position>();
+  int checks = 0;
+
+  @override
+  Future<LocationPermission> checkPermission() {
+    checks++;
+    return permission.future;
+  }
+
+  @override
+  Future<Position?> getLastKnownPosition(
+          {bool forceLocationManager = false}) async =>
+      null;
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) =>
+      fix.future;
+}
+
 class HomeApi extends ApiClient {
   final homeCalls = <Completer<Map<String, dynamic>>>[];
   final packageCalls = <Completer<List<dynamic>>>[];
@@ -276,5 +297,51 @@ void main() {
     api.regionCalls[2].complete([couponData('Regional dispose')]);
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'cold home renders while location is pending and warm home sends it immediately',
+      (tester) async {
+    final location = PendingLocation();
+    GeolocatorPlatform.instance = location;
+    final api = HomeApi();
+    await showHome(tester, api);
+    expect(api.homeCoordinates, [(null, null)]);
+    api.homeCalls.single.complete(homeData('first'));
+    await tester.pump();
+    expect(find.text('Coupon first'), findsWidgets);
+    expect(api.packageCalls, hasLength(1));
+    location.permission.complete(LocationPermission.whileInUse);
+    await tester.pump();
+    expect(api.homeCalls, hasLength(1));
+    location.fix.complete(Position(
+      longitude: 114.1653,
+      latitude: 22.2808,
+      timestamp: DateTime.now(),
+      accuracy: 20,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    ));
+    await tester.pump();
+    expect(api.homeCoordinates, [(null, null), (22.281, 114.165)]);
+    expect(find.text('Coupon first'), findsWidgets);
+    api.homeCalls.last.complete({
+      ...homeData('changed'),
+      'popular_coupons': [
+        {...couponData('Coupon changed'), 'distance_km': 0.4}
+      ],
+    });
+    await tester.pump();
+    expect(find.text('Coupon first'), findsWidgets);
+    expect(find.text('Coupon changed'), findsNothing);
+    expect(find.textContaining('400 米'), findsWidgets);
+    expect(api.packageCalls, hasLength(1));
+    await refresh(tester);
+    expect(api.homeCoordinates.last, (22.281, 114.165));
+    expect(location.checks, 1);
   });
 }

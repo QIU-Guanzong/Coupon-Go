@@ -55,17 +55,58 @@ def coupon_branches_out(db: Session, coupon_id: int, branch_ids: list | None = N
     return [{"id": b.id, "branch_id": b.id, "name": b.name} for b in branches]
 
 
-def _build_coupon_dict(
-    c: models.Coupon,
-    shop,
-    area_name: str | None,
-    vendor_name: str,
-    fav: bool,
-    b_ids: list,
-    b_out: list,
-    lat: float | None = None,
-    lng: float | None = None,
-) -> dict:
+def _coupon_shops(db: Session):
+    return db.query(models.Shop, models.Area.name).outerjoin(
+        models.Area, models.Area.id == models.Shop.area_id)
+
+
+def home_coupons_out(db: Session, coupons, *, lat=None, lng=None):
+    if not coupons:
+        return {}
+    shops = {shop.id: (shop, area) for shop, area in _coupon_shops(db).filter(
+        models.Shop.id.in_({c.shop_id for c in coupons.values()}))}
+    vendors = dict(db.query(models.User.id, models.User.name).filter(
+        models.User.id.in_({c.vendor_id for c in coupons.values()})).all())
+    branch_ids, branches = {}, {}
+    for link, branch in (db.query(models.CouponBranch, models.Branch)
+                         .outerjoin(models.Branch, models.Branch.id == models.CouponBranch.branch_id)
+                         .filter(models.CouponBranch.coupon_id.in_(coupons))
+                         .order_by(models.CouponBranch.branch_id)):
+        branch_ids.setdefault(link.coupon_id, []).append(link.branch_id)
+        if branch is not None:
+            branches.setdefault(link.coupon_id, []).append(
+                {"id": branch.id, "branch_id": branch.id, "name": branch.name})
+    return {
+        cid: coupon_out(db, coupon, lat=lat, lng=lng, related=(
+            *shops.get(coupon.shop_id, (None, None)), vendors.get(coupon.vendor_id, ""),
+            branch_ids.get(cid, []), branches.get(cid, []),
+        ))
+        for cid, coupon in coupons.items()
+    }
+
+
+def coupon_out(db: Session, c: models.Coupon, user_id=None,
+               lat: float | None = None, lng: float | None = None, *, related=None):
+    if related is None:
+        shop, area_name = (_coupon_shops(db).filter(models.Shop.id == c.shop_id)
+                           .first() or (None, None))
+        vendor = db.get(models.User, c.vendor_id)
+        b_ids = coupon_branch_ids(db, c.id)
+        related = (shop, area_name, vendor.name if vendor else "",
+                   b_ids, coupon_branches_out(db, c.id, branch_ids=b_ids))
+    shop, area_name, vendor_name, branch_ids, branches = related
+    fav = False
+    if user_id:
+        fav = (
+            db.query(models.Favorite)
+            .filter(models.Favorite.user_id == user_id,
+                    models.Favorite.coupon_id == c.id)
+            .first()
+            is not None
+        )
+    # Gap 10: straight-line distance from the caller's location to the
+    # coupon's shop; None when no location was sent or the shop has no
+    # coordinates (the client hides the distance row then).
     distance_km = None
     if lat is not None and lng is not None:
         if shop is not None and shop.latitude is not None and shop.longitude is not None:
@@ -113,105 +154,28 @@ def _build_coupon_dict(
         "distance_km": distance_km,
         # Dianping §1.2: branches this coupon is valid at; [] = all
         # branches of the shop.
-        "branch_ids": b_ids,
-        "branches": b_out,
+        "branch_ids": branch_ids,
+        "branches": branches,
     }
-
-
-def coupon_out(db: Session, c: models.Coupon, user_id=None,
-               lat: float | None = None, lng: float | None = None):
-    shop, area_name = (
-        db.query(models.Shop, models.Area.name)
-        .outerjoin(models.Area, models.Area.id == models.Shop.area_id)
-        .filter(models.Shop.id == c.shop_id).first() or (None, None)
-    )
-    vendor = db.query(models.User).filter(models.User.id == c.vendor_id).first()
-    fav = False
-    if user_id:
-        fav = (
-            db.query(models.Favorite)
-            .filter(models.Favorite.user_id == user_id,
-                    models.Favorite.coupon_id == c.id)
-            .first()
-            is not None
-        )
-    b_ids = coupon_branch_ids(db, c.id)
-    b_out = coupon_branches_out(db, c.id, branch_ids=b_ids)
-    return _build_coupon_dict(
-        c, shop, area_name, vendor.name if vendor else "", fav, b_ids, b_out,
-        lat=lat, lng=lng,
-    )
 
 
 def coupons_out_batch(db: Session, coupons: list[models.Coupon], user_id=None,
                       lat: float | None = None, lng: float | None = None) -> list[dict]:
     if not coupons:
         return []
-    shop_ids = {c.shop_id for c in coupons if c.shop_id is not None}
-    vendor_ids = {c.vendor_id for c in coupons if c.vendor_id is not None}
-    coupon_ids = [c.id for c in coupons]
-
-    shops_by_id: dict[int, tuple] = {}
-    if shop_ids:
-        for shop, area_name in (
-            db.query(models.Shop, models.Area.name)
-            .outerjoin(models.Area, models.Area.id == models.Shop.area_id)
-            .filter(models.Shop.id.in_(shop_ids))
-            .all()
-        ):
-            shops_by_id[shop.id] = (shop, area_name)
-
-    vendors_by_id: dict[int, str] = {}
-    if vendor_ids:
-        for uid, uname in (
-            db.query(models.User.id, models.User.name)
-            .filter(models.User.id.in_(vendor_ids))
-            .all()
-        ):
-            vendors_by_id[uid] = uname or ""
-
-    fav_ids: set[int] = set()
+    by_id = home_coupons_out(db, {c.id: c for c in coupons}, lat=lat, lng=lng)
     if user_id:
         fav_ids = {
             cid for (cid,) in (
                 db.query(models.Favorite.coupon_id)
                 .filter(models.Favorite.user_id == user_id,
-                        models.Favorite.coupon_id.in_(coupon_ids))
+                        models.Favorite.coupon_id.in_(list(by_id)))
                 .all()
             )
         }
-
-    cb_map: dict[int, list[int]] = {cid: [] for cid in coupon_ids}
-    all_branch_ids: set[int] = set()
-    for cid, bid in (
-        db.query(models.CouponBranch.coupon_id, models.CouponBranch.branch_id)
-        .filter(models.CouponBranch.coupon_id.in_(coupon_ids))
-        .order_by(models.CouponBranch.branch_id)
-        .all()
-    ):
-        cb_map[cid].append(bid)
-        all_branch_ids.add(bid)
-
-    branches_by_id: dict[int, dict] = {}
-    if all_branch_ids:
-        for b in (
-            db.query(models.Branch)
-            .filter(models.Branch.id.in_(all_branch_ids))
-            .order_by(models.Branch.id)
-            .all()
-        ):
-            branches_by_id[b.id] = {"id": b.id, "branch_id": b.id, "name": b.name}
-
-    out = []
-    for c in coupons:
-        shop, area_name = shops_by_id.get(c.shop_id, (None, None))
-        b_ids = cb_map.get(c.id, [])
-        b_out = [branches_by_id[bid] for bid in b_ids if bid in branches_by_id]
-        out.append(_build_coupon_dict(
-            c, shop, area_name, vendors_by_id.get(c.vendor_id, ""),
-            c.id in fav_ids, b_ids, b_out, lat=lat, lng=lng,
-        ))
-    return out
+        for cid, row in by_id.items():
+            row["is_coupon_favorite"] = cid in fav_ids
+    return [by_id[c.id] for c in coupons]
 
 
 def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):

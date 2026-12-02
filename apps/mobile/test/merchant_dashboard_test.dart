@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/language.dart';
 import 'package:coupon_go/screens/merchant_dashboard.dart';
+import 'package:coupon_go/screens/vendor_coupon_workspace.dart';
 import 'package:coupon_go/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,30 @@ class DashboardApi extends ApiClient {
   int balanceReads = 0;
   final weeklyRequests = <String>[];
   final requestedRanges = <int>[];
+  final openedCoupons = <int>[];
+  @override
+  Future<Map<String, dynamic>> vendorCouponDetails(int id) async {
+    openedCoupons.add(id);
+    return {
+      'coupon': {
+        'id': id,
+        'shop_id': 5,
+        'coupon_name': '指定券管理',
+        'status': 'active'
+      }
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> vendorPackageWorkspace() async => {
+        'shops': [
+          {'id': 5, 'name': '測試店'}
+        ],
+        'packages': [
+          {'id': 12, 'shop_id': 5, 'name': '指定套餐管理', 'status': 'draft'},
+          {'id': 13, 'shop_id': 5, 'name': '另一款套餐', 'status': 'draft'},
+        ],
+      };
   @override
   Future<Map<String, dynamic>> merchantBalance() async {
     balanceReads++;
@@ -132,6 +157,35 @@ class DashboardApi extends ApiClient {
             'redeemed_claims': 1,
             'conversion_rate': 0.5,
             'gross_amount': 100,
+          },
+        ],
+        'low_conversion_offers': [
+          {
+            'offer_type': 'coupon',
+            'offer_id': 42,
+            'offer_name': '待排查優惠券',
+            'claims': 8,
+            'redeemed_claims': 1,
+            'conversion_rate': 0.125,
+            'can_manage': true,
+          },
+          {
+            'offer_type': 'package',
+            'offer_id': 12,
+            'offer_name': '待排查套餐',
+            'claims': 5,
+            'redeemed_claims': 1,
+            'conversion_rate': 0.2,
+            'can_manage': true,
+          },
+          {
+            'offer_type': 'coupon',
+            'offer_id': 99,
+            'offer_name': '僅供查看的券',
+            'claims': 5,
+            'redeemed_claims': 0,
+            'conversion_rate': 0,
+            'can_manage': false,
           },
         ],
         'branches': [
@@ -348,6 +402,39 @@ void main() {
     expect(find.text('測試店'), findsNothing);
     expect(find.text('晚市套餐'), findsNothing);
     expect(find.text('帳戶已切換，請返回並重新開啟報表。'), findsOneWidget);
+  });
+
+  testWidgets(
+      'low-conversion rows show cohort counts and open exact management targets',
+      (tester) async {
+    final api = DashboardApi();
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: MerchantShopDashboardScreen(
+          api: api, shopId: 5, shopName: '測試店', days: 30),
+    ));
+    await tester.pumpAndSettle();
+    Future<void> open(String label) async {
+      final row = find.text(label);
+      await tester.dragUntilVisible(
+          row, find.byType(Scrollable).first, const Offset(0, -220));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    await open('僅供查看的券');
+    expect(find.text('領取多、核銷少'), findsOneWidget);
+    expect(api.openedCoupons, isEmpty);
+    expect(find.text('同批領券 8 · 同批核銷 1'), findsOneWidget);
+    await open('待排查優惠券');
+    expect(find.byType(VendorCouponDetail), findsOneWidget);
+    expect(api.openedCoupons, [42]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await open('待排查套餐');
+    expect(find.byKey(const ValueKey('managed-package-12')), findsOneWidget);
+    expect(find.byKey(const ValueKey('managed-package-13')), findsNothing);
   });
 
   testWidgets('switching accounts clears the visible dashboard before reload',
