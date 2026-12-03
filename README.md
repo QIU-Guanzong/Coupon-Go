@@ -319,12 +319,10 @@ sudo -u postgres psql -c "CREATE DATABASE coupon_go_test_f3 OWNER coupon_go;"
 ### Python 驅動
 
 測試用的是 `postgresql+psycopg2://`（顯式 psycopg2 驅動；裸
-`postgresql://` 會讓 SQLAlchemy 2.x 去找 psycopg v3 而報錯）。共用 venv
-（`~/workspace/coupon-go-fullstack/.venv`）裡已有 `psycopg2-binary 2.9.13`，
-無需再裝；如在別的環境跑：
+`postgresql://` 會讓 SQLAlchemy 2.x 去找 psycopg v3 而報錯）。在倉庫根目錄的本地虛擬環境（`.venv`）安裝依賴即可：
 
 ```bash
-~/workspace/coupon-go-fullstack/.venv/bin/pip install psycopg2-binary
+./.venv/bin/pip install psycopg2-binary
 ```
 
 ### 連接方式（環境變量，不寫進 `.env`）
@@ -340,9 +338,8 @@ sudo -u postgres psql -c "CREATE DATABASE coupon_go_test_f3 OWNER coupon_go;"
 ### 跑測試
 
 ```bash
-cd apps/api
-~/workspace/coupon-go-fullstack/.venv/bin/python -m pytest tests/test_fix3_row_locks.py -v
-~/workspace/coupon-go-fullstack/.venv/bin/python -m pytest tests/test_f3_settlement_locks.py -v
+./run_tests.sh tests/test_fix3_row_locks.py -v
+./run_tests.sh tests/test_f3_settlement_locks.py -v
 ```
 
 已驗證（2026-11-16，真 Postgres 16.15）：FIX-3 全 14 個通過、F3 全 8 個

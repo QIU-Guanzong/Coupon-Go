@@ -1,0 +1,52 @@
+# Coupon!Go 模拟交互体验版后端（trial_api:app）Systemd 守护进程模板
+# 安装路径建议：/etc/systemd/system/coupongo-trial-api.service
+# 配套环境变量：/etc/coupongo/coupongo-trial.env（权限 0600，参考 coupongo-trial.env.template）
+#
+# 启用命令：
+#   sudo useradd --system --home-dir /var/lib/coupongo-trial --shell /usr/sbin/nologin coupongo-trial || true
+#   sudo install -d -m 0700 -o coupongo-trial -g coupongo-trial /var/lib/coupongo-trial
+#   sudo cp source/scripts/coupongo-trial-api.service.template /etc/systemd/system/coupongo-trial-api.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now coupongo-trial-api.service
+
+[Unit]
+Description=Coupon!Go Interactive Trial Sandbox API Gateway (Single-Worker)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=coupongo-trial
+Group=coupongo-trial
+WorkingDirectory=/opt/coupongo/source
+EnvironmentFile=/etc/coupongo/coupongo-trial.env
+Environment="PYTHONPATH=/opt/coupongo/source/apps/api:/opt/coupongo/source/infra/interactive-trial"
+
+# 首次启动或状态目录为空时，自动初始化 uploads / merchant-files 并生成合成数据模板库 template.db
+ExecStartPre=/bin/bash -euo pipefail -c '\
+  install -d -m 0700 "${TRIAL_STATE_DIR}/uploads" "${TRIAL_STATE_DIR}/merchant-files"; \
+  if [[ ! -f "${TRIAL_STATE_DIR}/.coupon-interactive-trial" || ! -f "${TRIAL_STATE_DIR}/template.db" ]]; then \
+    /opt/coupongo/.venv/bin/python /opt/coupongo/source/infra/interactive-trial/prepare_template.py; \
+  fi'
+
+# 铁律：进程级会话 SQLite 副本与模拟支付幂等锁绑定单进程，必须严格固定 --workers 1
+ExecStart=/opt/coupongo/.venv/bin/uvicorn trial_api:app \
+  --host 127.0.0.1 \
+  --port 18761 \
+  --workers 1 \
+  --no-access-log
+
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+# Systemd 最小权限沙盒加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/coupongo-trial
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

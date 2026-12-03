@@ -1,26 +1,39 @@
 """M10 Postgres run (pgserver, real Postgres 16).
 
 Mirrors pg-run/p1d_pg_run.py:
-  1. start a throwaway Postgres cluster under this directory
-     (~/workspace, never /tmp),
+  1. start a throwaway Postgres cluster under this directory,
   2. create database m10_cash,
   3. `alembic upgrade head` (M10 adds no migration; chain must stay green),
   4. run the M10 test module (+ m96 app-config) against it via
      M10_TEST_POSTGRES_URL.
 
-Run from the repo root of this copy:
-  cd ~/workspace/coupon-go-m10 && \
-    ~/workspace/coupon-go-p1d/.venv/bin/python pg-run/m10_pg_run.py
-Logs to docs/evidence/m10-postgres-run.log in this copy.
+Run from the repo root:
+  ./.venv/bin/python pg-run/m10_pg_run.py
+Logs to docs/evidence/m10-postgres-run.log in this repo.
 """
+import glob
 import os
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-API = os.path.join(REPO, "apps/api")
-VENV = "/home/hatch/workspace/coupon-go-p1d/.venv/bin/python"
+API = os.path.join(REPO, "apps", "api")
+
+
+def _resolve_python() -> str:
+    for candidate in (
+        os.environ.get("COUPON_GO_PYTHON", ""),
+        os.path.join(REPO, ".venv", "bin", "python"),
+        os.path.join(API, ".venv", "bin", "python"),
+        sys.executable,
+    ):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return sys.executable
+
+
+VENV = _resolve_python()
 PGDATA = os.path.join(HERE, "pgdata")
 LOG = os.path.join(REPO, "docs", "evidence", "m10-postgres-run.log")
 
@@ -40,8 +53,10 @@ def main():
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     if os.path.exists(LOG):
         os.remove(LOG)
-    sys.path.insert(0, "/home/hatch/workspace/coupon-go-p1d/.venv/lib/"
-                        "python3.12/site-packages")
+    venv_root = os.path.dirname(os.path.dirname(VENV))
+    for site_dir in sorted(glob.glob(os.path.join(venv_root, "lib", "python*", "site-packages"))):
+        if site_dir not in sys.path:
+            sys.path.insert(0, site_dir)
     import pgserver
     server = pgserver.get_server(PGDATA)
     print(f"pgdata={PGDATA}")

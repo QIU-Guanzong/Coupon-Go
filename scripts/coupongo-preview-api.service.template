@@ -1,0 +1,51 @@
+# Coupon!Go 公网只读浏览版后端（public_api:app）Systemd 守护进程模板
+# 安装路径建议：/etc/systemd/system/coupongo-preview-api.service
+# 配套环境变量：/etc/coupongo/coupongo-preview.env（权限 0600，参考 infra/public-preview/README.md）
+#
+# 初始化只读种子库示例：
+#   sudo install -d -m 0750 -o coupongo-preview -g coupongo-preview /var/lib/coupongo-preview /var/lib/coupongo-preview/uploads
+#   sudo -u coupongo-preview env APP_ENV=dev SEED_ON_STARTUP=0 SCHEDULER_ENABLED=0 \
+#     PREVIEW_SEED_PATH=/var/lib/coupongo-preview/preview.db \
+#     DATABASE_URL=sqlite:////var/lib/coupongo-preview/preview.db \
+#     PYTHONPATH=/opt/coupongo/source/apps/api:/opt/coupongo/source/infra/public-preview \
+#     /opt/coupongo/.venv/bin/python /opt/coupongo/source/infra/public-preview/seed_catalog.py
+
+[Unit]
+Description=Coupon!Go Public Read-Only Catalogue Preview API Gateway
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=coupongo-preview
+Group=coupongo-preview
+WorkingDirectory=/opt/coupongo/source
+EnvironmentFile=/etc/coupongo/coupongo-preview.env
+Environment="APP_ENV=production"
+Environment="SEED_ON_STARTUP=0"
+Environment="SCHEDULER_ENABLED=0"
+Environment="DATABASE_URL=sqlite:///file:/var/lib/coupongo-preview/preview.db?mode=ro&uri=true"
+Environment="UPLOAD_DIR=/var/lib/coupongo-preview/uploads"
+Environment="PUBLIC_QBOT_QUOTA_DB=/var/lib/coupongo-preview/qbot_quota.db"
+Environment="PYTHONPATH=/opt/coupongo/source/apps/api:/opt/coupongo/source/infra/public-preview"
+
+# Q仔并发信号量与配额库要求固定单 worker（127.0.0.1:18760）
+ExecStart=/opt/coupongo/.venv/bin/uvicorn public_api:app \
+  --host 127.0.0.1 \
+  --port 18760 \
+  --workers 1 \
+  --no-access-log
+
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/coupongo-preview
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

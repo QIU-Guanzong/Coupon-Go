@@ -1,0 +1,157 @@
+# Coupon!Go 双站点 Nginx 反向代理配置模板
+# 对应公网入口：
+#   1. 公网只读浏览版 (/coupongo/)       -> 静态目录 preview-web + 只读网关 127.0.0.1:18760
+#   2. 模拟交互体验版 (/coupongo-trial/) -> 静态目录 trial-web   + 隔离沙盒 127.0.0.1:18761
+#
+# 参考规格：
+#   - source/infra/public-preview/README.md
+#   - source/infra/interactive-trial/README.md
+#
+# 部署步骤（Ubuntu / Debian Nginx 示例）：
+#   1. 将本段 http 级限流配置放入 /etc/nginx/conf.d/coupongo-ratelimit.conf（或在 nginx.conf 的 http {} 内引入）
+#   2. 将 server {} 内的 location 块并入 gavin.astock.top 的 HTTPS server 配置
+#   3. 执行 sudo nginx -t && sudo systemctl reload nginx
+
+# ============================================================================
+# [A] http {} 级配置（置于 /etc/nginx/conf.d/coupongo-ratelimit.conf）
+# ============================================================================
+# 严格按客户端真实连接地址 $binary_remote_addr 对公开 Q仔问答做逐 IP 限流（20 次/分钟），
+# 绝不信任客户端伪造的 X-Forwarded-For 头（见 public-preview/README.md）。
+limit_req_zone $binary_remote_addr zone=coupongo_qbot_ip:10m rate=20r/m;
+
+upstream coupongo_preview_api {
+    server 127.0.0.1:18760;
+    keepalive 16;
+}
+
+upstream coupongo_trial_api {
+    server 127.0.0.1:18761;
+    keepalive 16;
+}
+
+# ============================================================================
+# [B] HTTPS server {} 站点块模板
+# ============================================================================
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name gavin.astock.top;
+
+    # TLS 证书路径（请替换为实际证书路径，如 Let's Encrypt / Acme）
+    ssl_certificate     /etc/letsencrypt/live/gavin.astock.top/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/gavin.astock.top/privkey.pem;
+
+    # 基础安全响应头
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # 统一补齐末尾斜杠，保证 Flutter --base-href 相对资源解析正确
+    location = /coupongo {
+        return 301 /coupongo/;
+    }
+    location = /coupongo-trial {
+        return 301 /coupongo-trial/;
+    }
+
+    # ------------------------------------------------------------------------
+    # 1. 公网浏览版 (/coupongo/) —— 只读目录网关 + Q仔逐 IP 预算限流
+    # ------------------------------------------------------------------------
+    location = /coupongo/api/v3/qbot/chat {
+        limit_req zone=coupongo_qbot_ip burst=5 nodelay;
+        limit_req_status 429;
+        client_max_body_size 64k;
+
+        # 通用日志不得记录聊天请求体或密钥
+        access_log off;
+
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 35s;
+        proxy_pass http://coupongo_preview_api/api/v3/qbot/chat;
+    }
+
+    location ^~ /coupongo/api/ {
+        client_max_body_size 32k;
+
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 15s;
+        # 将 /coupongo/api/... 转发至只读网关的 /api/...
+        proxy_pass http://coupongo_preview_api/api/;
+    }
+
+    location ^~ /coupongo/ {
+        alias /var/www/coupongo/preview-web/;
+        index index.html;
+
+        # 入口首页不强缓存，确保发版切换后立即拉取最新 Flutter bundle
+        location = /coupongo/index.html {
+            add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo/flutter_service_worker.js {
+            add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+
+        # 其余 /coupongo/ 请求提供 Flutter 静态文件，缺失资源严格返回 404（Hash 路由无需 HTML fallback）
+        try_files $uri $uri/ =404;
+    }
+
+    # ------------------------------------------------------------------------
+    # 2. 模拟交互体验版 (/coupongo-trial/) —— 单浏览器隔离沙盒 + 扫码相机同源授权
+    # ------------------------------------------------------------------------
+    # 商户端优惠券封面隔离上传端点：网关上限为 5 MiB + multipart 包头，此处放行 6m
+    location = /coupongo-trial/api/v3/trial/coupon-images {
+        client_max_body_size 6m;
+
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+        proxy_pass http://coupongo_trial_api/api/v3/trial/coupon-images;
+    }
+
+    location ^~ /coupongo-trial/api/v3/ {
+        # 普通沙盒 JSON 写接口在网关内限 16 KiB，反向代理设为 32k 防大包滥用
+        client_max_body_size 32k;
+
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        # 保持浏览器可见同源 Host 与 Origin 不变，确保 Strict Cookie 与同源校验通过
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 35s;
+        # 将 /coupongo-trial/api/v3/... 转发至隔离沙盒网关 /api/v3/...
+        proxy_pass http://coupongo_trial_api/api/v3/;
+    }
+
+    location ^~ /coupongo-trial/ {
+        alias /var/www/coupongo/trial-web/;
+        index index.html;
+
+        # 允许同源页面调用摄像头，保障商户端扫码核销体验可用
+        add_header Permissions-Policy "camera=(self)" always;
+        add_header X-Content-Type-Options "nosniff" always;
+
+        location = /coupongo-trial/index.html {
+            add_header Cache-Control "no-cache" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo-trial/flutter_service_worker.js {
+            add_header Cache-Control "no-cache" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+
+        try_files $uri $uri/ =404;
+    }
+}

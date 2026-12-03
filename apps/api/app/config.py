@@ -22,8 +22,10 @@ SECRET_KEY = os.environ.get("SECRET_KEY", DEFAULT_SECRET_KEY)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.environ.get("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))  # 7 days
 
+_API_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "sqlite:///./coupon_go.db"
+    "DATABASE_URL", f"sqlite:///{os.path.join(_API_DIR, 'coupon_go.db')}"
 )
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
@@ -57,8 +59,7 @@ SCAN_DAILY_LIMIT = int(os.environ.get("SCAN_DAILY_LIMIT", "200"))
 # Review-image uploads (line F, local placeholder storage — NOT object
 # storage; see app/routers/uploads.py). Served at /uploads by the
 # StaticFiles mount in app.main.
-UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"))
+UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(_API_DIR, "uploads"))
 UPLOAD_MAX_BYTES = int(os.environ.get("UPLOAD_MAX_BYTES", str(5 * 1024 * 1024)))
 
 # P1-D: merchant onboarding files (BR / CI / director ID / shop photos /
@@ -67,9 +68,9 @@ UPLOAD_MAX_BYTES = int(os.environ.get("UPLOAD_MAX_BYTES", str(5 * 1024 * 1024)))
 # signed-download endpoints (see app/routers/merchant_onboarding.py).
 # Local disk is a placeholder like review-images: swap in object storage
 # (S3 / GCS private bucket) before launch, see docs/P1D_API.md §4.
-MERCHANT_FILE_DIR = os.environ.get("MERCHANT_FILE_DIR", os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "merchant-files-private"))
+MERCHANT_FILE_DIR = os.environ.get(
+    "MERCHANT_FILE_DIR", os.path.join(_API_DIR, "merchant-files-private")
+)
 # Signed merchant-file download links live this long (seconds).
 MERCHANT_DOWNLOAD_LINK_TTL_SECONDS = int(
     os.environ.get("MERCHANT_DOWNLOAD_LINK_TTL_SECONDS", "900"))
