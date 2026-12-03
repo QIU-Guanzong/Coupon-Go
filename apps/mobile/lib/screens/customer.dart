@@ -278,16 +278,72 @@ class _HomeScreenState extends State<HomeScreen> {
             elevation: 0,
             scrolledUnderElevation: 0,
             surfaceTintColor: Colors.transparent,
-            title: const FittedBox(
+            title: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                'COUPON GO!',
-                maxLines: 1,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFFF7D47A),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Image.asset(
+                      'assets/images/img_logo_cropped.png',
+                      fit: BoxFit.contain,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.pets_rounded,
+                        size: 16,
+                        color: CgColors.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Image.asset(
+                    'assets/images/logo.png',
+                    height: 18,
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, __, ___) => const Text(
+                      'COUPON GO!',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF7D47A).withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: const Color(0xFFF7D47A).withValues(alpha: 0.65),
+                      ),
+                    ),
+                    child: const Text(
+                      'HK',
+                      style: TextStyle(
+                        color: Color(0xFFFFF3C4),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             actions: [
@@ -299,26 +355,92 @@ class _HomeScreenState extends State<HomeScreen> {
                 verticalOffset: 24,
                 margin: const EdgeInsets.only(right: 12),
                 excludeFromSemantics: true,
-                child: TextButton(
-                  onPressed: _openQbot,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context)
-                        .colorScheme.onPrimary,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Material(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.34),
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _openQbot,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(
+                            width: 22,
+                            height: 22,
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Image.asset(
+                              'assets/images/img_logo_cropped.png',
+                              fit: BoxFit.contain,
+                              excludeFromSemantics: true,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          const Text(
+                            'Q仔',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Image.asset('assets/images/img_logo_cropped.png',
-                        width: 24, excludeFromSemantics: true),
-                    const SizedBox(width: 4),
-                    const Text('Q仔', maxLines: 1, softWrap: false),
-                  ]),
                 ),
               ),
-              IconButton(
-                icon: const Icon(Icons.notifications_outlined),
-                tooltip: context.tr('通知','Notifications'),
-                onPressed: widget.onNotifications,
-              ),
+              Builder(builder: (_) {
+                final unread = (_home?['unread_notifications'] as int?) ?? 0;
+                return IconButton(
+                  icon: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.notifications_outlined),
+                      if (unread > 0)
+                        Positioned(
+                          right: -4,
+                          top: -4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 1),
+                            constraints: const BoxConstraints(minWidth: 16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFC940),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                  color: const Color(0xFFB81D24), width: 1.2),
+                            ),
+                            child: Text(
+                              unread > 9 ? '9+' : '$unread',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0xFF6B1014),
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                height: 1.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  tooltip: context.tr('通知', 'Notifications'),
+                  onPressed: widget.onNotifications,
+                );
+              }),
             ],
           ),
           if (_loading)

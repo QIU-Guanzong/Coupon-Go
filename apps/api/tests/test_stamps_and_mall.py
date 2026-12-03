@@ -219,3 +219,43 @@ def test_shop_details_includes_packages_and_stamp_card(client_and_db):
     assert body["stamp_card"] is not None
     assert body["stamp_card"]["campaign_id"] == first_card["campaign_id"]
     assert body["stamp_card"]["stamps_collected"] == first_card["stamps_collected"]
+
+
+def test_seed_mvp_demo_persona_populates_realistic_user_state(client_and_db):
+    from app.seed_hk_showcase import seed_mvp_demo_persona
+
+    client, headers, SessionLocal = client_and_db
+    with SessionLocal() as db:
+        seed_mvp_demo_persona(db)
+        db.commit()
+        # Second call must be idempotent
+        seed_mvp_demo_persona(db)
+        db.commit()
+
+    fav_shops = client.get("/api/v3/get-collection-shops", headers=headers).json()["shops"]
+    fav_coupons = client.get("/api/v3/favorite-coupon-list", headers=headers).json()["coupons"]
+    assert len(fav_shops) == 4
+    assert len(fav_coupons) == 4
+
+    unused = client.get("/api/v3/get-favorite-coupons-list?status=1", headers=headers).json()["items"]
+    used = client.get("/api/v3/get-favorite-coupons-list?status=2", headers=headers).json()["items"]
+    assert len(unused) == 4
+    assert len(used) == 3
+    assert sum(1 for item in used if not item["reviewed"]) == 1
+    assert all(item.get("order_wallet_quantity_status") != "needs_review" for item in unused)
+
+    orders = client.get("/api/v3/orders", headers=headers).json()["orders"]
+    assert len(orders) == 4
+    assert any(o["refund_status"] == "refunded" for o in orders)
+
+    notifs = client.get("/api/v3/get-notification-list", headers=headers).json()["notifications"]
+    assert len(notifs) == 4
+    assert sum(1 for n in notifs if not n["is_read"]) == 2
+
+    home_data = client.get("/api/v3/home", headers=headers).json()
+    assert home_data["unread_notifications"] == 2
+
+    pts = client.get("/api/v3/points", headers=headers).json()
+    assert pts["balance"] == 5869
+    mall_orders = client.get("/api/v3/points/mall/orders", headers=headers).json()["orders"]
+    assert len(mall_orders) == 1

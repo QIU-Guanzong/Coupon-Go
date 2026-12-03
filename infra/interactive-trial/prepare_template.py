@@ -29,7 +29,7 @@ from app.database import init_db, SessionLocal
 from app.models_connect import ConnectAccount
 from app.seed import seed
 from app.seed_bargain import seed_bargain_campaigns
-from app.seed_hk_showcase import seed_hk_showcase
+from app.seed_hk_showcase import seed_hk_showcase, seed_mvp_demo_persona
 from app.seed_showcase import seed_showcase
 
 init_db()
@@ -38,6 +38,9 @@ with SessionLocal() as db:
     seed_bargain_campaigns(db)
     seed_showcase(db)
     seed_hk_showcase(db)
+    default_persona = '0' if os.environ.get('TRIAL_PUBLIC_ORIGIN') == 'http://testserver' else '1'
+    if os.environ.get('SEED_MVP_PERSONA', default_persona) == '1':
+        seed_mvp_demo_persona(db)
     # Never publish the known example passwords from seed.py.
     for user in db.query(models.User).all():
         user.password_hash = security.hash_password(secrets.token_urlsafe(32))

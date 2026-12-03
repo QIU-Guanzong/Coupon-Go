@@ -213,7 +213,11 @@ def _new_session():
                                        ('packages', ('valid_from', 'valid_to')),
                                        ('bargain_campaigns', ('expires_at',)),
                                        ('stamp_campaigns', ('valid_to',)),
-                                       ('mall_items', ('valid_to',))):
+                                       ('mall_items', ('valid_to',)),
+                                       ('orders', ('created_at', 'paid_at')),
+                                       ('wallet_items', ('claimed_at', 'used_at')),
+                                       ('redemptions', ('scanned_at',)),
+                                       ('notifications', ('created_at',))):
                     if table not in existing_tables:
                         continue
                     for column in columns:

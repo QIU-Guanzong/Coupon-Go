@@ -1081,18 +1081,97 @@ class _HomeShellState extends State<HomeShell> {
         padding: EdgeInsets.zero,
         children: [
           DrawerHeader(
-            decoration: BoxDecoration(color: theme.appBarTheme.backgroundColor),
+            decoration: BoxDecoration(
+              gradient: widget.vendorMode
+                  ? null
+                  : const LinearGradient(
+                      colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+              color: widget.vendorMode ? theme.appBarTheme.backgroundColor : null,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Image.asset('assets/images/img_logo.png', height: 64,
-                    errorBuilder: (_, __, ___) => const SizedBox()),
-                const SizedBox(height: 8),
-                Text(context.tr('更多','More'),
-                    style: TextStyle(
-                        color: theme.appBarTheme.foregroundColor,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold)),
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: const Color(0xFFF7D47A), width: 2),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x26000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Image.asset('assets/images/img_logo_cropped.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(
+                              Icons.pets_rounded,
+                              color: CgColors.primary)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Image.asset(
+                            'assets/images/logo.png',
+                            height: 20,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.centerLeft,
+                            errorBuilder: (_, __, ___) => Text(
+                              'COUPON GO!',
+                              style: TextStyle(
+                                color: theme.appBarTheme.foregroundColor,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              widget.vendorMode
+                                  ? context.tr('企業商戶工作台', 'Merchant Workspace')
+                                  : context.tr('香港本地優惠會員', 'HK Local Member'),
+                              style: TextStyle(
+                                color: theme.appBarTheme.foregroundColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  context.tr('香港餐飲、水療與生活消費優惠', 'Hong Kong dining & lifestyle deals'),
+                  style: TextStyle(
+                    color: (theme.appBarTheme.foregroundColor ?? Colors.white)
+                        .withValues(alpha: 0.86),
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1246,6 +1325,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   bool _loading = true;
   bool _hasError = false;
   int _request = 0;
+  int _tab = 0; // 0=all, 1=coupons, 2=shops
 
   @override
   void initState() {
@@ -1304,57 +1384,254 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final showCoupons = _tab == 0 || _tab == 1;
+    final showShops = _tab == 0 || _tab == 2;
+    Widget tabPill(int id, String label) {
+      final active = _tab == id;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Material(
+          color: active ? CgColors.primary : Colors.white,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: active ? CgColors.primary : CgColors.cardBorder,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => setState(() => _tab = id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: active ? Colors.white : CgColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('收藏', 'Favorites'))),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(12),
-          children: [
-            if (_hasError) ListTile(
-              title: Text(context.tr('未能載入收藏', 'Could not load favorites')),
-              trailing: TextButton(onPressed: _load, child: Text(context.tr('重試', 'Retry'))),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+              children: [
+                if (_hasError)
+                  Card(
+                    child: ListTile(
+                      title: Text(context.tr('未能載入收藏', 'Could not load favorites')),
+                      trailing: TextButton(
+                          onPressed: _load, child: Text(context.tr('重試', 'Retry'))),
+                    ),
+                  ),
+                if (!widget.guest)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          tabPill(0, context.tr('全部收藏', 'All')),
+                          tabPill(
+                              1,
+                              context.tr('優惠券 (${_coupons.length})',
+                                  'Coupons (${_coupons.length})')),
+                          tabPill(
+                              2,
+                              context.tr('常去商戶 (${_shops.length})',
+                                  'Stores (${_shops.length})')),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_loading && _coupons.isEmpty && _shops.isEmpty)
+                  const SkeletonBox(height: 84),
+                if (showCoupons) ...[
+                  Row(
+                    children: [
+                      const Icon(Icons.confirmation_number_outlined,
+                          size: 18, color: CgColors.primary),
+                      const SizedBox(width: 6),
+                      Text(context.tr('收藏優惠券', 'Saved coupons'),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (!_loading && !_hasError && _coupons.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        widget.guest
+                            ? context.tr('登入後可查看收藏的優惠券。',
+                                'Sign in to view saved coupons.')
+                            : context.tr('暫時沒有收藏的優惠券。', 'No saved coupons yet.'),
+                        style: const TextStyle(color: CgColors.textSecondary),
+                      ),
+                    ),
+                  for (final c in _coupons)
+                    CouponCard(
+                      coupon: c,
+                      compact: true,
+                      onTap: () async {
+                        await widget.onOpenCoupon(c);
+                        if (mounted) await _load();
+                      },
+                    ),
+                  const SizedBox(height: 16),
+                ],
+                if (showShops) ...[
+                  Row(
+                    children: [
+                      const Icon(Icons.storefront_outlined,
+                          size: 18, color: CgColors.primary),
+                      const SizedBox(width: 6),
+                      Text(context.tr('收藏商店', 'Saved stores'),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (!_loading && !_hasError && _shops.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        widget.guest
+                            ? context.tr('登入後可查看收藏的商店。',
+                                'Sign in to view saved shops.')
+                            : context.tr('暫時沒有收藏的商店。', 'No saved stores yet.'),
+                        style: const TextStyle(color: CgColors.textSecondary),
+                      ),
+                    ),
+                  for (final s in _shops)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: CgColors.cardBorder),
+                      ),
+                      child: InkWell(
+                        onTap: () async {
+                          await widget.onOpenShop(s);
+                          if (mounted) await _load();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: 64,
+                                  height: 64,
+                                  child: s.image.isNotEmpty
+                                      ? CatalogPhoto(url: s.image)
+                                      : const ColoredBox(
+                                          color: Color(0xFFFFF3F1),
+                                          child: Icon(Icons.storefront_rounded,
+                                              color: CgColors.primary),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            s.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        if (s.rating != null && s.reviewCount > 0)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF8E1),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(Icons.star_rounded,
+                                                    size: 13,
+                                                    color: CgColors.amber),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  s.rating!.toStringAsFixed(1),
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    if (s.areaName.isNotEmpty ||
+                                        s.categoryName.isNotEmpty) ...[
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        [
+                                          if (s.areaName.isNotEmpty) s.areaName,
+                                          if (s.categoryName.isNotEmpty)
+                                            s.categoryName,
+                                        ].join(' · '),
+                                        style: const TextStyle(
+                                            color: CgColors.primary,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                    ],
+                                    if (s.address.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        s.address,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: CgColors.textSecondary,
+                                            fontSize: 12),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.chevron_right,
+                                  color: CgColors.textSecondary),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ],
             ),
-            if (_loading && _coupons.isEmpty && _shops.isEmpty)
-              const SkeletonBox(height: 72),
-            Text(context.tr('收藏優惠券', 'Saved coupons'), style: const TextStyle(fontWeight: FontWeight.bold)),
-            if (!_loading && !_hasError && _coupons.isEmpty) Text(widget.guest
-                ? context.tr('登入後可查看收藏的優惠券。', 'Sign in to view saved coupons.')
-                : context.tr('暫時沒有收藏的優惠券。', 'No saved coupons yet.')),
-            ..._coupons.map((c) => Card(
-                  margin: const EdgeInsets.only(top: 8),
-                  child: ListTile(
-                    leading: const Icon(Icons.local_offer,
-                        color: CgColors.primary),
-                    title: Text(c.name),
-                    subtitle: Text(c.shopName),
-                    onTap: () async {
-                      await widget.onOpenCoupon(c);
-                      if (mounted) await _load();
-                    },
-                  ),
-                )),
-            const SizedBox(height: 16),
-            Text(context.tr('收藏商店', 'Saved stores'), style: const TextStyle(fontWeight: FontWeight.bold)),
-            if (!_loading && !_hasError && _shops.isEmpty) Text(widget.guest
-                ? context.tr('登入後可查看收藏的商店。', 'Sign in to view saved shops.')
-                : context.tr('暫時沒有收藏的商店。', 'No saved stores yet.')),
-            ..._shops.map((s) => Card(
-                  margin: const EdgeInsets.only(top: 8),
-                  child: ListTile(
-                    leading:
-                        const Icon(Icons.store, color: CgColors.primary),
-                    title: Text(s.name),
-                    subtitle: Text(s.address),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await widget.onOpenShop(s);
-                      if (mounted) await _load();
-                    },
-                  ),
-                )),
-          ],
+          ),
         ),
       ),
     );

@@ -40,6 +40,7 @@ def _optional_user(db: Session, authorization: str = None):
 
 @router.get("/home")
 def get_home(lat: float = Query(None), lng: float = Query(None),
+             user: models.User | None = Depends(get_optional_user),
              db: Session = Depends(get_db)):
     active = _active_coupons(db)
     popular = active.order_by(models.Coupon.downloads.desc()).limit(10).all()
@@ -51,7 +52,18 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
         db, {coupon.id: coupon for coupon in (*popular, *week, *recommended, *limited)},
         lat=lat, lng=lng,
     )
+    unread_notifications = (
+        db.query(models.Notification.id)
+        .filter(
+            (models.Notification.user_id == user.id) | (models.Notification.user_id.is_(None)),
+            models.Notification.is_read.is_(False),
+        )
+        .count()
+        if user is not None
+        else 0
+    )
     return {
+        "unread_notifications": unread_notifications,
         "banners": [
             {"image": "assets/images/bg_main.png", "title": "全新優惠券平台",
              "subtitle": "Coupon GO!"},

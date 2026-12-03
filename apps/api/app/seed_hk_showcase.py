@@ -659,3 +659,362 @@ def seed_engagement_showcase(db):
                         created_at=now - timedelta(days=initial_stamps - idx),
                     ))
 
+
+def seed_mvp_demo_persona(db):
+    """Idempotently populate demo@coupon-go.example with realistic HK active-user state:
+    favorites (4 shops + 4 coupons), paid unused package orders (2), claimed unused
+    coupons (2), redeemed vouchers (1 pending review + 2 reviewed with replies),
+    1 refunded order, 1 Q Point Mall redemption, 4 notifications (2 unread), and
+    authentic Q Point transaction history totaling 5,869 points.
+
+    Strictly uses HK_SHOWCASE_MERCHANTS only so core unit-test shop_id=1 /
+    coupon_id=1 / package_id=1 assertions remain completely untouched.
+    """
+    from decimal import Decimal
+
+    from .deps import add_points, points_balance
+    from .models_engagement import MallItem, MallOrder
+    from .models_packages import Order, Package, Payment, Refund
+    from .shared import issue_wallet_item
+
+    demo = db.query(models.User).filter_by(email="demo@coupon-go.example").first()
+    vendor = db.query(models.User).filter_by(
+        email="vendor@coupon-go.example", role="vendor"
+    ).first()
+    if demo is None or vendor is None:
+        return
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    def _shop(name_en: str):
+        return db.query(models.Shop).filter_by(name_en=name_en).first()
+
+    def _free_coupon(shop_id: int):
+        return (
+            db.query(models.Coupon)
+            .filter_by(shop_id=shop_id, kind="coupon", status="active")
+            .order_by(models.Coupon.id.asc())
+            .first()
+        )
+
+    def _pkg_and_coupon(shop_id: int, title_part: str):
+        pkg = (
+            db.query(Package)
+            .filter(Package.shop_id == shop_id, Package.name.contains(title_part))
+            .first()
+        )
+        if pkg is None:
+            return None, None
+        c = (
+            db.query(models.Coupon)
+            .filter_by(package_id=pkg.id, kind="package")
+            .order_by(models.Coupon.id.desc())
+            .first()
+        )
+        return pkg, c
+
+    # 1. Favorites: 4 popular HK shops + their 4 coupons
+    fav_shop_names = [
+        "Golden Phoenix Bing Sutt",
+        "Jade Garden Dim Sum CWB",
+        "Slow Brew Mong Kok",
+        "Serene Thai Spa Central",
+    ]
+    for s_en in fav_shop_names:
+        shop = _shop(s_en)
+        if shop is None:
+            continue
+        if (
+            db.query(models.Favorite.id)
+            .filter_by(user_id=demo.id, shop_id=shop.id)
+            .first()
+            is None
+        ):
+            db.add(models.Favorite(user_id=demo.id, shop_id=shop.id, created_at=now - timedelta(days=5)))
+        c = _free_coupon(shop.id)
+        if (
+            c is not None
+            and db.query(models.Favorite.id)
+            .filter_by(user_id=demo.id, coupon_id=c.id)
+            .first()
+            is None
+        ):
+            db.add(models.Favorite(user_id=demo.id, coupon_id=c.id, created_at=now - timedelta(days=4)))
+
+    # 2. Helper to create an idempotent paid package order + Payment + WalletItem
+    def _ensure_package_order(
+        client_ref: str,
+        shop_en: str,
+        title_part: str,
+        method: str,
+        days_ago: int,
+        *,
+        redeemed: bool = False,
+        refunded: bool = False,
+    ):
+        existing = db.query(Order).filter_by(user_id=demo.id, client_ref=client_ref).first()
+        if existing is not None:
+            return existing
+        shop = _shop(shop_en)
+        if shop is None:
+            return None
+        pkg, pkg_coupon = _pkg_and_coupon(shop.id, title_part)
+        if pkg is None or pkg_coupon is None:
+            return None
+
+        created = now - timedelta(days=days_ago, hours=2)
+        price = Decimal(str(pkg.package_price))
+        order = Order(
+            user_id=demo.id,
+            order_type="package",
+            package_id=pkg.id,
+            package_coupon_id=pkg_coupon.id,
+            quantity=1,
+            amount=price,
+            paid_amount=price,
+            payment_method=method,
+            payment_status="paid",
+            refund_status="refunded" if refunded else "none",
+            settlement_status="void" if refunded else "pending",
+            commission_amount=Decimal("0"),
+            net_amount=Decimal("0") if refunded else price,
+            client_ref=client_ref,
+            created_at=created,
+            paid_at=created + timedelta(minutes=1),
+        )
+        db.add(order)
+        db.flush()
+
+        db.add(Payment(
+            order_id=order.id,
+            gateway="stripe",
+            gateway_ref=f"pi_test_{client_ref}",
+            client_secret=f"pi_test_{client_ref}_secret",
+            method=method,
+            amount=price,
+            currency="HKD",
+            status="refunded" if refunded else "succeeded",
+            created_at=created,
+        ))
+        wi = issue_wallet_item(db, demo.id, pkg_coupon.id, "purchase", order_id=order.id)
+        wi.claimed_at = created + timedelta(minutes=1)
+
+        if redeemed:
+            scan_at = now - timedelta(days=max(1, days_ago - 1), hours=3)
+            wi.status = 2
+            wi.used_at = scan_at
+            wi.reviewed = False
+            db.add(models.Redemption(
+                wallet_item_id=wi.id,
+                coupon_id=pkg_coupon.id,
+                shop_id=shop.id,
+                scanned_by_vendor_id=vendor.id,
+                scanned_at=scan_at,
+                face_value=price,
+            ))
+        elif refunded:
+            wi.status = 3
+            db.add(Refund(
+                order_id=order.id,
+                user_id=demo.id,
+                amount=price,
+                reason="行程改期申請隨時退",
+                status="refunded",
+                gateway_ref=f"re_test_{client_ref}",
+                created_at=created + timedelta(hours=5),
+            ))
+        db.flush()
+        return order
+
+    # 2 paid unused package orders (ready to show QR or test refund)
+    dim_sum_order = _ensure_package_order(
+        "mvp_demo_cwb_dimsum", "Jade Garden Dim Sum CWB", "早午茶精選點心席", "fps", 1
+    )
+    _ensure_package_order(
+        "mvp_demo_mk_coffee", "Slow Brew Mong Kok", "週末咖啡蛋糕雙人組", "card", 2
+    )
+    # 1 paid & redeemed package pending review (lights up "待評價 (1)")
+    _ensure_package_order(
+        "mvp_demo_wc_lunch_used", "Golden Phoenix Bing Sutt", "工作日招牌午市餐", "fps", 2,
+        redeemed=True,
+    )
+    # 1 refunded order (lights up "已退款" & "退款/售後")
+    _ensure_package_order(
+        "mvp_demo_central_refunded", "Central Bistro", "商務三道菜午市", "card", 6,
+        refunded=True,
+    )
+
+    # 3. Claimed free coupons: 2 unused (status=1) ready to show QR or gift
+    for s_en, days_ago in [("Sumibi Yakiniku Wan Chai", 1), ("Siam Aroma Causeway Bay", 2)]:
+        shop = _shop(s_en)
+        c = _free_coupon(shop.id) if shop else None
+        if c is None:
+            continue
+        exists = db.query(models.WalletItem.id).filter_by(user_id=demo.id, coupon_id=c.id).first()
+        if exists is None:
+            wi = issue_wallet_item(db, demo.id, c.id, "claim")
+            wi.claimed_at = now - timedelta(days=days_ago)
+
+    # 4. 2 redeemed + reviewed free coupons (lights up "已使用" & "我的評價")
+    reviewed_specs = [
+        (
+            "Harbour Hotpot TST", 4, 5, 5, 5,
+            ["花膠濃雞湯", "核銷快手"],
+            "花膠雞湯底好濃郁，手切肥牛新鮮，到店出示 Coupon GO! 二維碼兩秒核銷好方便！",
+            "多謝你光臨尖沙咀店！下次約朋友打邊爐歡迎再嚟！",
+        ),
+        (
+            "Heritage Roast Mong Kok", 7, 5, 4, 5,
+            ["叉燒燶邊", "性價比高"],
+            "旺角斬料減 $20 好抵，叉燒半肥瘦微焦香口，外賣返屋企仲熱辣辣。",
+            "多謝支持老字號，日日新鮮出爐等你再嚟斬料！",
+        ),
+    ]
+    touched_shops = set()
+    for s_en, days_ago, taste, ambience, service, tags, content, reply in reviewed_specs:
+        shop = _shop(s_en)
+        c = _free_coupon(shop.id) if shop else None
+        if shop is None or c is None:
+            continue
+        exists = db.query(models.WalletItem.id).filter_by(user_id=demo.id, coupon_id=c.id).first()
+        if exists is not None:
+            continue
+        scan_at = now - timedelta(days=days_ago, hours=2)
+        wi = models.WalletItem(
+            user_id=demo.id,
+            coupon_id=c.id,
+            source="claim",
+            status=2,
+            claimed_at=scan_at - timedelta(hours=3),
+            used_at=scan_at,
+            reviewed=True,
+        )
+        db.add(wi)
+        db.flush()
+        red = models.Redemption(
+            wallet_item_id=wi.id,
+            coupon_id=c.id,
+            shop_id=shop.id,
+            scanned_by_vendor_id=vendor.id,
+            scanned_at=scan_at,
+        )
+        db.add(red)
+        db.flush()
+        overall = round((taste + ambience + service) / 3.0, 2)
+        db.add(Review(
+            user_id=demo.id,
+            shop_id=shop.id,
+            redemption_id=red.id,
+            wallet_item_id=wi.id,
+            taste=taste,
+            ambience=ambience,
+            service=service,
+            overall=overall,
+            content=content,
+            tags=json.dumps(tags, ensure_ascii=False),
+            status="visible",
+            counts_toward_rating=True,
+            reply_text=reply,
+            replied_at=scan_at + timedelta(hours=4),
+            replied_by=vendor.id,
+            created_at=scan_at + timedelta(hours=1),
+        ))
+        touched_shops.add(shop.id)
+
+    db.flush()
+    for sid in touched_shops:
+        recompute_rating(db, sid)
+
+    # 5. 1 Q Point Mall redemption record (keeps 5,869 final spendable balance)
+    voucher_item = db.query(MallItem).filter_by(title="精選餐飲 HK$50 禮券").first()
+    if (
+        voucher_item is not None
+        and db.query(MallOrder.id).filter_by(user_id=demo.id, redemption_code="QP-HK8829A1").first() is None
+    ):
+        db.add(MallOrder(
+            user_id=demo.id,
+            item_id=voucher_item.id,
+            points_spent=voucher_item.points_cost,
+            status="redeemed",
+            redemption_code="QP-HK8829A1",
+            created_at=now - timedelta(days=3),
+        ))
+        # Seed realistic points ledger entries while preserving 5,869 exact balance
+        tx_existing = db.query(models.PointTransaction.id).filter_by(
+            user_id=demo.id, reason="mall_redeem", ref_id=voucher_item.id
+        ).first()
+        if tx_existing is None:
+            for delta, reason, ref_id, d_ago in [
+                (10, "claim", None, 7),
+                (20, "redeem", None, 7),
+                (15, "review", None, 6),
+                (20, "redeem", None, 4),
+                (15, "review", None, 4),
+                (-voucher_item.points_cost, "mall_redeem", voucher_item.id, 3),
+            ]:
+                db.add(models.PointTransaction(
+                    user_id=demo.id,
+                    delta=delta,
+                    reason=reason,
+                    ref_id=ref_id,
+                    created_at=now - timedelta(days=d_ago),
+                ))
+            db.flush()
+            cur = points_balance(db, demo.id)
+            if cur != 5869:
+                add_points(db, demo.id, 5869 - cur, "welcome_bonus")
+
+    # 6. Realistic HK notifications (2 unread + 2 read)
+    cwb_shop = _shop("Jade Garden Dim Sum CWB")
+    wc_shop = _shop("Golden Phoenix Bing Sutt")
+    sakura_shop = _shop("Sakura Sushi")
+    notif_specs = [
+        (
+            "套餐購買成功 · 待到店核銷",
+            "你已成功購買《2 人早午茶精選點心席》（HK$218），到店出示 Q Wallet 二維碼即可核銷。",
+            "order",
+            cwb_shop.id if cwb_shop else None,
+            False,
+            1,
+        ),
+        (
+            "印花卡進度提醒（3/5）",
+            "《櫻花壽司印花卡》已集齊 3 枚印花，再集 2 枚即可免費換領 $50 優惠券！",
+            "stamp",
+            sakura_shop.id if sakura_shop else None,
+            False,
+            1,
+        ),
+        (
+            "核銷完成 · 評價即賺積分",
+            "你在《金鳳冰室・灣仔店》已完成核銷，撰寫真實食評即可獲得 Q Point 獎賞。",
+            "review",
+            wc_shop.id if wc_shop else None,
+            True,
+            2,
+        ),
+        (
+            "歡迎使用 Coupon GO!",
+            "已為你送上迎新 Q Point，立即前往 Q Point 商城換領珍珠奶茶、咖啡及品牌禮券。",
+            "general",
+            None,
+            True,
+            5,
+        ),
+    ]
+    for title, body, ntype, target_shop_id, is_read, d_ago in notif_specs:
+        if db.query(models.Notification.id).filter_by(user_id=demo.id, title=title).first() is None:
+            db.add(models.Notification(
+                user_id=demo.id,
+                title=title,
+                body=body,
+                notification_type=ntype,
+                target_shop_id=target_shop_id,
+                is_read=is_read,
+                created_at=now - timedelta(days=d_ago),
+            ))
+
+    db.flush()
+    return dim_sum_order
+
+

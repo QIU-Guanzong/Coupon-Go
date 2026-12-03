@@ -324,9 +324,28 @@ class _AuthScreenState extends State<AuthScreen> {
               Container(
                   color: accent,
                   width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 20),
                   alignment: Alignment.center,
-                  child: Image.asset('assets/images/img_logo_cropped.png',
-                      height: 115)),
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: const Color(0xFFF7D47A), width: 2.5),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x26000000),
+                          blurRadius: 14,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Image.asset('assets/images/img_logo_cropped.png',
+                        fit: BoxFit.contain),
+                  )),
               const SizedBox(height: 16),
               Center(
                   child: Text(title,

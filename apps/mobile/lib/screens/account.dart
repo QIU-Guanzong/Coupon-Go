@@ -16,6 +16,7 @@ import '../widgets/widgets.dart';
 import '../widgets/wallet_updates.dart';
 import 'cashback.dart';
 import 'coupon_gift.dart';
+import 'customer.dart' show CouponDetailScreen, ShopDetailScreen;
 import 'reviews_admin.dart';
 import 'merchant_staff.dart';
 
@@ -2473,39 +2474,123 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ],
               ),
             )
-          : ListView.builder(
-              itemCount: _items.length,
-              itemBuilder: (_, i) {
-                final n = _items[i];
-                return Card(
-                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: ListTile(
-                    title: Text(n.title,
-                        style: TextStyle(
-                            fontWeight: n.isRead
-                                ? FontWeight.normal
-                                : FontWeight.bold)),
-                    subtitle: Text(n.body),
-                    trailing: n.isRead
-                        ? null
-                        : const Icon(Icons.circle,
-                            size: 10, color: CgColors.primary),
-                    onTap: () async {
-                      final session = widget.api.sessionRevision;
-                      if (!n.isRead) {
-                        await widget.api.markNotificationRead(n.id);
-                        _load();
-                      }
-                      if (context.mounted && session == widget.api.sessionRevision &&
-                          n.type == 'shop_member_invitation') {
-                        await Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => ShopInvitationsScreen(api: widget.api)));
-                        if (mounted && session == widget.api.sessionRevision) _load();
-                      }
-                    },
-                  ),
-                );
-              },
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: _items.length,
+                  itemBuilder: (_, i) {
+                    final n = _items[i];
+                    final icon = switch (n.type) {
+                      'order' => Icons.receipt_long_rounded,
+                      'stamp' => Icons.pets_rounded,
+                      'review' => Icons.star_rounded,
+                      'shop_member_invitation' => Icons.badge_outlined,
+                      _ => Icons.notifications_active_outlined,
+                    };
+                    return Card(
+                      margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: n.isRead
+                              ? CgColors.cardBorder
+                              : CgColors.primary.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(
+                              width: 4,
+                              color: n.isRead
+                                  ? Colors.transparent
+                                  : CgColors.primary,
+                            ),
+                          ),
+                        ),
+                        child: ListTile(
+                          leading: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: n.isRead
+                                  ? const Color(0xFFF5F1F0)
+                                  : const Color(0xFFFFF0EE),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              icon,
+                              size: 20,
+                              color: n.isRead
+                                  ? CgColors.textSecondary
+                                  : CgColors.primary,
+                            ),
+                          ),
+                          title: Text(n.title,
+                              style: TextStyle(
+                                  fontWeight: n.isRead
+                                      ? FontWeight.w600
+                                      : FontWeight.w800)),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(n.body),
+                          ),
+                          trailing: n.isRead
+                              ? (n.targetShopId != null ||
+                                      n.targetCouponId != null
+                                  ? const Icon(Icons.chevron_right,
+                                      color: CgColors.textSecondary)
+                                  : null)
+                              : const Icon(Icons.circle,
+                                  size: 10, color: CgColors.primary),
+                          onTap: () async {
+                            final session = widget.api.sessionRevision;
+                            if (!n.isRead) {
+                              await widget.api.markNotificationRead(n.id);
+                              _load();
+                            }
+                            if (!context.mounted ||
+                                session != widget.api.sessionRevision) {
+                              return;
+                            }
+                            if (n.type == 'shop_member_invitation') {
+                              await Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                      builder: (_) => ShopInvitationsScreen(
+                                          api: widget.api)));
+                              if (mounted &&
+                                  session == widget.api.sessionRevision) {
+                                _load();
+                              }
+                            } else if (n.type == 'stamp') {
+                              Navigator.of(context).pushNamed('/stamps');
+                            } else if (n.targetShopId case final sid?) {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ShopDetailScreen(
+                                    api: widget.api,
+                                    shop: Shop.fromJson({'id': sid}),
+                                    onOpenCoupon: (c) =>
+                                        Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => CouponDetailScreen(
+                                            api: widget.api, coupon: c),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
     );
   }

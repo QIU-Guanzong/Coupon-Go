@@ -387,9 +387,20 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
               ),
         title: Row(mainAxisSize: MainAxisSize.min, children: [
           if (MediaQuery.sizeOf(context).width >= 360) ...[
-            Image.asset('assets/images/img_logo.png', height: 26,
-              excludeFromSemantics: true,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+            Container(
+              width: 28,
+              height: 28,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFF7D47A), width: 1.2),
+              ),
+              child: Image.asset('assets/images/img_logo_cropped.png',
+                fit: BoxFit.contain,
+                excludeFromSemantics: true,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+            ),
             const SizedBox(width: 8),
           ],
           Flexible(child: Text(context.tr('企業版', 'Business'),
