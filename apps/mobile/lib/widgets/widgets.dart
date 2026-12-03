@@ -373,14 +373,18 @@ class CouponCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            coupon.isPaid
-                                ? context.tr('購買', 'Buy')
-                                : context.tr('領取', 'Collect'),
-                            style: const TextStyle(
-                                color: CgColors.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700),
+                          Flexible(
+                            child: Text(
+                              coupon.isPaid
+                                  ? context.tr('購買', 'Buy')
+                                  : context.tr('領取', 'Collect'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700),
+                            ),
                           ),
                           const SizedBox(width: 2),
                           const Icon(Icons.chevron_right,

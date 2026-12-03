@@ -2,6 +2,7 @@
 import json
 from decimal import Decimal
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
@@ -45,6 +46,20 @@ def coupon_branch_ids(db: Session, coupon_id: int) -> list:
     return [r.branch_id for r in rows]
 
 
+def _branch_summary(b: models.Branch) -> dict:
+    return {
+        "id": b.id,
+        "branch_id": b.id,
+        "shop_id": b.shop_id,
+        "name": b.name,
+        "branch_name": b.name,
+        "address": b.address or "",
+        "phone": b.phone or "",
+        "latitude": float(b.latitude) if b.latitude is not None else None,
+        "longitude": float(b.longitude) if b.longitude is not None else None,
+    }
+
+
 def coupon_branches_out(db: Session, coupon_id: int, branch_ids: list | None = None) -> list:
     ids = coupon_branch_ids(db, coupon_id) if branch_ids is None else branch_ids
     if not ids:
@@ -52,7 +67,7 @@ def coupon_branches_out(db: Session, coupon_id: int, branch_ids: list | None = N
     branches = (db.query(models.Branch)
                 .filter(models.Branch.id.in_(ids))
                 .order_by(models.Branch.id).all())
-    return [{"id": b.id, "branch_id": b.id, "name": b.name} for b in branches]
+    return [_branch_summary(b) for b in branches]
 
 
 def _coupon_shops(db: Session):
@@ -74,8 +89,7 @@ def home_coupons_out(db: Session, coupons, *, lat=None, lng=None):
                          .order_by(models.CouponBranch.branch_id)):
         branch_ids.setdefault(link.coupon_id, []).append(link.branch_id)
         if branch is not None:
-            branches.setdefault(link.coupon_id, []).append(
-                {"id": branch.id, "branch_id": branch.id, "name": branch.name})
+            branches.setdefault(link.coupon_id, []).append(_branch_summary(branch))
     return {
         cid: coupon_out(db, coupon, lat=lat, lng=lng, related=(
             *shops.get(coupon.shop_id, (None, None)), vendors.get(coupon.vendor_id, ""),
@@ -178,8 +192,8 @@ def coupons_out_batch(db: Session, coupons: list[models.Coupon], user_id=None,
     return [by_id[c.id] for c in coupons]
 
 
-def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
-    rating = None
+def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None, rating_override=None, fav_override=None):
+    rating = rating_override
     if related is None:
         vendor = db.get(models.User, s.vendor_id)
         cat = db.get(models.Category, s.category_id) if s.category_id else None
@@ -189,8 +203,9 @@ def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
                    db.query(models.Branch).filter(models.Branch.shop_id == s.id).count())
         rating = db.get(ShopRating, s.id)
     vendor_name, category_name, area_name, branches = related
-    fav = False
-    if user_id:
+    if fav_override is not None:
+        fav = fav_override
+    elif user_id:
         fav = (
             db.query(models.Favorite)
             .filter(models.Favorite.user_id == user_id,
@@ -198,6 +213,8 @@ def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
             .first()
             is not None
         )
+    else:
+        fav = False
     return {
         "id": s.id,
         "shop_id": s.id,
@@ -225,6 +242,59 @@ def shop_out(db: Session, s: models.Shop, user_id=None, *, related=None):
     }
 
 
+def shops_out_batch(db: Session, shops: list[models.Shop], user_id=None) -> list[dict]:
+    """Batch serializer eliminating 6×N per-shop queries."""
+    if not shops:
+        return []
+    shop_ids = [s.id for s in shops]
+    vendor_ids = {s.vendor_id for s in shops if s.vendor_id}
+    cat_ids = {s.category_id for s in shops if s.category_id}
+    area_ids = {s.area_id for s in shops if s.area_id}
+    vendors = dict(db.query(models.User.id, models.User.name).filter(
+        models.User.id.in_(vendor_ids)).all()) if vendor_ids else {}
+    cats = dict(db.query(models.Category.id, models.Category.name).filter(
+        models.Category.id.in_(cat_ids)).all()) if cat_ids else {}
+    areas = dict(db.query(models.Area.id, models.Area.name).filter(
+        models.Area.id.in_(area_ids)).all()) if area_ids else {}
+    branch_counts = dict(
+        db.query(models.Branch.shop_id, func.count(models.Branch.id))
+        .filter(models.Branch.shop_id.in_(shop_ids))
+        .group_by(models.Branch.shop_id)
+        .all()
+    )
+    ratings = {
+        r.shop_id: r
+        for r in db.query(ShopRating).filter(ShopRating.shop_id.in_(shop_ids)).all()
+    }
+    fav_ids = (
+        {
+            sid for (sid,) in (
+                db.query(models.Favorite.shop_id)
+                .filter(models.Favorite.user_id == user_id,
+                        models.Favorite.shop_id.in_(shop_ids))
+                .all()
+            )
+        }
+        if user_id
+        else set()
+    )
+    return [
+        shop_out(
+            db,
+            s,
+            related=(
+                vendors.get(s.vendor_id, ""),
+                cats.get(s.category_id, "") if s.category_id else "",
+                areas.get(s.area_id, "") if s.area_id else "",
+                branch_counts.get(s.id, 0),
+            ),
+            rating_override=ratings.get(s.id),
+            fav_override=(s.id in fav_ids),
+        )
+        for s in shops
+    ]
+
+
 def wallet_item_summary(w: models.WalletItem, c: models.Coupon | None, shop_name: str):
     """Wallet fields needed to present a coupon and display its receipt."""
     return {
@@ -240,23 +310,21 @@ def wallet_item_summary(w: models.WalletItem, c: models.Coupon | None, shop_name
     }
 
 
-def wallet_out(db: Session, w: models.WalletItem, gift=None):
-    c = db.query(models.Coupon).filter(models.Coupon.id == w.coupon_id).first()
-    shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first() if c else None
-    order = db.get(models.Order, w.order_id) if w.order_id else None
-    items = (db.query(models.WalletItem).filter_by(order_id=order.id).all() if order else [])
+def _wallet_out_resolved(db: Session, w: models.WalletItem, c: models.Coupon | None,
+                         shop: models.Shop | None, order: models.Order | None,
+                         order_items: list[models.WalletItem], gift=None):
     if order:
         from .serializers_packages import order_wallet_refundable
         from .order_allocation import wallet_order_consistent
-        order_refundable = order_wallet_refundable(db, order, items)
-        order_wallet_status = "ok" if wallet_order_consistent(order, items) else "needs_review"
+        order_refundable = order_wallet_refundable(db, order, order_items)
+        order_wallet_status = "ok" if wallet_order_consistent(order, order_items) else "needs_review"
     else:
         order_refundable = False
         order_wallet_status = "ok"
     return {
         **wallet_item_summary(w, c, shop.name if shop else ""),
         **wallet_gift_flags(db, w, c, shop, gift),
-        "quantity": (order.quantity or 1) if order and len(items) == 1 else 1,
+        "quantity": (order.quantity or 1) if order and len(order_items) == 1 else 1,
         "order_quantity": (order.quantity or 1) if order else None,
         "order_paid_amount": (float(order.paid_amount) if order and order.payment_status == "paid" and order.paid_amount is not None else None),
         "order_refundable": order_refundable,
@@ -277,6 +345,49 @@ def wallet_out(db: Session, w: models.WalletItem, gift=None):
         "is_package": bool(c and c.kind == "package"),
         "refund_policy": c.refund_policy if c else "anytime",
     }
+
+
+def wallet_out(db: Session, w: models.WalletItem, gift=None):
+    c = db.query(models.Coupon).filter(models.Coupon.id == w.coupon_id).first()
+    shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first() if c else None
+    order = db.get(models.Order, w.order_id) if w.order_id else None
+    items = (db.query(models.WalletItem).filter_by(order_id=order.id).all() if order else [])
+    return _wallet_out_resolved(db, w, c, shop, order, items, gift=gift)
+
+
+def wallets_out_batch(db: Session, items: list[models.WalletItem],
+                      gifts: dict[int, models.CouponGift] | None = None) -> list[dict]:
+    """Batch serializer for wallet lists, eliminating per-item Coupon/Shop/Order N+1."""
+    if not items:
+        return []
+    gifts = gifts or {}
+    coupon_ids = {w.coupon_id for w in items if w.coupon_id}
+    coupons = {
+        c.id: c
+        for c in db.query(models.Coupon).filter(models.Coupon.id.in_(coupon_ids)).all()
+    } if coupon_ids else {}
+    shop_ids = {c.shop_id for c in coupons.values() if c.shop_id}
+    shops = {
+        s.id: s
+        for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()
+    } if shop_ids else {}
+    order_ids = {w.order_id for w in items if w.order_id}
+    orders = {
+        o.id: o
+        for o in db.query(models.Order).filter(models.Order.id.in_(order_ids)).all()
+    } if order_ids else {}
+    siblings_by_order: dict[int, list[models.WalletItem]] = {}
+    if order_ids:
+        for row in db.query(models.WalletItem).filter(models.WalletItem.order_id.in_(order_ids)).all():
+            siblings_by_order.setdefault(row.order_id, []).append(row)
+    out = []
+    for w in items:
+        c = coupons.get(w.coupon_id)
+        shop = shops.get(c.shop_id) if c else None
+        order = orders.get(w.order_id) if w.order_id else None
+        siblings = siblings_by_order.get(order.id, []) if order else []
+        out.append(_wallet_out_resolved(db, w, c, shop, order, siblings, gift=gifts.get(w.id)))
+    return out
 
 
 def amount_text(c: models.Coupon) -> str:

@@ -86,3 +86,36 @@ def test_coupon_details_support_owner_only_direct_redemption(sqlite_api):
     expired = details(auth(other))
     assert expired["is_claimed"] is True
     assert expired["presentable_wallet_item"] is None
+
+
+def test_coupon_details_enriched_payload_and_branch_addresses(sqlite_api):
+    client, sessions, (vendor, shop_id, owner, _) = sqlite_api
+    with sessions.begin() as db:
+        shop = db.get(models.Shop, shop_id)
+        b = models.Branch(
+            shop_id=shop.id,
+            name="銅鑼灣分店",
+            address="銅鑼灣軒尼詩道 500 號",
+            phone="+852 2888 1234",
+            latitude=22.2802,
+            longitude=114.1837,
+        )
+        db.add(b)
+        db.flush()
+        c1 = make_reward(db, shop, coupon_name="主優惠券", is_points_exchange=False)
+        c2 = make_reward(db, shop, coupon_name="同店加碼券", is_points_exchange=False)
+        db.add(models.CouponBranch(coupon_id=c1.id, branch_id=b.id))
+        db.add(models.Favorite(user_id=owner, coupon_id=c1.id))
+        c1_id, c2_id = c1.id, c2.id
+
+    res = client.get("/api/v3/coupon-details-new", params={"coupon_id": c1_id}, headers=auth(owner))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["coupon"]["is_coupon_favorite"] is True
+    assert body["coupon"]["branches"][0]["address"] == "銅鑼灣軒尼詩道 500 號"
+    assert body["coupon"]["branches"][0]["latitude"] == 22.2802
+    assert len(body["shop_branches"]) == 1
+    assert body["shop_branches"][0]["address"] == "銅鑼灣軒尼詩道 500 號"
+    assert any(item["id"] == c2_id for item in body["more_coupons"])
+    assert isinstance(body["shop_packages"], list)
+    assert isinstance(body["latest_reviews"], list)

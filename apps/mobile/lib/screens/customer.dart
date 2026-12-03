@@ -1775,6 +1775,13 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
   int? _remaining, _claimedWalletItemId;
   String? _status;
   bool? _cashbackEligible;
+  Shop? _shop;
+  List<OfferBranch> _detailBranches = const [];
+  List<OfferBranch> _shopBranches = const [];
+  Map<String, dynamic>? _stampCard;
+  List<Coupon> _moreCoupons = const [];
+  List<Package> _shopPackages = const [];
+  List<Review> _latestReviews = const [];
   int _claimRead = 0;
   late int _session;
   late String _purchaseRef;
@@ -1812,6 +1819,13 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       _status = null;
       _presentableItem = null;
       _presentationKnown = false;
+      _shop = null;
+      _detailBranches = const [];
+      _shopBranches = const [];
+      _stampCard = null;
+      _moreCoupons = const [];
+      _shopPackages = const [];
+      _latestReviews = const [];
     });
     if (!widget.readOnly &&
         widget.api.isLoggedIn &&
@@ -1894,6 +1908,50 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     _status = detail['coupon']?['status'] as String?;
     final eligible = detail['coupon']?['cashback_eligible'];
     if (eligible is bool) _cashbackEligible = eligible;
+    final rawShop = detail['shop'];
+    if (rawShop is Map<String, dynamic>) {
+      _shop = Shop.fromJson(rawShop);
+    }
+    final rawCouponBranches = detail['coupon']?['branches'];
+    if (rawCouponBranches is List) {
+      _detailBranches = rawCouponBranches
+          .whereType<Map<String, dynamic>>()
+          .map(OfferBranch.fromJson)
+          .where((b) => b.name.isNotEmpty)
+          .toList();
+    }
+    final rawShopBranches = detail['shop_branches'];
+    if (rawShopBranches is List) {
+      _shopBranches = rawShopBranches
+          .whereType<Map<String, dynamic>>()
+          .map(OfferBranch.fromJson)
+          .where((b) => b.name.isNotEmpty)
+          .toList();
+    }
+    final rawStamp = detail['stamp_card'];
+    _stampCard =
+        rawStamp is Map ? Map<String, dynamic>.from(rawStamp) : null;
+    final rawMore = detail['more_coupons'];
+    if (rawMore is List) {
+      _moreCoupons = rawMore
+          .whereType<Map<String, dynamic>>()
+          .map(Coupon.fromJson)
+          .toList();
+    }
+    final rawPkgs = detail['shop_packages'];
+    if (rawPkgs is List) {
+      _shopPackages = rawPkgs
+          .whereType<Map<String, dynamic>>()
+          .map(Package.fromJson)
+          .toList();
+    }
+    final rawReviews = detail['latest_reviews'];
+    if (rawReviews is List) {
+      _latestReviews = rawReviews
+          .whereType<Map<String, dynamic>>()
+          .map(Review.fromJson)
+          .toList();
+    }
   }
 
   WalletItem? _presentationItem(dynamic raw) {
@@ -2070,6 +2128,53 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
         (claimed
             ? _presentationKnown && !canPresent
             : expired || _soldOut || invalidPrice);
+    final effectiveBranches =
+        _detailBranches.isNotEmpty ? _detailBranches : c.branches;
+    final targetShopId = _shop?.id ?? c.shopId;
+    final canOpenShop = !widget.readOnly && targetShopId > 0;
+    final pointsClaim = widget.api.appConfig.value.pointsClaim;
+    final offerTypeTag = switch (c.type) {
+      'Cash' => context.tr('現金立減', 'Cash off'),
+      'Discount' => context.tr('折扣優惠', 'Discount'),
+      'Gift' => context.tr('免費贈禮', 'Free gift'),
+      _ => c.isPaid
+          ? context.tr('超值搶購', 'Special deal')
+          : context.tr('門店優惠', 'Store offer'),
+    };
+    void openCouponPage(Coupon next) {
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => CouponDetailScreen(api: widget.api, coupon: next),
+      ));
+    }
+
+    void openShopPage() {
+      if (!canOpenShop) return;
+      final shopObj = _shop ??
+          Shop.fromJson({
+            'id': targetShopId,
+            'shop_name': c.shopName,
+            'area_name': c.areaName,
+          });
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ShopDetailScreen(
+          api: widget.api,
+          shop: shopObj,
+          onOpenCoupon: openCouponPage,
+        ),
+      ));
+    }
+
+    final footerHintTitle = canPresent
+        ? context.tr('已存入卡包 · 到店即用', 'In wallet · ready to use')
+        : c.isPaid
+            ? context.tr('線上搶購 · 極速出券', 'Instant digital voucher')
+            : context.tr('免費領取 · 到店亮碼', 'Free to claim · show in store');
+    final footerHintSub = expired
+        ? context.tr('活動已結束', 'Offer ended')
+        : _soldOut
+            ? context.tr('名額已搶光', 'Out of stock')
+            : context.tr('尚餘 $remaining 張名額', '$remaining left');
+
     return Scaffold(
       backgroundColor: CgColors.pageBg,
       bottomNavigationBar: widget.readOnly
@@ -2089,26 +2194,58 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                   ],
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                   child: Center(
                     heightFactor: 1,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 880),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(50),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(25)),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  footerHintTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: CgColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  footerHintSub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: CgColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          onPressed: actionDisabled
-                              ? null
-                              : () => _activateCoupon(c, eligibleCashback),
-                          child: Text(actionLabel,
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.bold)),
-                        ),
+                          const SizedBox(width: 12),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              minimumSize: const Size(156, 48),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 22, vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24)),
+                            ),
+                            onPressed: actionDisabled
+                                ? null
+                                : () => _activateCoupon(c, eligibleCashback),
+                            child: Text(actionLabel,
+                                style: const TextStyle(
+                                    fontSize: 15, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -2132,123 +2269,360 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
             children: [
-              if (c.image.isNotEmpty) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: CatalogPhoto(url: c.image, height: 200),
-                ),
-                const SizedBox(height: 14),
-              ],
+              // 第 1 卡：打孔票根主視覺卡 + 可點擊商戶名片條
               Card(
                 margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                elevation: 0,
+                color: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(18),
                   side: const BorderSide(color: Color(0xFFEDE4E2)),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(c.name,
-                          style: const TextStyle(
-                              fontSize: 21, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 6),
-                      Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (c.image.isNotEmpty)
+                      SizedBox(
+                        height: 204,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CatalogPhoto(url: c.image, height: 204),
+                            Positioned(
+                              left: 12,
+                              top: 12,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: CgColors.primary,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  offerTypeTag,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (c.downloads > 0)
+                              Positioned(
+                                right: 12,
+                                bottom: 10,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    context.tr('已領 ${c.downloads} 張',
+                                        '${c.downloads} claimed'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.storefront_outlined,
-                              size: 16, color: CgColors.textSecondary),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(c.shopName,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (amount.isNotEmpty && amount != c.name)
+                                Text(amount,
+                                    style: const TextStyle(
+                                        color: CgColors.primary,
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w900,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures()
+                                        ])),
+                              if (c.comparableOriginalPrice case final original?)
+                                Text(formatHkd(original),
+                                    style: const TextStyle(
+                                        decoration: TextDecoration.lineThrough,
+                                        color: CgColors.textSecondary,
+                                        fontSize: 13)),
+                              if (eligibleCashback) const EligibleCashbackBadge(),
+                              if (validDate != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF1F1),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    c.daysLeft > 0
+                                        ? context.tr('剩 ${c.daysLeft} 日',
+                                            '${c.daysLeft} days left')
+                                        : validDate.isBefore(DateTime.now())
+                                            ? context.tr('已到期', 'Expired')
+                                            : context.tr('即將到期', 'Ends soon'),
+                                    style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              if (!widget.readOnly &&
+                                  pointsClaim != null &&
+                                  pointsClaim > 0 &&
+                                  !c.isPaid)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF8E1),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    context.tr('領券 +$pointsClaim 積分',
+                                        '+$pointsClaim pts'),
+                                    style: const TextStyle(
+                                      color: Color(0xFF8A5300),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(c.name,
+                              style: const TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.w800)),
+                          if (c.isPaid &&
+                              benefit != c.name &&
+                              benefit != amount) ...[
+                            const SizedBox(height: 4),
+                            Text(benefit,
                                 style: const TextStyle(
                                     color: CgColors.textSecondary,
                                     fontSize: 13)),
+                          ],
+                          if (eligibleCashback)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: DineInCashbackTerms(
+                                  api: widget.api, payAtStore: !c.isPaid),
+                            ),
+                        ],
+                      ),
+                    ),
+                    // 打孔票根分割線
+                    SizedBox(
+                      height: 18,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: LayoutBuilder(
+                              builder: (_, box) {
+                                final count =
+                                    (box.maxWidth / 10).floor().clamp(8, 80);
+                                return Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: List.generate(
+                                    count,
+                                    (_) => const SizedBox(
+                                      width: 5,
+                                      height: 1.2,
+                                      child: ColoredBox(
+                                          color: Color(0xFFE6D8D5)),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          const Positioned(
+                            left: -9,
+                            child: CircleAvatar(
+                                radius: 9, backgroundColor: CgColors.pageBg),
+                          ),
+                          const Positioned(
+                            right: -9,
+                            child: CircleAvatar(
+                                radius: 9, backgroundColor: CgColors.pageBg),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (amount.isNotEmpty && amount != c.name)
-                            Text(amount,
-                                style: const TextStyle(
-                                    color: CgColors.primary,
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures()
-                                    ])),
-                          if (c.comparableOriginalPrice case final original?)
-                            Text(formatHkd(original),
-                                style: const TextStyle(
-                                    decoration: TextDecoration.lineThrough,
-                                    color: CgColors.textSecondary)),
-                          if (eligibleCashback) const EligibleCashbackBadge(),
-                          if (validDate != null)
-                            Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(c.daysLeft > 0
-                                    ? context.tr('剩 ${c.daysLeft} 日',
-                                        '${c.daysLeft} days left')
-                                    : validDate.isBefore(DateTime.now())
-                                        ? context.tr('已到期', 'Expired')
-                                        : context.tr('即將到期', 'Ends soon'))),
-                        ],
-                      ),
-                      if (c.isPaid && benefit != c.name && benefit != amount) ...[
-                        const SizedBox(height: 6),
-                        Text(benefit),
-                      ],
-                      if (eligibleCashback)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: DineInCashbackTerms(
-                              api: widget.api, payAtStore: !c.isPaid),
+                    ),
+                    // 可點擊商戶名片條
+                    InkWell(
+                      onTap: canOpenShop ? openShopPage : null,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 14, 12),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 38,
+                                height: 38,
+                                child: (_shop?.image.isNotEmpty ?? false)
+                                    ? CatalogPhoto(url: _shop!.image)
+                                    : const ColoredBox(
+                                        color: Color(0xFFFFF1F1),
+                                        child: Icon(Icons.storefront_rounded,
+                                            size: 20, color: CgColors.primary),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          c.shopName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                      if (_shop?.rating != null &&
+                                          (_shop?.reviewCount ?? 0) > 0) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFF8E1),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.star_rounded,
+                                                  size: 12,
+                                                  color: CgColors.amber),
+                                              const SizedBox(width: 2),
+                                              Text(
+                                                _shop!.rating!
+                                                    .toStringAsFixed(1),
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  if ((_shop?.areaName.isNotEmpty ?? false) ||
+                                      c.areaName.isNotEmpty)
+                                    Text(
+                                      [
+                                        if ((_shop?.areaName ?? c.areaName)
+                                            .isNotEmpty)
+                                          (_shop?.areaName ?? c.areaName),
+                                        if (_shop?.categoryName.isNotEmpty ??
+                                            false)
+                                          _shop!.categoryName,
+                                      ].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: CgColors.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (canOpenShop)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF3F1),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      context.tr('進店', 'Store'),
+                                      style: const TextStyle(
+                                        color: CgColors.primary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const Icon(Icons.chevron_right,
+                                        size: 15, color: CgColors.primary),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              // 第 2 卡：適用分店與核心使用條件（保持緊湊在首屏折疊線之上）
               Card(
                 margin: EdgeInsets.zero,
+                elevation: 0,
+                color: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                   side: const BorderSide(color: Color(0xFFEDE4E2)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(context.tr('適用分店', 'Valid branches'),
                           style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 6),
-                      if (c.branches
+                              fontSize: 15, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      if (effectiveBranches
                           .any((branch) => branch.name.isNotEmpty)) ...[
-                        for (final branch in c.branches)
+                        for (final branch in effectiveBranches)
                           if (branch.name.isNotEmpty)
                             OfferBranchTile(
                               api: widget.api,
                               branch: branch,
-                              onOpenCoupon: widget.readOnly
-                                  ? null
-                                  : (coupon) {
-                                      Navigator.of(context)
-                                          .push(MaterialPageRoute<void>(
-                                        builder: (_) => CouponDetailScreen(
-                                            api: widget.api, coupon: coupon),
-                                      ));
-                                    },
+                              onOpenCoupon:
+                                  widget.readOnly ? null : openCouponPage,
                             ),
-                      ] else
+                      ] else ...[
                         Text(c.branchRestricted
                             ? context.tr('只限指定分店，請向商戶確認。',
                                 'Selected branches only. Check with the merchant.')
@@ -2257,7 +2631,18 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                                     '全線分店適用', 'Valid at all branches')
                                 : context.tr('請向商戶確認適用分店。',
                                     'Check eligible branches with the merchant.')),
-                      const Divider(height: 22),
+                        if (!c.branchRestricted &&
+                            c.branchScopeKnown &&
+                            _shopBranches.isNotEmpty)
+                          for (final branch in _shopBranches.take(3))
+                            OfferBranchTile(
+                              api: widget.api,
+                              branch: branch,
+                              onOpenCoupon:
+                                  widget.readOnly ? null : openCouponPage,
+                            ),
+                      ],
+                      const Divider(height: 18),
                       if (validText != null)
                         _couponMetaRow(
                             Icons.event_outlined,
@@ -2278,7 +2663,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                             Icons.assignment_return_outlined,
                             context.tr('退款規則：$refund', 'Refunds: $refund')),
                       if (c.terms.trim().isNotEmpty) ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 8),
                         Text(context.tr('條款和條件', 'Terms and conditions'),
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
@@ -2287,7 +2672,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                             style: const TextStyle(
                                 color: CgColors.textSecondary, height: 1.45)),
                       ],
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       Text(
                           context.tr('剩餘數量：$remaining / ${c.total}',
                               'Remaining: $remaining / ${c.total}'),
@@ -2316,12 +2701,326 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                   ),
                 ),
               ),
+              // 第 3 區：三步用券指引 + 印花卡 + 同店套餐/更多券 + 核銷評價
+              if (!widget.readOnly) ...[
+                const SizedBox(height: 10),
+                Card(
+                  margin: EdgeInsets.zero,
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: Color(0xFFEDE4E2)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 11),
+                    child: Row(
+                      children: [
+                        _stepPill('1', context.tr('領取 / 搶購', 'Claim')),
+                        const Icon(Icons.chevron_right,
+                            size: 16, color: CgColors.textSecondary),
+                        _stepPill('2', context.tr('存入卡包', 'In wallet')),
+                        const Icon(Icons.chevron_right,
+                            size: 16, color: CgColors.textSecondary),
+                        _stepPill('3', context.tr('到店亮碼', 'Scan QR')),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (!widget.readOnly && _stampCard != null) ...[
+                const SizedBox(height: 10),
+                Material(
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () async {
+                      final cid = _stampCard!['campaign_id'] as int? ?? 0;
+                      if (cid <= 0) return;
+                      await Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => StampCardDetailScreen(
+                            api: widget.api, campaignId: cid),
+                      ));
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFFB81D24), Color(0xFFD93B30)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.pets_rounded,
+                                color: Colors.white, size: 22),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (_stampCard!['title'] as String?) ??
+                                      context.tr('本店印花卡', 'Store stamp card'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '已集 ${_stampCard!['stamps_collected'] ?? 0}/${_stampCard!['target_stamps'] ?? 5} 枚 · ${(_stampCard!['reward_title'] as String?) ?? ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              context.tr('去集印', 'Collect'),
+                              style: const TextStyle(
+                                color: CgColors.primary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (!widget.readOnly && _shopPackages.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(context.tr('同店堂食套餐', 'Dine-in packages at this store'),
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                for (final pkg in _shopPackages)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    clipBehavior: Clip.antiAlias,
+                    elevation: 0,
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: Color(0xFFEDE4E2)),
+                    ),
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PackageDetailScreen(
+                              api: widget.api, packageId: pkg.id),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 68,
+                                height: 60,
+                                child: CatalogPhoto(url: pkg.image),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(pkg.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14)),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${pkg.personCount} 人用 · 人均 HK\$${(pkg.personCount > 0 ? pkg.packagePrice / pkg.personCount : pkg.packagePrice).round()}/位',
+                                    style: const TextStyle(
+                                        color: CgColors.textSecondary,
+                                        fontSize: 12),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    formatHkd(pkg.packagePrice),
+                                    style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right,
+                                color: CgColors.textSecondary),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+              if (!widget.readOnly && _moreCoupons.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(context.tr('同店其他優惠券', 'More coupons from this store'),
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                for (final other in _moreCoupons)
+                  CouponCard(
+                    coupon: other,
+                    compact: true,
+                    onTap: () => openCouponPage(other),
+                  ),
+              ],
+              if (_latestReviews.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Card(
+                  margin: EdgeInsets.zero,
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: Color(0xFFEDE4E2)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.star_rounded,
+                                size: 18, color: CgColors.amber),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                context.tr('食客核銷評價', 'Verified reviews'),
+                                style: const TextStyle(
+                                    fontSize: 15, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            if (canOpenShop)
+                              TextButton(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ShopReviewsScreen(
+                                      api: widget.api,
+                                      shop: _shop ??
+                                          Shop.fromJson({
+                                            'id': targetShopId,
+                                            'shop_name': c.shopName,
+                                          }),
+                                    ),
+                                  ),
+                                ),
+                                child: Text(context.tr('全部評價 >', 'All >')),
+                              ),
+                          ],
+                        ),
+                        for (final rev in _latestReviews)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${rev.userName.isEmpty ? context.tr('顧客', 'Customer') : rev.userName} · ${rev.overall.toStringAsFixed(1)} / 5',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13),
+                                  ),
+                                ),
+                                if (rev.verifiedUse) const VerifiedUseBadge(),
+                              ],
+                            ),
+                            subtitle: rev.content.isNotEmpty
+                                ? Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Text(
+                                      rev.content,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _stepPill(String num, String label) => Expanded(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFF1F1),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                num,
+                style: const TextStyle(
+                  color: CgColors.primary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _couponMetaRow(IconData icon, String text) => Padding(
         padding: const EdgeInsets.only(bottom: 6),

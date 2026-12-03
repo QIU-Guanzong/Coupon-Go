@@ -17,8 +17,9 @@ from ..database import get_db
 from ..deps import get_current_user, get_optional_user
 from ..models_engagement import StampCampaign, UserStampCard
 from ..serializers import (coupon_branches_out, coupon_out, coupon_time_slots,
-                           coupons_out_batch, home_coupons_out, shop_out, wallet_item_summary)
-from ..serializers_packages import package_out, packages_out_batch
+                           coupons_out_batch, home_coupons_out, shop_out,
+                           shops_out_batch, wallet_item_summary)
+from ..serializers_packages import packages_out_batch
 from ..timeutil import utcnow as _now
 from .engagement import _stamp_card_out
 from .nearby import published_shops
@@ -131,16 +132,16 @@ def get_recommended(db: Session = Depends(get_db)):
 @router.get("/get-used-merchents-shop")
 def get_frequently_used(db: Session = Depends(get_db)):
     shops = db.query(models.Shop).filter(models.Shop.is_approved.is_(True)).all()
-    return {"shops": [shop_out(db, s) for s in shops]}
+    return {"shops": shops_out_batch(db, shops)}
 
 
 @router.get("/get-postion-shops")
 def get_position_shops(lat: float = Query(None), lng: float = Query(None),
                        db: Session = Depends(get_db)):
     shops = db.query(models.Shop).filter(models.Shop.is_approved.is_(True)).all()
+    rendered = shops_out_batch(db, shops)
     out = []
-    for s in shops:
-        d = shop_out(db, s)
+    for s, d in zip(shops, rendered, strict=True):
         if lat is not None and lng is not None and s.latitude and s.longitude:
             d["nearest_shop_distance"] = round(_haversine(
                 lat, lng, float(s.latitude), float(s.longitude)), 2)
@@ -187,7 +188,7 @@ def _area_shops(db: Session, name: str):
     if not area:
         return {"shops": []}
     shops = db.query(models.Shop).filter(models.Shop.area_id == area.id).all()
-    return {"area": name, "shops": [shop_out(db, s) for s in shops]}
+    return {"area": name, "shops": shops_out_batch(db, shops)}
 
 
 @router.get("/get-category-list")
@@ -269,8 +270,8 @@ def branch_details(branch_id: int, db: Session = Depends(get_db)):
     return {"id": branch.id, "branch_id": branch.id, "shop_id": branch.shop_id,
             "branch_name": branch.name, "address": branch.address or "",
             "phone": branch.phone or "", "latitude": branch.latitude, "longitude": branch.longitude,
-            "coupons": [coupon_out(db, c) for c in coupons],
-            "packages": [package_out(db, p) for p in packages]}
+            "coupons": coupons_out_batch(db, coupons),
+            "packages": packages_out_batch(db, packages)}
 
 
 @router.get("/get-nearest-branchs")
@@ -288,6 +289,8 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
     if c is None:
         raise HTTPException(status_code=404, detail="找不到此優惠券")
     shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first()
+    uid = user.id if user is not None else None
+    now = _now()
     response.headers["Cache-Control"] = "no-store"
     wallet = (db.query(models.WalletItem).filter_by(user_id=user.id, coupon_id=c.id)
               if user is not None else None)
@@ -295,7 +298,6 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
     item = None
     if (c.kind == "coupon" and c.package_id is None
             and not c.is_points_exchange and (c.sale_price or 0) <= 0):
-        now = _now()
         if (wallet is not None and user.role == "customer" and c.status in ("active", "sold_out")
                 and c.valid_from <= now < c.valid_to):
             item = (wallet.filter(models.WalletItem.status == 1,
@@ -305,8 +307,79 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
             wallet_item_summary(item, c, shop.name if shop else "") if item else None)
     claimed = item is not None or (
         wallet is not None and wallet.with_entities(models.WalletItem.id).first() is not None)
-    return {"is_claimed": claimed, "coupon": coupon_out(db, c),
-            "shop": shop_out(db, shop) if shop else None, **presentation}
+    shop_branches = []
+    more_coupons = []
+    shop_packages = []
+    stamp_card_dto = None
+    latest_reviews = []
+    if shop is not None and shop.is_approved:
+        branches = (
+            db.query(models.Branch)
+            .filter(models.Branch.shop_id == shop.id)
+            .order_by(models.Branch.id)
+            .all()
+        )
+        shop_branches = [
+            {
+                "id": b.id,
+                "branch_id": b.id,
+                "shop_id": b.shop_id,
+                "name": b.name,
+                "branch_name": b.name,
+                "address": b.address or "",
+                "phone": b.phone or "",
+                "latitude": float(b.latitude) if b.latitude is not None else None,
+                "longitude": float(b.longitude) if b.longitude is not None else None,
+            }
+            for b in branches
+        ]
+        other_coupons = (
+            _active_coupons(db)
+            .filter(models.Coupon.shop_id == shop.id, models.Coupon.id != c.id)
+            .order_by(models.Coupon.downloads.desc(), models.Coupon.id.desc())
+            .limit(4)
+            .all()
+        )
+        more_coupons = coupons_out_batch(db, other_coupons, user_id=uid)
+        pkgs = (
+            live_packages(db, now)
+            .filter(models.Package.shop_id == shop.id)
+            .order_by(models.Package.id.desc())
+            .limit(3)
+            .all()
+        )
+        shop_packages = packages_out_batch(db, pkgs)
+        campaign = (
+            db.query(StampCampaign)
+            .filter(
+                StampCampaign.shop_id == shop.id,
+                StampCampaign.status == "active",
+                StampCampaign.valid_to > now,
+            )
+            .order_by(StampCampaign.id.asc())
+            .first()
+        )
+        if campaign is not None:
+            card = (
+                db.query(UserStampCard)
+                .filter_by(user_id=user.id, campaign_id=campaign.id)
+                .first()
+                if user is not None
+                else None
+            )
+            stamp_card_dto = _stamp_card_out(campaign, shop, card, now)
+        latest_reviews = recent_shop_reviews(db, shop.id)[:2]
+    return {
+        "is_claimed": claimed,
+        "coupon": coupon_out(db, c, user_id=uid),
+        "shop": shop_out(db, shop, user_id=uid) if shop else None,
+        "shop_branches": shop_branches,
+        "stamp_card": stamp_card_dto,
+        "more_coupons": more_coupons,
+        "shop_packages": shop_packages,
+        "latest_reviews": latest_reviews,
+        **presentation,
+    }
 
 
 def public_coupon_summary(db: Session, coupon_id: int) -> dict | None:
@@ -359,9 +432,12 @@ def get_collection_shops(user: models.User = Depends(get_current_user),
     favs = db.query(models.Favorite).filter(
         models.Favorite.user_id == user.id,
         models.Favorite.shop_id.isnot(None)).all()
-    shops = [db.query(models.Shop).filter(models.Shop.id == f.shop_id).first()
-             for f in favs]
-    return {"shops": [shop_out(db, s, user.id) for s in shops if s]}
+    shop_ids = [f.shop_id for f in favs if f.shop_id is not None]
+    if not shop_ids:
+        return {"shops": []}
+    by_id = {s.id: s for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()}
+    ordered = [by_id[sid] for sid in shop_ids if sid in by_id]
+    return {"shops": shops_out_batch(db, ordered, user_id=user.id)}
 
 
 @router.get("/favorite-coupon-list")
@@ -370,9 +446,12 @@ def get_favorite_coupons(user: models.User = Depends(get_current_user),
     favs = db.query(models.Favorite).filter(
         models.Favorite.user_id == user.id,
         models.Favorite.coupon_id.isnot(None)).all()
-    coupons = [db.query(models.Coupon).filter(models.Coupon.id == f.coupon_id).first()
-               for f in favs]
-    return {"coupons": [coupon_out(db, c, user.id) for c in coupons if c]}
+    coupon_ids = [f.coupon_id for f in favs if f.coupon_id is not None]
+    if not coupon_ids:
+        return {"coupons": []}
+    by_id = {c.id: c for c in db.query(models.Coupon).filter(models.Coupon.id.in_(coupon_ids)).all()}
+    ordered = [by_id[cid] for cid in coupon_ids if cid in by_id]
+    return {"coupons": coupons_out_batch(db, ordered, user_id=user.id)}
 
 
 @router.post("/favorite-shop")

@@ -3,13 +3,13 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import config, errors, models, points, points_service, schemas
 from ..database import get_db
 from ..deps import get_current_user, points_balance, require_role
 from ..models_cashback import WithdrawalEvent
-from ..serializers import wallet_out
+from ..serializers import wallets_out_batch
 from ..shared import issue_wallet_item, paginate
 from ..timeutil import utcnow
 from .packages import sweep_expired_packages
@@ -29,8 +29,12 @@ def get_wallet(page: int = Query(1, ge=1),
                user: models.User = Depends(get_current_user),
                db: Session = Depends(get_db)):
     sweep_expired_packages(db, user_id=user.id)
-    items = db.query(models.WalletItem).filter(
-        models.WalletItem.user_id == user.id).all()
+    items = (
+        db.query(models.WalletItem)
+        .options(joinedload(models.WalletItem.coupon))
+        .filter(models.WalletItem.user_id == user.id)
+        .all()
+    )
     for item in items:
         _refresh_expiry(db, item)
     if status in (1, 2, 3):
@@ -42,8 +46,7 @@ def get_wallet(page: int = Query(1, ge=1),
     gifts = {gift.sender_wallet_item_id: gift for gift in db.query(models.CouponGift)
              .filter(models.CouponGift.sender_wallet_item_id.in_(
                  item.id for item in out["items"])).all()} if out["items"] else {}
-    return {**out, "items": [wallet_out(db, item, gifts.get(item.id))
-                             for item in out["items"]]}
+    return {**out, "items": wallets_out_batch(db, out["items"], gifts)}
 
 
 @router.get("/wallet/revision")
