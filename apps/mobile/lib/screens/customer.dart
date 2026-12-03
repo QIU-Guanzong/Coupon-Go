@@ -270,122 +270,32 @@ class _HomeScreenState extends State<HomeScreen> {
         _campaigns.where((c) => c.status == 'active' && !c.isSoldOut).take(6).toList();
     final topInset = MediaQuery.paddingOf(context).top;
     final unread = (_home?['unread_notifications'] as int?) ?? 0;
+    final wideScreen = MediaQuery.sizeOf(context).width >= 600;
+    const double homeMaxWidth = 880;
 
     Widget buildTopNavBar() {
       return Padding(
-        padding: EdgeInsets.fromLTRB(6, topInset + 6, 8, 4),
+        padding: EdgeInsets.fromLTRB(
+            8, wideScreen ? 10 : topInset + 6, 10, 2),
         child: SizedBox(
-          height: 46,
-          child: Stack(
-            alignment: Alignment.center,
+          height: 44,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Builder(builder: (ctx) {
-                    final hasDrawer = Scaffold.maybeOf(ctx)?.hasDrawer ?? false;
-                    if (!hasDrawer) return const SizedBox(width: 48);
-                    return IconButton(
-                      icon: const Icon(Icons.menu, color: Colors.white),
-                      tooltip:
-                          MaterialLocalizations.of(ctx).openAppDrawerTooltip,
-                      onPressed: () => Scaffold.of(ctx).openDrawer(),
-                    );
-                  }),
-                  const Spacer(),
-                  Tooltip(
-                    key: _qbotHint,
-                    message: context.tr('找優惠、問 Q仔。', 'Ask Q仔 about offers.'),
-                    triggerMode: TooltipTriggerMode.manual,
-                    preferBelow: true,
-                    verticalOffset: 24,
-                    margin: const EdgeInsets.only(right: 12),
-                    excludeFromSemantics: true,
-                    child: Material(
-                      color: Colors.white.withValues(alpha: 0.16),
-                      shape: StadiumBorder(
-                        side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.34),
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _openQbot,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 9, vertical: 4),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Container(
-                              width: 22,
-                              height: 22,
-                              padding: const EdgeInsets.all(2),
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Image.asset(
-                                'assets/images/img_logo_cropped.png',
-                                fit: BoxFit.contain,
-                                excludeFromSemantics: true,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            const Text(
-                              'Q仔',
-                              maxLines: 1,
-                              softWrap: false,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ]),
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        const Icon(Icons.notifications_outlined,
-                            color: Colors.white),
-                        if (unread > 0)
-                          Positioned(
-                            right: -4,
-                            top: -4,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 4, vertical: 1),
-                              constraints: const BoxConstraints(minWidth: 16),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFC940),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                    color: const Color(0xFFB81D24), width: 1.2),
-                              ),
-                              child: Text(
-                                unread > 9 ? '9+' : '$unread',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Color(0xFF6B1014),
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w900,
-                                  height: 1.1,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    tooltip: context.tr('通知', 'Notifications'),
-                    onPressed: widget.onNotifications,
-                  ),
-                ],
-              ),
-              IgnorePointer(
+              Builder(builder: (ctx) {
+                final hasDrawer = Scaffold.maybeOf(ctx)?.hasDrawer ?? false;
+                if (!hasDrawer) return const SizedBox.shrink();
+                return IconButton(
+                  icon: const Icon(Icons.menu, color: Colors.white),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: MaterialLocalizations.of(ctx).openAppDrawerTooltip,
+                  onPressed: () => Scaffold.of(ctx).openDrawer(),
+                );
+              }),
+              const SizedBox(width: 2),
+              Flexible(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -415,7 +325,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 8),
                       Image.asset(
                         'assets/images/logo.png',
-                        height: 18,
+                        height: 17,
                         fit: BoxFit.contain,
                         excludeFromSemantics: true,
                         errorBuilder: (_, __, ___) => const Text(
@@ -454,7 +364,132 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              Tooltip(
+                key: _qbotHint,
+                message: context.tr('找優惠、問 Q仔。', 'Ask Q仔 about offers.'),
+                triggerMode: TooltipTriggerMode.manual,
+                preferBelow: true,
+                verticalOffset: 24,
+                margin: const EdgeInsets.only(right: 12),
+                excludeFromSemantics: true,
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.34),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _openQbot,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Container(
+                          width: 20,
+                          height: 20,
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Image.asset(
+                            'assets/images/img_logo_cropped.png',
+                            fit: BoxFit.contain,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        const Text(
+                          'Q仔',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications_outlined,
+                        color: Colors.white),
+                    if (unread > 0)
+                      Positioned(
+                        right: -4,
+                        top: -4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 1),
+                          constraints: const BoxConstraints(minWidth: 16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFC940),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: const Color(0xFFB81D24), width: 1.2),
+                          ),
+                          child: Text(
+                            unread > 9 ? '9+' : '$unread',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF6B1014),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              height: 1.1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                tooltip: context.tr('通知', 'Notifications'),
+                onPressed: widget.onNotifications,
+              ),
             ],
+          ),
+        ),
+      );
+    }
+
+    Widget wrapTopModule(Widget child) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: homeMaxWidth),
+          child: Container(
+            margin: wideScreen
+                ? const EdgeInsets.fromLTRB(16, 12, 16, 4)
+                : EdgeInsets.zero,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFB81D24), Color(0xFFD42C36)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: wideScreen
+                  ? BorderRadius.circular(24)
+                  : const BorderRadius.vertical(bottom: Radius.circular(22)),
+              boxShadow: wideScreen
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x18B81D24),
+                        blurRadius: 18,
+                        offset: Offset(0, 6),
+                      ),
+                    ]
+                  : null,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: child,
           ),
         ),
       );
@@ -465,43 +500,26 @@ class _HomeScreenState extends State<HomeScreen> {
       child: CustomScrollView(
         slivers: [
           if (_loading) ...[
+            SliverToBoxAdapter(child: wrapTopModule(buildTopNavBar())),
             SliverToBoxAdapter(
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFFB81D24), Color(0xFFCE2E39)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: homeMaxWidth),
+                  child: const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Column(children: [
+                      SkeletonBox(height: 120),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 180),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 180),
+                    ]),
                   ),
                 ),
-                child: buildTopNavBar(),
-              ),
-            ),
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Column(children: [
-                  SkeletonBox(height: 120),
-                  SizedBox(height: 12),
-                  SkeletonBox(height: 180),
-                  SizedBox(height: 12),
-                  SkeletonBox(height: 180),
-                ]),
               ),
             ),
           ] else if (_error) ...[
-            SliverToBoxAdapter(
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFFB81D24), Color(0xFFCE2E39)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
-                child: buildTopNavBar(),
-              ),
-            ),
+            SliverToBoxAdapter(child: wrapTopModule(buildTopNavBar())),
             SliverFillRemaining(
               child: Center(
                 child: Padding(
@@ -533,186 +551,164 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 一體式單容器紅金漸變頂部（頂欄 + Q Point + 趴著 Q仔 + 白色弧形搜索托盤），零 Sliver 接縫
-                  Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFFB81D24), Color(0xFFCE2E39)],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                    ),
-                    child: Column(
+                  // 一體化緊湊頂端模組（導航 + 品牌 + Q Point + 趴著 Q仔 + 搜索欄全收束至 880px 單一圓角模組）
+                  wrapTopModule(
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         buildTopNavBar(),
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1080),
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                                  child: SizedBox(
-                                    height: 54,
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: InkWell(
-                                        onTap: () => Navigator.of(context)
-                                            .pushNamed('/points-mall'),
-                                        borderRadius: BorderRadius.circular(18),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 14, vertical: 8),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black
-                                                    .withValues(alpha: 0.10),
-                                                blurRadius: 8,
-                                                offset: const Offset(0, 2),
-                                              ),
-                                            ],
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Text(
-                                                'Q Point',
-                                                style: TextStyle(
-                                                    fontSize: 12,
-                                                    color:
-                                                        CgColors.textSecondary,
-                                                    fontWeight:
-                                                        FontWeight.w600),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              if (_pointsBalance != null)
-                                                TweenAnimationBuilder<double>(
-                                                  tween: Tween(
-                                                      end: _pointsBalance!
-                                                          .toDouble()),
-                                                  duration: MediaQuery
-                                                          .disableAnimationsOf(
-                                                              context)
-                                                      ? Duration.zero
-                                                      : const Duration(
-                                                          milliseconds: 360),
-                                                  builder: (_, val, __) => Text(
-                                                    _fmtHomePoints(val.round()),
-                                                    style: const TextStyle(
-                                                        fontSize: 16,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: CgColors.primary,
-                                                        fontFeatures: [
-                                                          FontFeature
-                                                              .tabularFigures()
-                                                        ]),
-                                                  ),
-                                                )
-                                              else
-                                                Text(
-                                                  context.tr('兌換', 'Mall'),
-                                                  style: const TextStyle(
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      color: CgColors.primary),
-                                                ),
-                                              const SizedBox(width: 4),
-                                              const Icon(Icons.monetization_on,
-                                                  size: 18,
-                                                  color: Color(0xFFE5A910)),
-                                              const SizedBox(width: 2),
-                                              const Icon(Icons.chevron_right,
-                                                  size: 16,
-                                                  color:
-                                                      CgColors.textSecondary),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  right: 20,
-                                  bottom: -6,
-                                  child: GestureDetector(
-                                    onTap: _openQbot,
-                                    child: Semantics(
-                                      button: true,
-                                      label: context.tr('問 Q仔', 'Ask Q仔'),
-                                      child: Image.asset(
-                                        'assets/images/qbot_peeking.png',
-                                        height: 70,
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (_, __, ___) =>
-                                            const SizedBox(),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Container(
-                          decoration: const BoxDecoration(
-                            color: CgColors.pageBg,
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(24),
-                            ),
-                          ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 1080),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                                child: Semantics(
-                                  button: true,
-                                  label: context.tr(
-                                      '搜尋商戶或優惠', 'Search stores and offers'),
-                                  child: GestureDetector(
-                                    onTap: widget.onOpenSearch,
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                              child: SizedBox(
+                                height: 48,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: InkWell(
+                                    onTap: () => Navigator.of(context)
+                                        .pushNamed('/points-mall'),
+                                    borderRadius: BorderRadius.circular(18),
                                     child: Container(
-                                      height: 44,
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 14),
+                                          horizontal: 14, vertical: 7),
                                       decoration: BoxDecoration(
                                         color: Colors.white,
-                                        borderRadius: BorderRadius.circular(22),
+                                        borderRadius:
+                                            BorderRadius.circular(18),
                                         boxShadow: [
                                           BoxShadow(
                                             color: Colors.black
-                                                .withValues(alpha: 0.08),
+                                                .withValues(alpha: 0.10),
                                             blurRadius: 8,
                                             offset: const Offset(0, 2),
                                           ),
                                         ],
                                       ),
                                       child: Row(
+                                        mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(Icons.search,
-                                              color: CgColors.textSecondary),
+                                          const Text(
+                                            'Q Point',
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: CgColors.textSecondary,
+                                                fontWeight: FontWeight.w600),
+                                          ),
                                           const SizedBox(width: 8),
-                                          Text(
-                                              context.tr('搜尋商戶或優惠',
-                                                  'Search stores and offers'),
+                                          if (_pointsBalance != null)
+                                            TweenAnimationBuilder<double>(
+                                              tween: Tween(
+                                                  end: _pointsBalance!
+                                                      .toDouble()),
+                                              duration: MediaQuery
+                                                      .disableAnimationsOf(
+                                                          context)
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 360),
+                                              builder: (_, val, __) => Text(
+                                                _fmtHomePoints(val.round()),
+                                                style: const TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: CgColors.primary,
+                                                    fontFeatures: [
+                                                      FontFeature
+                                                          .tabularFigures()
+                                                    ]),
+                                              ),
+                                            )
+                                          else
+                                            Text(
+                                              context.tr('兌換', 'Mall'),
                                               style: const TextStyle(
-                                                  color:
-                                                      CgColors.textSecondary)),
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: CgColors.primary),
+                                            ),
+                                          const SizedBox(width: 4),
+                                          const Icon(Icons.monetization_on,
+                                              size: 18,
+                                              color: Color(0xFFE5A910)),
+                                          const SizedBox(width: 2),
+                                          const Icon(Icons.chevron_right,
+                                              size: 16,
+                                              color: CgColors.textSecondary),
                                         ],
                                       ),
                                     ),
                                   ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              right: 18,
+                              bottom: -6,
+                              child: GestureDetector(
+                                onTap: _openQbot,
+                                child: Semantics(
+                                  button: true,
+                                  label: context.tr('問 Q仔', 'Ask Q仔'),
+                                  child: Image.asset(
+                                    'assets/images/qbot_peeking.png',
+                                    height: 64,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) =>
+                                        const SizedBox(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFFFAF8),
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(20),
+                            ),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          child: Semantics(
+                            button: true,
+                            label: context.tr(
+                                '搜尋商戶或優惠', 'Search stores and offers'),
+                            child: GestureDetector(
+                              onTap: widget.onOpenSearch,
+                              child: Container(
+                                height: 42,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(21),
+                                  border: Border.all(
+                                      color: const Color(0xFFEDE1DD)),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black
+                                          .withValues(alpha: 0.04),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.search,
+                                        size: 20,
+                                        color: CgColors.textSecondary),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                        context.tr('搜尋商戶或優惠',
+                                            'Search stores and offers'),
+                                        style: const TextStyle(
+                                            color: CgColors.textSecondary,
+                                            fontSize: 14)),
+                                  ],
                                 ),
                               ),
                             ),
@@ -723,7 +719,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1080),
+                      constraints: const BoxConstraints(maxWidth: homeMaxWidth),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

@@ -885,13 +885,25 @@ class _HomeShellState extends State<HomeShell> {
           },
           items: [
             BottomNavigationBarItem(
-              icon: const Icon(Icons.home_outlined, size: 24),
-              activeIcon: const Icon(Icons.home_rounded, size: 24),
+              icon: const _NavVectorIcon(
+                  kind: _NavIconKind.home,
+                  color: CgColors.textSecondary,
+                  active: false),
+              activeIcon: const _NavVectorIcon(
+                  kind: _NavIconKind.home,
+                  color: CgColors.primary,
+                  active: true),
               label: context.tr('主頁', 'Home'),
             ),
             BottomNavigationBarItem(
-              icon: const Icon(Icons.favorite_border_rounded, size: 24),
-              activeIcon: const Icon(Icons.favorite_rounded, size: 24),
+              icon: const _NavVectorIcon(
+                  kind: _NavIconKind.heart,
+                  color: CgColors.textSecondary,
+                  active: false),
+              activeIcon: const _NavVectorIcon(
+                  kind: _NavIconKind.heart,
+                  color: CgColors.primary,
+                  active: true),
               label: context.tr('收藏', 'Collect'),
             ),
             BottomNavigationBarItem(
@@ -909,21 +921,36 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   ],
                 ),
-                child: const Icon(Icons.explore_rounded,
-                    color: Colors.white, size: 19),
+                alignment: Alignment.center,
+                child: const _NavVectorIcon(
+                  kind: _NavIconKind.discover,
+                  color: Colors.white,
+                  active: true,
+                  size: 19,
+                ),
               ),
               label: context.tr('發現', 'Discover'),
             ),
             BottomNavigationBarItem(
-              icon: const Icon(Icons.confirmation_number_outlined, size: 24),
-              activeIcon:
-                  const Icon(Icons.confirmation_number_rounded, size: 24),
+              icon: const _NavVectorIcon(
+                  kind: _NavIconKind.ticket,
+                  color: CgColors.textSecondary,
+                  active: false),
+              activeIcon: const _NavVectorIcon(
+                  kind: _NavIconKind.ticket,
+                  color: CgColors.primary,
+                  active: true),
               label: context.tr('用券', 'Use coupons'),
             ),
             BottomNavigationBarItem(
-              icon: const Icon(Icons.account_balance_wallet_outlined, size: 24),
-              activeIcon:
-                  const Icon(Icons.account_balance_wallet_rounded, size: 24),
+              icon: const _NavVectorIcon(
+                  kind: _NavIconKind.wallet,
+                  color: CgColors.textSecondary,
+                  active: false),
+              activeIcon: const _NavVectorIcon(
+                  kind: _NavIconKind.wallet,
+                  color: CgColors.primary,
+                  active: true),
               label: context.tr('我的', 'Me'),
             ),
           ],
@@ -1632,4 +1659,166 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       ),
     );
   }
+}
+
+enum _NavIconKind { home, heart, discover, ticket, wallet }
+
+/// Self-contained crisp vector bottom-nav icons painted directly onto Canvas so
+/// they never depend on external bitmap assets or browser-cached icon fonts.
+class _NavVectorIcon extends StatelessWidget {
+  const _NavVectorIcon({
+    required this.kind,
+    required this.color,
+    required this.active,
+    this.size = 24,
+  });
+
+  final _NavIconKind kind;
+  final Color color;
+  final bool active;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _NavVectorPainter(kind: kind, color: color, active: active),
+      ),
+    );
+  }
+}
+
+class _NavVectorPainter extends CustomPainter {
+  const _NavVectorPainter({
+    required this.kind,
+    required this.color,
+    required this.active,
+  });
+
+  final _NavIconKind kind;
+  final Color color;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    canvas.save();
+    canvas.scale(s, s);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    switch (kind) {
+      case _NavIconKind.home:
+        final p = Path()
+          ..moveTo(3.5, 10.8)
+          ..lineTo(12, 3.8)
+          ..lineTo(20.5, 10.8)
+          ..lineTo(20.5, 19.2)
+          ..quadraticBezierTo(20.5, 20.5, 19.2, 20.5)
+          ..lineTo(14.8, 20.5)
+          ..lineTo(14.8, 14.5)
+          ..lineTo(9.2, 14.5)
+          ..lineTo(9.2, 20.5)
+          ..lineTo(4.8, 20.5)
+          ..quadraticBezierTo(3.5, 20.5, 3.5, 19.2)
+          ..close();
+        if (active) {
+          canvas.drawPath(p, fill);
+        } else {
+          canvas.drawPath(p, stroke);
+        }
+      case _NavIconKind.heart:
+        final p = Path()
+          ..moveTo(12, 20.2)
+          ..cubicTo(6.2, 16.2, 3.2, 12.6, 3.2, 8.8)
+          ..cubicTo(3.2, 5.9, 5.4, 3.8, 8.1, 3.8)
+          ..cubicTo(9.8, 3.8, 11.2, 4.7, 12, 6.0)
+          ..cubicTo(12.8, 4.7, 14.2, 3.8, 15.9, 3.8)
+          ..cubicTo(18.6, 3.8, 20.8, 5.9, 20.8, 8.8)
+          ..cubicTo(20.8, 12.6, 17.8, 16.2, 12, 20.2)
+          ..close();
+        if (active) {
+          canvas.drawPath(p, fill);
+        } else {
+          canvas.drawPath(p, stroke);
+        }
+      case _NavIconKind.discover:
+        canvas.drawCircle(const Offset(12, 12), 8.6, stroke..strokeWidth = 1.8);
+        final needle = Path()
+          ..moveTo(15.6, 8.4)
+          ..lineTo(13.4, 13.4)
+          ..lineTo(8.4, 15.6)
+          ..lineTo(10.6, 10.6)
+          ..close();
+        canvas.drawPath(needle, fill);
+      case _NavIconKind.ticket:
+        final p = Path()
+          ..moveTo(4.2, 6.2)
+          ..lineTo(19.8, 6.2)
+          ..quadraticBezierTo(21, 6.2, 21, 7.4)
+          ..lineTo(21, 9.8)
+          ..arcToPoint(const Offset(21, 14.2),
+              radius: const Radius.circular(2.2), clockwise: false)
+          ..lineTo(21, 16.6)
+          ..quadraticBezierTo(21, 17.8, 19.8, 17.8)
+          ..lineTo(4.2, 17.8)
+          ..quadraticBezierTo(3, 17.8, 3, 16.6)
+          ..lineTo(3, 14.2)
+          ..arcToPoint(const Offset(3, 9.8),
+              radius: const Radius.circular(2.2), clockwise: false)
+          ..lineTo(3, 7.4)
+          ..quadraticBezierTo(3, 6.2, 4.2, 6.2)
+          ..close();
+        if (active) {
+          canvas.drawPath(p, fill);
+          final cut = Paint()
+            ..color = Colors.white
+            ..strokeWidth = 1.6
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(const Offset(12, 8.4), const Offset(12, 10.2), cut);
+          canvas.drawLine(const Offset(12, 13.8), const Offset(12, 15.6), cut);
+        } else {
+          canvas.drawPath(p, stroke);
+          canvas.drawLine(
+              const Offset(12, 8.5), const Offset(12, 10.3), stroke);
+          canvas.drawLine(
+              const Offset(12, 13.7), const Offset(12, 15.5), stroke);
+        }
+      case _NavIconKind.wallet:
+        final body = RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3.2, 5.6, 17.6, 13.2), const Radius.circular(3));
+        if (active) {
+          canvas.drawRRect(body, fill);
+          final clasp = Paint()..color = Colors.white;
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  const Rect.fromLTWH(13.8, 10.0, 7.0, 4.4),
+                  const Radius.circular(1.8)),
+              clasp);
+          canvas.drawCircle(const Offset(16.2, 12.2), 1.1, fill);
+        } else {
+          canvas.drawRRect(body, stroke);
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  const Rect.fromLTWH(14.0, 10.0, 6.8, 4.4),
+                  const Radius.circular(1.6)),
+              stroke);
+          canvas.drawCircle(const Offset(16.4, 12.2), 1.0, fill);
+        }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_NavVectorPainter old) =>
+      old.kind != kind || old.color != color || old.active != active;
 }
