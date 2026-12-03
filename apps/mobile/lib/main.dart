@@ -885,17 +885,13 @@ class _HomeShellState extends State<HomeShell> {
           },
           items: [
             BottomNavigationBarItem(
-              icon: Image.asset('assets/images/ic_home.png',
-                  height: 24, width: 24, color: CgColors.textSecondary),
-              activeIcon: Image.asset('assets/images/ic_home.png',
-                  height: 24, width: 24, color: CgColors.primary),
+              icon: const Icon(Icons.home_outlined, size: 24),
+              activeIcon: const Icon(Icons.home_rounded, size: 24),
               label: context.tr('主頁', 'Home'),
             ),
             BottomNavigationBarItem(
-              icon: Image.asset('assets/images/ic_heart_empty.png',
-                  height: 24, width: 24, color: CgColors.textSecondary),
-              activeIcon: Image.asset('assets/images/ic_heart_empty.png',
-                  height: 24, width: 24, color: CgColors.primary),
+              icon: const Icon(Icons.favorite_border_rounded, size: 24),
+              activeIcon: const Icon(Icons.favorite_rounded, size: 24),
               label: context.tr('收藏', 'Collect'),
             ),
             BottomNavigationBarItem(
@@ -919,15 +915,15 @@ class _HomeShellState extends State<HomeShell> {
               label: context.tr('發現', 'Discover'),
             ),
             BottomNavigationBarItem(
-              icon: const Icon(Icons.confirmation_number_outlined),
-              activeIcon: const Icon(Icons.confirmation_number_rounded),
+              icon: const Icon(Icons.confirmation_number_outlined, size: 24),
+              activeIcon:
+                  const Icon(Icons.confirmation_number_rounded, size: 24),
               label: context.tr('用券', 'Use coupons'),
             ),
             BottomNavigationBarItem(
-              icon: Image.asset('assets/images/ic_wallet.png',
-                  height: 24, width: 24, color: CgColors.textSecondary),
-              activeIcon: Image.asset('assets/images/ic_wallet.png',
-                  height: 24, width: 24, color: CgColors.primary),
+              icon: const Icon(Icons.account_balance_wallet_outlined, size: 24),
+              activeIcon:
+                  const Icon(Icons.account_balance_wallet_rounded, size: 24),
               label: context.tr('我的', 'Me'),
             ),
           ],
