@@ -78,6 +78,9 @@ case "$cmd" in
   release)
     exec "$SCRIPT_DIR/build_release_bundles.sh" "$@"
     ;;
+  deploy)
+    exec "$SCRIPT_DIR/deploy_remote_release.sh" "$@"
+    ;;
   flutter-test)
     fl="$(resolve_flutter)"
     cd "$MOBILE_DIR"
@@ -97,7 +100,7 @@ case "$cmd" in
     exec "$SOURCE_DIR/run_tests.sh" "$@"
     ;;
   *)
-    echo "用法: $0 {doctor|unpack|web-build|release|flutter-test|api|test} [参数...]" >&2
+    echo "用法: $0 {doctor|unpack|web-build|release|deploy|flutter-test|api|test} [参数...]" >&2
     exit 1
     ;;
 esac
