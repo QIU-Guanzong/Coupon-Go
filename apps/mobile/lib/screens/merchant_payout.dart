@@ -350,7 +350,13 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
         (mode == 'simulated' || mode == 'stripe_test');
     final available = _balance?['available'];
     return Scaffold(
-        appBar: AppBar(title: Text(context.tr('提款核對', 'Payout verification'))),
+        backgroundColor: CgColors.vendorPage,
+        appBar: AppBar(
+          title: Text(
+            context.tr('提款核對', 'Payout verification'),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
         body: Center(
             child: ConstrainedBox(
                 constraints:
@@ -358,70 +364,212 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
                 child: ListView(
                     padding: const EdgeInsets.all(CgTheme.pageInset),
                     children: [
-                      Text(widget.shopName,
-                          style: Theme.of(context).textTheme.titleLarge),
-                      const SizedBox(height: CgTheme.space8),
-                      Text(context.tr('此流程不會轉移款項。款項狀態以實際流水為準。',
-                          'This process does not move funds. Check the ledger for the actual status.')),
-                      if (_loading) const LinearProgressIndicator(),
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF33291E), Color(0xFF1E1913)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFF5A482A)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0x2EFFB025),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: const Color(0x66E2C491)),
+                                  ),
+                                  child: const Icon(
+                                    Icons.account_balance_wallet_outlined,
+                                    color: CgColors.vendorGold,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    widget.shopName,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: CgTheme.space8),
+                            Text(
+                              context.tr('此流程不會轉移款項。款項狀態以實際流水為準。',
+                                  'This process does not move funds. Check the ledger for the actual status.'),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.82),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_loading) ...[
+                        const SizedBox(height: CgTheme.space12),
+                        const LinearProgressIndicator(),
+                      ],
                       if (_error != null) ...[
                         const SizedBox(height: CgTheme.space12),
-                        Semantics(
-                            liveRegion: true,
-                            child: Text(_error!,
-                                style: TextStyle(
-                                    color:
-                                        Theme.of(context).colorScheme.error))),
-                        TextButton(
-                            onPressed: _busy ? null : _load,
-                            child: Text(context.tr('刷新狀態', 'Refresh status')))
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: CgColors.statusAttentionBg,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                  liveRegion: true,
+                                  child: Text(_error!,
+                                      style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .error))),
+                              TextButton(
+                                  onPressed: _busy ? null : _load,
+                                  child: Text(
+                                      context.tr('刷新狀態', 'Refresh status'))),
+                            ],
+                          ),
+                        ),
                       ],
                       if (_message != null) ...[
                         const SizedBox(height: CgTheme.space12),
-                        Semantics(liveRegion: true, child: Text(_message!))
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: CgColors.noticeBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFEFDEC0)),
+                          ),
+                          child: Semantics(
+                              liveRegion: true, child: Text(_message!)),
+                        ),
                       ],
                       if (!_loading && _error == null && _balance != null) ...[
                         const SizedBox(height: CgTheme.space16),
-                        Text(switch (mode) {
-                          'simulated' || 'stripe_test' => context.tr(
-                              '核對渠道已連接', 'Verification channel connected'),
-                          'unavailable' => context.tr(
-                              '未連接收款渠道', 'No payout channel connected'),
-                          _ =>
-                            context.tr('收款狀態待確認', 'Payout status unconfirmed'),
-                        }),
-                        MerchantAmountRow(
-                          label:
-                              context.tr('已接入流水可提取', 'Available in the ledger'),
-                          value: available is num
-                              ? 'HK\$${available.toStringAsFixed(2)}'
-                              : '—',
-                          emphasized: true,
-                        ),
-                        if (_invalidSavedRequest)
-                          Text(context.tr('本機提款記錄無法讀取，請聯絡平台核對。',
-                              'Could not read the saved payout request. Contact support to verify it.')),
-                        if (_active.isNotEmpty) ...[
-                          const SizedBox(height: CgTheme.space16),
-                          Text(context.tr('待完成提款', 'Pending payout'),
-                              style: Theme.of(context).textTheme.titleMedium),
-                          for (final row in _active)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(context.tr('金額', 'Amount')),
-                              trailing: MerchantAmountValue(
-                                value: row['amount'] is num
-                                    ? 'HK\$${(row['amount'] as num).toStringAsFixed(2)}'
-                                    : context.tr('待確認', 'Pending confirmation'),
-                              ),
-                              subtitle: Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: MerchantStatusPill(
-                                  label: _payoutStatus(context, row['status']),
-                                  active: false,
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFF8E5), Color(0xFFFFEFC2)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFEAD29A)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  switch (mode) {
+                                    'simulated' || 'stripe_test' => context.tr(
+                                        '核對渠道已連接',
+                                        'Verification channel connected'),
+                                    'unavailable' => context.tr('未連接收款渠道',
+                                        'No payout channel connected'),
+                                    _ => context.tr(
+                                        '收款狀態待確認', 'Payout status unconfirmed'),
+                                  },
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: CgColors.vendorInk,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(height: 10),
+                              MerchantAmountRow(
+                                label: context.tr(
+                                    '已接入流水可提取', 'Available in the ledger'),
+                                value: available is num
+                                    ? 'HK\$${available.toStringAsFixed(2)}'
+                                    : '—',
+                                emphasized: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_invalidSavedRequest)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(context.tr('本機提款記錄無法讀取，請聯絡平台核對。',
+                                'Could not read the saved payout request. Contact support to verify it.')),
+                          ),
+                        if (_active.isNotEmpty) ...[
+                          const SizedBox(height: CgTheme.space16),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border:
+                                  Border.all(color: CgColors.vendorBorder),
                             ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  context.tr('待完成提款', 'Pending payout'),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 6),
+                                for (final row in _active)
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(context.tr('金額', 'Amount')),
+                                    trailing: MerchantAmountValue(
+                                      value: row['amount'] is num
+                                          ? 'HK\$${(row['amount'] as num).toStringAsFixed(2)}'
+                                          : context.tr(
+                                              '待確認', 'Pending confirmation'),
+                                    ),
+                                    subtitle: Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: MerchantStatusPill(
+                                          label: _payoutStatus(
+                                              context, row['status']),
+                                          active: false,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ],
                         if (_active.length == 1 &&
                             _localRequest == null &&
@@ -437,49 +585,97 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
                                   child: Text(context.tr(
                                       '恢復原提款請求', 'Resume payout request')))),
                         if (_active.any((row) => row['request_id'] == null))
-                          Text(context.tr('舊提款缺少請求編號，請聯絡平台核對。',
-                              'The previous payout has no request number. Contact support to verify it.')),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(context.tr('舊提款缺少請求編號，請聯絡平台核對。',
+                                'The previous payout has no request number. Contact support to verify it.')),
+                          ),
                         if (_localRequest != null) ...[
                           const SizedBox(height: CgTheme.space12),
-                          Text(context.tr(
-                              '本機保留 HK\$${_localRequest!['amount']} 的提款請求；若上次未送達，重試將提交該請求。',
-                              'A request for HK\$${_localRequest!['amount']} is saved. Retrying submits the same request if it was not received.')),
-                          const SizedBox(height: CgTheme.space8),
-                          OutlinedButton(
-                              onPressed: _busy || !_localCanRetry || !ready
-                                  ? null
-                                  : () => _send(_localRequest!),
-                              child: Text(context.tr('用同一請求核對或重試',
-                                  'Check or retry this request'))),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border:
+                                  Border.all(color: CgColors.vendorBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(context.tr(
+                                    '本機保留 HK\$${_localRequest!['amount']} 的提款請求；若上次未送達，重試將提交該請求。',
+                                    'A request for HK\$${_localRequest!['amount']} is saved. Retrying submits the same request if it was not received.')),
+                                const SizedBox(height: CgTheme.space8),
+                                OutlinedButton(
+                                    onPressed:
+                                        _busy || !_localCanRetry || !ready
+                                            ? null
+                                            : () => _send(_localRequest!),
+                                    child: Text(context.tr('用同一請求核對或重試',
+                                        'Check or retry this request'))),
+                              ],
+                            ),
+                          ),
                         ],
                         if (_active.isEmpty &&
                             _localRequest == null &&
                             !_invalidSavedRequest) ...[
                           const SizedBox(height: CgTheme.space16),
-                          TextField(
-                              controller: _amount,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: InputDecoration(
-                                labelText: context.tr(
-                                    '提款金額（HK\$）', 'Payout amount (HK\$)'),
-                              )),
-                          const SizedBox(height: CgTheme.space12),
-                          MerchantPrimaryAction(
-                              onPressed: ready && !_busy ? _create : null,
-                              label: context.tr(
-                                  '提交提款核對', 'Submit payout verification')),
-                          if (!ready) ...[
-                            const SizedBox(height: CgTheme.space8),
-                            Text(context.tr('收款帳戶尚未就緒，暫不能提款。',
-                                'Payouts are unavailable until your receiving account is ready.')),
-                          ],
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border:
+                                  Border.all(color: CgColors.vendorBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextField(
+                                    controller: _amount,
+                                    keyboardType: const TextInputType
+                                        .numberWithOptions(decimal: true),
+                                    decoration: InputDecoration(
+                                      filled: true,
+                                      fillColor: CgColors.vendorPage,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: const BorderSide(
+                                            color: CgColors.vendorBorder),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: const BorderSide(
+                                            color: CgColors.vendorBorder),
+                                      ),
+                                      labelText: context.tr(
+                                          '提款金額（HK\$）', 'Payout amount (HK\$)'),
+                                    )),
+                                const SizedBox(height: CgTheme.space12),
+                                MerchantPrimaryAction(
+                                    onPressed: ready && !_busy ? _create : null,
+                                    label: context.tr('提交提款核對',
+                                        'Submit payout verification')),
+                                if (!ready) ...[
+                                  const SizedBox(height: CgTheme.space8),
+                                  Text(context.tr('收款帳戶尚未就緒，暫不能提款。',
+                                      'Payouts are unavailable until your receiving account is ready.')),
+                                ],
+                              ],
+                            ),
+                          ),
                         ],
                         const SizedBox(height: CgTheme.space12),
-                        TextButton(
-                            onPressed: _busy ? null : _load,
-                            child: Text(context.tr('刷新狀態', 'Refresh status'))),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                              onPressed: _busy ? null : _load,
+                              icon: const Icon(Icons.refresh, size: 17),
+                              label:
+                                  Text(context.tr('刷新狀態', 'Refresh status'))),
+                        ),
                       ],
                     ]))));
   }

@@ -767,18 +767,38 @@ class _ReportHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-        decoration:
-            BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF33291E), Color(0xFF1E1913)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFF5A482A)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1F1E1913),
+              blurRadius: 18,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(22),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 5),
-                child: Icon(icon, color: CgColors.vendorGold),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0x2EFFB025),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: const Color(0x66E2C491)),
+                ),
+                child: Icon(icon, color: CgColors.vendorGold, size: 22),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                   child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -796,12 +816,13 @@ class _ReportHero extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(subtitle,
                       style: TextStyle(
+                          fontSize: 13.5,
                           color: Colors.white.withValues(alpha: .84))),
                 ],
               )),
             ]),
             if (actions.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Wrap(spacing: 8, runSpacing: 8, children: actions),
             ],
           ]),
@@ -838,19 +859,46 @@ class _ReportPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final heading = Semantics(
-        header: true,
-        child: Text(title,
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w700)));
+    final heading = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 4,
+          height: 18,
+          decoration: BoxDecoration(
+            color: CgColors.vendorGold,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800, color: _ink),
+            ),
+          ),
+        ),
+      ],
+    );
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: _rule),
-          borderRadius: BorderRadius.circular(14)),
+        color: Colors.white,
+        border: Border.all(color: _rule),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0826221B),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (action == null)
           heading
@@ -860,7 +908,7 @@ class _ReportPanel extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
               children: [heading, action!]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         ...children,
       ]),
     );
@@ -907,14 +955,26 @@ class _OperatingResults extends StatelessWidget {
       else ...[
         DecoratedBox(
           decoration: BoxDecoration(
-            color: _yellowPaper,
-            borderRadius: BorderRadius.circular(12),
+            gradient: const LinearGradient(
+              colors: [Color(0xFFFFF8E5), Color(0xFFFFEFC2)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFEAD29A)),
           ),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(context.tr('扣佣後金額', 'After commission')),
+              Text(
+                context.tr('扣佣後金額', 'After commission'),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF6B5322),
+                ),
+              ),
               const SizedBox(height: 4),
               Text(_money(totals['net_amount']),
                   style: Theme.of(context)
@@ -1112,23 +1172,43 @@ class _BalanceBreakdown extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       DecoratedBox(
         decoration: BoxDecoration(
-            color: _yellowPaper, borderRadius: BorderRadius.circular(10)),
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFFF8E5), Color(0xFFFFEFC2)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFEAD29A)),
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(complete == true
-                ? context.tr('可提取', 'Available')
-                : context.tr('已接入流水可提取', 'Available in the ledger')),
+            Text(
+              complete == true
+                  ? context.tr('可提取', 'Available')
+                  : context.tr('已接入流水可提取', 'Available in the ledger'),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF6B5322),
+              ),
+            ),
             const SizedBox(height: 4),
             MerchantAmountValue(
                 value: _money(balance['withdrawable']), emphasized: true),
             const SizedBox(height: 6),
-            Text(mode),
+            Text(
+              mode,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF6B5322),
+              ),
+            ),
           ]),
         ),
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
       MerchantAmountRow(
           label: context.tr('待轉帳', 'Pending transfer'),
           value: _money(balance['pending_settlement'])),
@@ -1140,16 +1220,33 @@ class _BalanceBreakdown extends StatelessWidget {
           value: _money(balance['withdrawn'])),
       if (coverage != null || unresolved != null) ...[
         const Divider(height: 24),
-        Row(children: [
-          const Icon(Icons.info_outline, size: 18, color: CgColors.vendorLink),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text(context.tr('待核對', 'Needs reconciliation'),
-                  style: Theme.of(context).textTheme.titleSmall)),
-        ]),
-        const SizedBox(height: 6),
-        if (coverage != null) Text(coverage),
-        if (unresolved != null) Text(unresolved),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF9F0),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFEFDEC0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                const Icon(Icons.info_outline,
+                    size: 18, color: CgColors.vendorLink),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(context.tr('待核對', 'Needs reconciliation'),
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w700))),
+              ]),
+              const SizedBox(height: 6),
+              if (coverage != null) Text(coverage),
+              if (unresolved != null) Text(unresolved),
+            ],
+          ),
+        ),
       ],
       Align(
           alignment: AlignmentDirectional.centerStart,
@@ -1180,16 +1277,24 @@ class _ReportNumbers extends StatelessWidget {
                 width: (constraints.maxWidth - (columns - 1) * 8) / columns,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                      color: _paper, borderRadius: BorderRadius.circular(8)),
+                    color: _paper,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFEDE6D8)),
+                  ),
                   child: Padding(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           MerchantAmountValue(value: value),
                           const SizedBox(height: 4),
-                          Text(label,
-                              style: Theme.of(context).textTheme.bodySmall),
+                          Text(
+                            label,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: CgColors.textSecondary),
+                          ),
                         ]),
                   ),
                 ),
@@ -1213,7 +1318,11 @@ class _WeekLine extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Divider(height: 24),
-          Text(label, style: Theme.of(context).textTheme.titleSmall),
+          Text(label,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           _ReportNumbers(values: [
             (context.tr('最近一週', 'Latest week'), current),
@@ -1232,15 +1341,37 @@ class _ShopLink extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.storefront_outlined),
-        title: Text(name),
-        subtitle: Text(context.tr(
-            '核銷 ${_count(totals['redemptions'])} · 扣佣後 ${_money(totals['net_amount'])}',
-            '${_count(totals['redemptions'])} redemptions · ${_money(totals['net_amount'])} after commission')),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onTap,
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFCFBF8),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFEDE6D8)),
+        ),
+        child: ListTile(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          leading: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4DC),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.storefront_outlined,
+                size: 20, color: CgColors.vendorLink),
+          ),
+          title: Text(name,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(context.tr(
+              '核銷 ${_count(totals['redemptions'])} · 扣佣後 ${_money(totals['net_amount'])}',
+              '${_count(totals['redemptions'])} redemptions · ${_money(totals['net_amount'])} after commission')),
+          trailing: const Icon(Icons.chevron_right_rounded,
+              color: CgColors.textSecondary),
+          onTap: onTap,
+        ),
       );
 }
 
@@ -1259,26 +1390,59 @@ class _ReportLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final content = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: Theme.of(context).textTheme.titleSmall),
-          if (detail != null) Text(detail!),
-          if (status != null) ...[const SizedBox(height: 4), status!],
+          Text(
+            title,
+            style: Theme.of(context)
+                .textTheme
+                .titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (detail != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              detail!,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: CgColors.textSecondary,
+                height: 1.35,
+              ),
+            ),
+          ],
+          if (status != null) ...[const SizedBox(height: 6), status!],
         ])),
         const SizedBox(width: 12),
         Flexible(child: MerchantAmountValue(value: value)),
-        if (onTap != null) const Icon(Icons.chevron_right),
+        if (onTap != null)
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Icon(Icons.chevron_right_rounded,
+                size: 18, color: CgColors.textSecondary),
+          ),
       ]),
     );
-    return onTap == null
-        ? content
-        : Material(
-            type: MaterialType.transparency,
-            child: InkWell(onTap: onTap, child: content),
-          );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFCFBF8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEDE6D8)),
+      ),
+      child: onTap == null
+          ? content
+          : Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: onTap,
+                child: content,
+              ),
+            ),
+    );
   }
 }
 

@@ -804,17 +804,53 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: CgColors.vendorDark,
-        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF33291E), Color(0xFF1E1913)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF5A482A)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F1E1913),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
       ),
       child: LayoutBuilder(builder: (context, bounds) {
         final heading =
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (scope != null && scope.isNotEmpty) ...[
-            Text(scope,
-                style:
-                    text.labelLarge?.copyWith(color: const Color(0xFFE2C491))),
-            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0x2EFFB025),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x66E2C491)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.storefront_rounded,
+                      size: 14, color: Color(0xFFFFC966)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      scope,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.labelLarge?.copyWith(
+                        color: const Color(0xFFF3D7A2),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
           ],
           Semantics(
             header: true,
@@ -835,7 +871,14 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                 onPressed: widget.onOpenScan,
                 icon: const Icon(Icons.qr_code_scanner_rounded),
                 label: Text(context.tr('掃碼核銷', 'Redeem a voucher')),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: CgColors.vendorGold,
+                  foregroundColor: CgColors.vendorInk,
+                  minimumSize: const Size(0, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
               ),
             if (canIssue && canScan)
               OutlinedButton.icon(
@@ -843,16 +886,27 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                 icon: const Icon(Icons.add_rounded),
                 label: Text(context.tr('發券', 'Issue coupon')),
                 style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Color(0xFF807462)),
-                    minimumSize: const Size(0, 48)),
+                    foregroundColor: const Color(0xFFF6E3BE),
+                    backgroundColor: const Color(0x1AFFFFFF),
+                    side: const BorderSide(color: Color(0xFF8C7756)),
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    )),
               )
             else if (canIssue)
               FilledButton.icon(
                 onPressed: _issue,
                 icon: const Icon(Icons.add_rounded),
                 label: Text(context.tr('發券', 'Issue coupon')),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: CgColors.vendorGold,
+                  foregroundColor: CgColors.vendorInk,
+                  minimumSize: const Size(0, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
               ),
           ],
         );
@@ -956,18 +1010,41 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
     final theme = Theme.of(context);
     return Card(
       margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: CgColors.vendorBorder),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: CgColors.vendorLink, size: 19),
-            const SizedBox(height: 8),
-            Text(value is num ? '$value' : '—',
-                style: theme.textTheme.headlineSmall),
-            Text(label,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF4DC),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: CgColors.vendorLink, size: 19),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              value is num ? '$value' : '—',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: CgColors.vendorInk,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
         ),
       ),

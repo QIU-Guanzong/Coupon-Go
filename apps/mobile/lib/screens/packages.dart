@@ -218,32 +218,60 @@ class _PackageListScreenState extends State<PackageListScreen> {
     final pp = _perPerson(p).round();
     return Card(
       margin: EdgeInsets.zero,
+      elevation: 0,
+      color: inCompare ? const Color(0xFFFFFAF9) : Colors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(
-          color: inCompare ? CgColors.primary : CgColors.cardBorder,
-          width: inCompare ? 1.5 : 1,
+          color: inCompare ? CgColors.primary : const Color(0xFFEDE2DF),
+          width: inCompare ? 1.6 : 1,
         ),
       ),
       child: InkWell(
         onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => PackageDetailScreen(api: widget.api, packageId: p.id))),
+            builder: (_) =>
+                PackageDetailScreen(api: widget.api, packageId: p.id))),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(13),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(13),
                 child: SizedBox(
-                  width: 84,
-                  height: 80,
-                  child: p.images.isEmpty
-                      ? const ColoredBox(
-                          color: CgColors.statusAttentionBg,
-                          child: Icon(Icons.restaurant_menu,
-                              color: CgColors.primary))
-                      : CatalogPhoto(url: p.images.first),
+                  width: 88,
+                  height: 84,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      p.images.isEmpty
+                          ? const ColoredBox(
+                              color: CgColors.statusAttentionBg,
+                              child: Icon(Icons.restaurant_menu_rounded,
+                                  color: CgColors.primary))
+                          : CatalogPhoto(url: p.images.first),
+                      Positioned(
+                        left: 5,
+                        bottom: 5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.62),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${p.personCount}人餐',
+                            style: const TextStyle(
+                              color: Color(0xFFFFE082),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -260,24 +288,33 @@ class _PackageListScreenState extends State<PackageListScreen> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w700)),
+                                  fontSize: 15, fontWeight: FontWeight.w800)),
                         ),
                         const SizedBox(width: 6),
                         InkWell(
                           onTap: () => _toggleCompare(p),
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
+                          borderRadius: BorderRadius.circular(999),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
+                                horizontal: 9, vertical: 4),
                             decoration: BoxDecoration(
+                              gradient: inCompare
+                                  ? const LinearGradient(
+                                      colors: [
+                                        Color(0xFFD93440),
+                                        Color(0xFFB3222D)
+                                      ],
+                                    )
+                                  : null,
                               color: inCompare
-                                  ? CgColors.primary
-                                  : const Color(0xFFFFF3F1),
-                              borderRadius: BorderRadius.circular(14),
+                                  ? null
+                                  : const Color(0xFFFFF4F2),
+                              borderRadius: BorderRadius.circular(999),
                               border: Border.all(
                                 color: inCompare
                                     ? CgColors.primary
-                                    : CgColors.primary.withValues(alpha: 0.35),
+                                    : const Color(0xFFF0C9C4),
                               ),
                             ),
                             child: Text(
@@ -296,7 +333,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       '${p.shopName} · ${p.personCount} 人用 · 人均 \$$pp/位',
                       maxLines: 1,
@@ -304,7 +341,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                       style: const TextStyle(
                           color: CgColors.textSecondary, fontSize: 12),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
@@ -314,7 +351,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                           formatHkd(p.packagePrice),
                           style: const TextStyle(
                             color: CgColors.primary,
-                            fontSize: 16,
+                            fontSize: 16.5,
                             fontWeight: FontWeight.w800,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -330,32 +367,32 @@ class _PackageListScreenState extends State<PackageListScreen> {
                         if (p.savePercent >= 1)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
+                                horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
-                              color: CgColors.statusAttentionBg,
-                              borderRadius: BorderRadius.circular(8),
+                              color: const Color(0xFFFFECEA),
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
                               '省 ${p.savePercent.toStringAsFixed(0)}%',
                               style: const TextStyle(
                                   color: CgColors.primary,
-                                  fontSize: 11,
+                                  fontSize: 10.5,
                                   fontWeight: FontWeight.w700),
                             ),
                           ),
                         if (!p.needBooking)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 2),
+                                horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE8F5E9),
-                              borderRadius: BorderRadius.circular(6),
+                              color: const Color(0xFFE6F5EC),
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
                               context.tr('免預約', 'Walk-in'),
                               style: const TextStyle(
-                                color: CgColors.success,
-                                fontSize: 10,
+                                color: Color(0xFF176836),
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -375,22 +412,22 @@ class _PackageListScreenState extends State<PackageListScreen> {
   Widget _scenePill(String label, bool active, VoidCallback onTap) => Padding(
         padding: const EdgeInsets.only(right: 6),
         child: Material(
-          color: active ? const Color(0xFFFFF0EE) : Colors.white,
+          color: active ? const Color(0xFFFFECEA) : Colors.white,
           shape: StadiumBorder(
             side: BorderSide(
-              color: active ? CgColors.primary : CgColors.cardBorder,
+              color: active ? CgColors.primary : const Color(0xFFEDE2DF),
             ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
               child: Text(
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   color: active ? CgColors.primary : CgColors.textPrimary,
                 ),
               ),
@@ -404,18 +441,41 @@ class _PackageListScreenState extends State<PackageListScreen> {
     final visible = _filtered;
     final selectedCount = _compareIds.length;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('套餐', 'Packages'))),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.restaurant_menu_rounded,
+                size: 19, color: Color(0xFFFFE082)),
+            const SizedBox(width: 6),
+            Text(
+              context.tr('套餐', 'Packages'),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ),
       bottomNavigationBar: selectedCount > 0
           ? SafeArea(
               child: Container(
                 decoration: const BoxDecoration(
                   color: Colors.white,
-                  border: Border(top: BorderSide(color: CgColors.cardBorder)),
+                  border: Border(top: BorderSide(color: Color(0xFFEDE2DF))),
                   boxShadow: [
                     BoxShadow(
-                      color: Color(0x14000000),
-                      blurRadius: 10,
-                      offset: Offset(0, -2),
+                      color: Color(0x18000000),
+                      blurRadius: 14,
+                      offset: Offset(0, -4),
                     ),
                   ],
                 ),
@@ -431,7 +491,9 @@ class _PackageListScreenState extends State<PackageListScreen> {
                           width: 30,
                           height: 30,
                           decoration: const BoxDecoration(
-                            color: CgColors.primary,
+                            gradient: LinearGradient(
+                              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+                            ),
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
@@ -458,7 +520,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -471,11 +533,10 @@ class _PackageListScreenState extends State<PackageListScreen> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: CgColors.primary,
                             foregroundColor: Colors.white,
+                            elevation: 0,
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
+                                horizontal: 16, vertical: 10),
+                            shape: const StadiumBorder(),
                           ),
                           onPressed: selectedCount == 1
                               ? _smartPairAndCompare
@@ -487,7 +548,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                 ? context.tr('智能配對比價', 'Auto-pair')
                                 : context.tr('開始比價 PK', 'Compare now'),
                             style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 13),
+                                fontWeight: FontWeight.w800, fontSize: 13),
                           ),
                         ),
                       ],
@@ -517,36 +578,44 @@ class _PackageListScreenState extends State<PackageListScreen> {
                               Padding(
                                 padding:
                                     const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                                child: TextField(
-                                  controller: _searchCtrl,
-                                  onChanged: (_) => setState(() {}),
-                                  decoration: InputDecoration(
-                                    prefixIcon: const Icon(Icons.search,
-                                        size: 20,
-                                        color: CgColors.textSecondary),
-                                    suffixIcon: _searchCtrl.text.isNotEmpty
-                                        ? IconButton(
-                                            icon: const Icon(Icons.close,
-                                                size: 18),
-                                            onPressed: () {
-                                              _searchCtrl.clear();
-                                              setState(() {});
-                                            },
-                                          )
-                                        : null,
-                                    hintText: '搜尋套餐或商戶名稱',
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(22),
-                                      borderSide: const BorderSide(
-                                          color: CgColors.cardBorder),
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(22),
-                                      borderSide: const BorderSide(
-                                          color: CgColors.cardBorder),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(
+                                        color: const Color(0xFFEDE2DF)),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x0A1A1A1A),
+                                        blurRadius: 8,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: TextField(
+                                    controller: _searchCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: InputDecoration(
+                                      prefixIcon: const Icon(Icons.search,
+                                          size: 20, color: CgColors.primary),
+                                      suffixIcon: _searchCtrl.text.isNotEmpty
+                                          ? IconButton(
+                                              icon: const Icon(Icons.close,
+                                                  size: 18),
+                                              onPressed: () {
+                                                _searchCtrl.clear();
+                                                setState(() {});
+                                              },
+                                            )
+                                          : null,
+                                      hintText: '搜尋套餐或商戶名稱',
+                                      isDense: true,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 11),
                                     ),
                                   ),
                                 ),
@@ -570,8 +639,21 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                         child: ChoiceChip(
                                           label: Text(label),
                                           selected: _partyFilter == code,
+                                          showCheckmark: false,
+                                          backgroundColor: Colors.white,
                                           selectedColor: CgColors.primary,
+                                          shape: StadiumBorder(
+                                            side: BorderSide(
+                                              color: _partyFilter == code
+                                                  ? CgColors.primary
+                                                  : const Color(0xFFEDE2DF),
+                                            ),
+                                          ),
                                           labelStyle: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: _partyFilter == code
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
                                             color: _partyFilter == code
                                                 ? Colors.white
                                                 : CgColors.textPrimary,
@@ -714,8 +796,13 @@ class PackageCompareSheet extends StatelessWidget {
 
     Widget rowBand(String label, List<Widget> cells, {bool shaded = false}) {
       return Container(
-        color: shaded ? const Color(0xFFFAF6F5) : Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: shaded ? const Color(0xFFFAF6F5) : Colors.white,
+          border: const Border(
+            bottom: BorderSide(color: Color(0xFFF1E8E6), width: 0.8),
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -751,34 +838,52 @@ class PackageCompareSheet extends StatelessWidget {
         child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
                 child: Row(
                   children: [
-                    const Icon(Icons.compare_arrows_rounded,
-                        color: CgColors.primary, size: 22),
-                    const SizedBox(width: 8),
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.compare_arrows_rounded,
+                          color: Color(0xFFFFE082), size: 20),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         context.tr('套餐並排比價 PK', 'Side-by-side comparison'),
                         style: const TextStyle(
-                            fontSize: 17, fontWeight: FontWeight.w800),
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close, color: Colors.white),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1),
+              const Divider(height: 1, color: Color(0xFFEDE2DF)),
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.only(bottom: 18),
@@ -1207,6 +1312,21 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
     }
   }
 
+  PreferredSizeWidget _detailAppBar(String title, {List<Widget>? actions}) =>
+      AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+        actions: actions,
+      );
+
   @override
   Widget build(BuildContext context) {
     final p = _pkg;
@@ -1214,13 +1334,15 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
         _shared ? context.tr(zh, en) : zh;
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('套餐詳情')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _detailAppBar('套餐詳情'),
         body: const _LoadingList(),
       );
     }
     if (_publicUnavailable) {
       return Scaffold(
-        appBar: AppBar(title: Text(context.tr('套餐詳情', 'Package details'))),
+        backgroundColor: CgColors.pageBg,
+        appBar: _detailAppBar(context.tr('套餐詳情', 'Package details')),
         body: Center(
           child:
               Text(context.tr('此套餐連結已失效', 'This package link is unavailable')),
@@ -1229,14 +1351,16 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
     }
     if (_error || p == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('套餐詳情')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _detailAppBar('套餐詳情'),
         body: _ErrorView(onRetry: _load),
       );
     }
     // 已下架：整页只显示下架提示 + 返回按钮。
     if (p.isOffShelf) {
       return Scaffold(
-        appBar: AppBar(title: const Text('套餐詳情')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _detailAppBar('套餐詳情'),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -1256,7 +1380,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 const SizedBox(height: 24),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(160, 48)),
+                      minimumSize: const Size(160, 48),
+                      shape: const StadiumBorder()),
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('返回'),
                 ),
@@ -1278,26 +1403,35 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
         : null;
     Widget factBadge(IconData icon, String text, {bool positive = false}) =>
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
             color: positive
-                ? const Color(0xFFE8F5E9)
-                : const Color(0xFFF7F4F3),
-            borderRadius: BorderRadius.circular(8),
+                ? const Color(0xFFE6F5EC)
+                : const Color(0xFFFAF6F5),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: positive
+                  ? const Color(0xFFC2E5CF)
+                  : const Color(0xFFEDE2DF),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon,
                   size: 14,
-                  color: positive ? CgColors.success : CgColors.textSecondary),
+                  color: positive
+                      ? const Color(0xFF176836)
+                      : CgColors.textSecondary),
               const SizedBox(width: 4),
               Text(
                 text,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: positive ? CgColors.success : CgColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  color: positive
+                      ? const Color(0xFF176836)
+                      : CgColors.textPrimary,
                 ),
               ),
             ],
@@ -1305,8 +1439,9 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
         );
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_shared ? context.tr('套餐詳情', 'Package details') : '套餐詳情'),
+      backgroundColor: CgColors.pageBg,
+      appBar: _detailAppBar(
+        _shared ? context.tr('套餐詳情', 'Package details') : '套餐詳情',
         actions: [
           if (_shared && kIsWeb)
             IconButton(
@@ -1326,9 +1461,9 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
               children: [
                 if (!_shared || images.isNotEmpty)
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                     child: SizedBox(
-                      height: 220,
+                      height: 224,
                       child: images.isEmpty
                           ? const CatalogPhoto(url: '')
                           : Stack(
@@ -1342,7 +1477,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                 ),
                                 if (images.length > 1)
                                   Positioned(
-                                    bottom: 8,
+                                    bottom: 10,
                                     left: 0,
                                     right: 0,
                                     child: Row(
@@ -1350,17 +1485,20 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                           MainAxisAlignment.center,
                                       children: List.generate(
                                         images.length,
-                                        (i) => Container(
-                                          width: 8,
-                                          height: 8,
+                                        (i) => AnimatedContainer(
+                                          duration: const Duration(
+                                              milliseconds: 180),
+                                          width: i == _page ? 18 : 7,
+                                          height: 7,
                                           margin: const EdgeInsets.symmetric(
                                               horizontal: 3),
                                           decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
                                             color: i == _page
                                                 ? Colors.white
                                                 : Colors.white
-                                                    .withValues(alpha: 0.5),
+                                                    .withValues(alpha: 0.55),
                                           ),
                                         ),
                                       ),
@@ -1373,11 +1511,11 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 const SizedBox(height: 14),
                 // 主價與核心履約決策卡
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: CgColors.cardBorder),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1394,62 +1532,83 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                           style: const TextStyle(
                               color: CgColors.textSecondary, fontSize: 13)),
                       const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(formatHkd(p.packagePrice),
-                              style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w900,
-                                  fontFeatures: [FontFeature.tabularFigures()])),
-                          if (perPerson != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFF0EE),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                context.tr(
-                                    '折合人均 HK\$$perPerson / 位',
-                                    'HK\$$perPerson / person'),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFF4F2), Color(0xFFFFFCF8)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFF2D6D1)),
+                        ),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(formatHkd(p.packagePrice),
                                 style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                                    color: CgColors.primary,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w900,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ])),
+                            if (perPerson != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: const Color(0xFFF0C9C4)),
+                                ),
+                                child: Text(
+                                  context.tr('折合人均 HK\$$perPerson / 位',
+                                      'HK\$$perPerson / person'),
+                                  style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          if (!_shared && cashbackEnabled && p.cashbackEligible)
-                            const EligibleCashbackBadge(),
-                          if (p.originalPrice > p.packagePrice)
-                            Text(formatHkd(p.originalPrice),
-                                style: const TextStyle(
-                                    decoration: TextDecoration.lineThrough,
-                                    color: CgColors.textSecondary)),
-                          if (p.saveAmount > 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: CgColors.statusAttentionBg,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '省 ${formatHkd(p.saveAmount)}',
-                                style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                            if (!_shared &&
+                                cashbackEnabled &&
+                                p.cashbackEligible)
+                              const EligibleCashbackBadge(),
+                            if (p.originalPrice > p.packagePrice)
+                              Text(formatHkd(p.originalPrice),
+                                  style: const TextStyle(
+                                      decoration: TextDecoration.lineThrough,
+                                      color: CgColors.textSecondary)),
+                            if (p.saveAmount > 0)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFECEA),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '省 ${formatHkd(p.saveAmount)}',
+                                  style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Wrap(
@@ -1487,12 +1646,17 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                       // 退款规则：固定放价格区下方一行字，来自接口字段，不可退不允许隐藏。
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.all(11),
                         decoration: BoxDecoration(
                           color: p.isNonRefundable
                               ? const Color(0xFFFDECEA)
-                              : const Color(0xFFFFF8E1),
-                          borderRadius: BorderRadius.circular(10),
+                              : const Color(0xFFFFF8E6),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: p.isNonRefundable
+                                ? const Color(0xFFF5C6C2)
+                                : const Color(0xFFF3E2B3),
+                          ),
                         ),
                         child: Text(
                             _shared
@@ -1508,11 +1672,11 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 const SizedBox(height: 12),
                 // 套餐菜單卡（收據風）
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: CgColors.cardBorder),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1575,7 +1739,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                               padding: const EdgeInsets.only(top: 4),
                               child: Text('· $i'),
                             )),
-                      const Divider(height: 20),
+                      const Divider(height: 22, color: Color(0xFFF1E8E6)),
                       Row(
                         children: [
                           Text(sharedText('合計', 'Total'),
@@ -1596,11 +1760,11 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                 const SizedBox(height: 12),
                 // 適用分店與使用規則卡
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: CgColors.cardBorder),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1634,7 +1798,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                 ),
                               ),
                             ),
-                      const Divider(height: 20),
+                      const Divider(height: 22, color: Color(0xFFF1E8E6)),
                       Text(sharedText('使用規則', 'Usage terms'),
                           style: const TextStyle(
                               fontSize: 16, fontWeight: FontWeight.w800)),
@@ -1701,11 +1865,11 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 8),
+                        horizontal: 18, vertical: 10),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: CgColors.cardBorder),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFEDE2DF)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1713,9 +1877,9 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading:
-                              const Icon(Icons.star, color: CgColors.amber),
+                              const Icon(Icons.star_rounded, color: CgColors.amber),
                           title: const Text('評價',
-                              style: TextStyle(fontWeight: FontWeight.bold)),
+                              style: TextStyle(fontWeight: FontWeight.w800)),
                           subtitle: p.rating == null
                               ? Text(context.tr('暫無評分', 'No ratings yet'))
                               : Text(
@@ -1724,7 +1888,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                   '環境 ${p.rating!.ambience?.toStringAsFixed(1) ?? '-'} · '
                                   '服務 ${p.rating!.service?.toStringAsFixed(1) ?? '-'} '
                                   '（${p.rating!.reviewCount} 條）'),
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _openReviews,
                         ),
                         if (p.reviews.isNotEmpty)
@@ -1740,7 +1904,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                                 ? '用戶'
                                                 : r.userName,
                                             style: const TextStyle(
-                                                fontWeight: FontWeight.w600)),
+                                                fontWeight: FontWeight.w700)),
                                         const SizedBox(width: 8),
                                         _Stars(value: r.overall),
                                       ],
@@ -1766,8 +1930,12 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
       ),
       bottomNavigationBar: _shared
           ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFEDE2DF))),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: Text(
                   soldOut
                       ? context.tr('已售罄', 'Sold out')
@@ -1776,6 +1944,10 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                           : context.tr('此連結只供查看套餐',
                               'This link is for viewing package details'),
                   textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: CgColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             )
@@ -1783,7 +1955,14 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
               child: Container(
                 decoration: const BoxDecoration(
                   color: Colors.white,
-                  border: Border(top: BorderSide(color: CgColors.cardBorder)),
+                  border: Border(top: BorderSide(color: Color(0xFFEDE2DF))),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 12,
+                      offset: Offset(0, -4),
+                    ),
+                  ],
                 ),
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Center(
@@ -1823,11 +2002,12 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                           height: 48,
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
+                              backgroundColor: CgColors.primary,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
                               padding:
-                                  const EdgeInsets.symmetric(horizontal: 28),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(24),
-                              ),
+                                  const EdgeInsets.symmetric(horizontal: 30),
+                              shape: const StadiumBorder(),
                             ),
                             onPressed: soldOut ? null : _buy,
                             child: Text(
@@ -1990,196 +2170,288 @@ class _PackageCheckoutScreenState extends State<PackageCheckoutScreen> {
     final p = widget.package;
     final soldOut = _maxQty <= 0;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('確認訂單', 'Review order'))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // 套餐摘要
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox(
-                      width: 72,
-                      height: 72,
-                      child: CatalogPhoto(url: p.image),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(p.name,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
-                        const SizedBox(height: 4),
-                        Text('${p.shopName} · ${p.personCount} 人用',
-                            style: const TextStyle(
-                                color: CgColors.textSecondary)),
-                        const SizedBox(height: 4),
-                        Text(formatHkd(p.packagePrice),
-                            style: const TextStyle(
-                                color: CgColors.primary,
-                                fontWeight: FontWeight.bold,
-                                fontFeatures: [FontFeature.tabularFigures()])),
-                      ],
-                    ),
-                  ),
-                  // 数量步进器
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(context.tr('確認訂單', 'Review order'),
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // 套餐摘要
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.remove_circle_outline),
-                        tooltip: '減少數量',
-                        onPressed: _qty > 1
-                            ? () => setState(() => _qty--)
-                            : null,
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 76,
+                          height: 76,
+                          child: CatalogPhoto(url: p.image),
+                        ),
                       ),
-                      Text('$_qty',
-                          style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              fontFeatures: [FontFeature.tabularFigures()])),
-                      IconButton(
-                        icon: const Icon(Icons.add_circle_outline),
-                        tooltip: '增加數量',
-                        onPressed: _qty < _maxQty
-                            ? () => setState(() => _qty++)
-                            : null,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(p.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 16)),
+                            const SizedBox(height: 4),
+                            Text('${p.shopName} · ${p.personCount} 人用',
+                                style: const TextStyle(
+                                    color: CgColors.textSecondary)),
+                            const SizedBox(height: 4),
+                            Text(formatHkd(p.packagePrice),
+                                style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ])),
+                          ],
+                        ),
+                      ),
+                      // 数量步进器
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline),
+                            tooltip: '減少數量',
+                            onPressed: _qty > 1
+                                ? () => setState(() => _qty--)
+                                : null,
+                          ),
+                          Text('$_qty',
+                              style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ])),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline),
+                            tooltip: '增加數量',
+                            onPressed: _qty < _maxQty
+                                ? () => setState(() => _qty++)
+                                : null,
+                          ),
+                        ],
                       ),
                     ],
                   ),
+                ),
+              ),
+              if (p.limitRemaining != null || p.perUserLimit != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('每單最多購買 $_maxQty 份（限購餘量與庫存取較小值）',
+                      style: const TextStyle(color: CgColors.textSecondary)),
+                ),
+              if (soldOut)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child:
+                      Text('該套餐已售罄。', style: TextStyle(color: CgColors.primary)),
+                ),
+              const SizedBox(height: 12),
+              // 支付方式與金額明細卡
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('支付方式',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      RadioGroup<String>(
+                        groupValue: _method,
+                        onChanged: (v) =>
+                            setState(() => _method = v ?? 'card'),
+                        child: Column(
+                          children: [
+                            RadioListTile<String>(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(_fpsAvailable
+                                  ? 'FPS 轉數快'
+                                  : 'FPS 轉數快（暫未提供）'),
+                              value: 'fps',
+                              enabled: _fpsAvailable,
+                            ),
+                            RadioListTile<String>(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('信用卡'),
+                              value: 'card',
+                              enabled: _cardAvailable,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_paymentMode == 'demo' ||
+                          _paymentMode == 'stripe_test')
+                        Text(
+                          context.tr('確認訂單不會扣款。',
+                              'Confirming the order will not charge you.'),
+                          style: const TextStyle(
+                              color: CgColors.textSecondary, fontSize: 12.5),
+                        ),
+                      if (!_optionsLoading && !_cardAvailable && !_fpsAvailable)
+                        TextButton(
+                          onPressed: _loadPaymentOptions,
+                          child: Text(context.tr('未能載入付款方式，請重試。',
+                              'Could not load payment options. Try again.')),
+                        ),
+                      const Divider(height: 22, color: Color(0xFFF1E8E6)),
+                      const Text('金額明細',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Text('套餐價 ${formatHkd(p.packagePrice)} × $_qty'),
+                          const Spacer(),
+                          Text(formatHkd(_displayTotal),
+                              style: const TextStyle(
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ])),
+                        ],
+                      ),
+                      if (cashbackEnabled && p.cashbackEligible)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: DineInCashbackTerms(api: widget.api),
+                        ),
+                      const Divider(height: 24, color: Color(0xFFF1E8E6)),
+                      Row(
+                        children: [
+                          const Text('合計',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          const Spacer(),
+                          Text(formatHkd(_displayTotal),
+                              style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ])),
+                        ],
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text('實際支付金額以服務端訂單為準。',
+                            style: TextStyle(
+                                color: CgColors.textSecondary, fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              // 不可退：购买页再次醒目提示
+              if (p.isNonRefundable)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDECEA),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFF5C6C2)),
+                  ),
+                  child: Text(
+                      context.tr('該套餐售出後不可退款，請確認後再購買。',
+                          'This package is non-refundable. Check your order before buying.'),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              if (p.isNonRefundable) const SizedBox(height: 12),
+              // 购买须知勾选
+              Row(
+                children: [
+                  Expanded(
+                    child: CheckboxListTile(
+                      value: _agreed,
+                      onChanged: (v) => setState(() => _agreed = v ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.tr(
+                          '我已閱讀並同意購買須知', 'I agree to the purchase terms')),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => PackageTermsScreen(
+                                package: p,
+                                demoPayment: _paymentMode == 'demo'))),
+                    child: Text(context.tr('查看購買須知', 'View purchase terms')),
+                  ),
                 ],
               ),
-            ),
-          ),
-          if (p.limitRemaining != null || p.perUserLimit != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                  '每單最多購買 $_maxQty 份（限購餘量與庫存取較小值）',
-                  style: const TextStyle(color: CgColors.textSecondary)),
-            ),
-          if (soldOut)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('該套餐已售罄。',
-                  style: TextStyle(color: CgColors.primary)),
-            ),
-          const SizedBox(height: 16),
-          // 支付方式
-          const Text('支付方式', style: TextStyle(fontWeight: FontWeight.bold)),
-          RadioGroup<String>(
-            groupValue: _method,
-            onChanged: (v) => setState(() => _method = v ?? 'card'),
-            child: Column(
-              children: [
-                RadioListTile<String>(
-                  title: Text(_fpsAvailable ? 'FPS 轉數快' : 'FPS 轉數快（暫未提供）'),
-                  value: 'fps',
-                  enabled: _fpsAvailable,
-                ),
-                RadioListTile<String>(
-                  title: const Text('信用卡'),
-                  value: 'card',
-                  enabled: _cardAvailable,
-                ),
-              ],
-            ),
-          ),
-          if (_paymentMode == 'demo' || _paymentMode == 'stripe_test')
-            Text(context.tr('確認訂單不會扣款。', 'Confirming the order will not charge you.')),
-          if (!_optionsLoading && !_cardAvailable && !_fpsAvailable)
-            TextButton(onPressed: _loadPaymentOptions, child: Text(context.tr('未能載入付款方式，請重試。', 'Could not load payment options. Try again.'))),
-          const SizedBox(height: 8),
-          // 金额明细
-          const Text('金額明細', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Text('套餐價 ${formatHkd(p.packagePrice)} × $_qty'),
-              const Spacer(),
-              Text(formatHkd(_displayTotal),
-                  style: const TextStyle(
-                      fontFeatures: [FontFeature.tabularFigures()])),
             ],
           ),
-          if (cashbackEnabled && p.cashbackEligible)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: DineInCashbackTerms(api: widget.api),
-            ),
-          const Divider(height: 24),
-          Row(
-            children: [
-              const Text('合計', style: TextStyle(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              Text(formatHkd(_displayTotal),
-                  style: const TextStyle(
-                      color: CgColors.primary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: [FontFeature.tabularFigures()])),
-            ],
-          ),
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: Text('實際支付金額以服務端訂單為準。',
-                style:
-                    TextStyle(color: CgColors.textSecondary, fontSize: 12)),
-          ),
-          const SizedBox(height: 16),
-          // 不可退：购买页再次醒目提示
-          if (p.isNonRefundable)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFDECEA),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(context.tr('該套餐售出後不可退款，請確認後再購買。',
-                  'This package is non-refundable. Check your order before buying.'),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          if (p.isNonRefundable) const SizedBox(height: 16),
-          // 购买须知勾选
-          Row(
-            children: [
-              Expanded(
-                child: CheckboxListTile(
-                  value: _agreed,
-                  onChanged: (v) => setState(() => _agreed = v ?? false),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(context.tr('我已閱讀並同意購買須知', 'I agree to the purchase terms')),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => PackageTermsScreen(
-                        package: p, demoPayment: _paymentMode == 'demo'))),
-                child: Text(context.tr('查看購買須知', 'View purchase terms')),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48)),
-            onPressed: (_agreed && !_busy && !soldOut && !_optionsLoading &&
-                    (_method == 'card' ? _cardAvailable : _fpsAvailable))
-                ? _confirmPay : null,
-            child: Text(_busy ? context.tr('處理中…', 'Processing…') :
-                context.tr('確認支付 ${formatHkd(_displayTotal)}', 'Confirm payment ${formatHkd(_displayTotal)}')),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFEDE2DF))),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  elevation: 0,
+                  minimumSize: const Size(double.infinity, 50),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: (_agreed &&
+                        !_busy &&
+                        !soldOut &&
+                        !_optionsLoading &&
+                        (_method == 'card' ? _cardAvailable : _fpsAvailable))
+                    ? _confirmPay
+                    : null,
+                child: Text(
+                  _busy
+                      ? context.tr('處理中…', 'Processing…')
+                      : context.tr('確認支付 ${formatHkd(_displayTotal)}',
+                          'Confirm payment ${formatHkd(_displayTotal)}'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -2189,7 +2461,8 @@ class _PackageCheckoutScreenState extends State<PackageCheckoutScreen> {
 
 /// 购买须知页：内含退款规则（不可退套餐醒目提示）与使用规则。
 class PackageTermsScreen extends StatelessWidget {
-  const PackageTermsScreen({super.key, required this.package, this.demoPayment = false});
+  const PackageTermsScreen(
+      {super.key, required this.package, this.demoPayment = false});
 
   final Package package;
   final bool demoPayment;
@@ -2198,44 +2471,89 @@ class PackageTermsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = package;
     return Scaffold(
-      appBar: AppBar(title: const Text('購買須知')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: p.isNonRefundable
-                  ? const Color(0xFFFDECEA)
-                  : const Color(0xFFFFF3CD),
-              borderRadius: BorderRadius.circular(8),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            child: Text('退款規則：${_displayRefundRule(context, p)}',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
-          if (!p.isNonRefundable)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(demoPayment || const bool.fromEnvironment('PUBLIC_TRIAL')
-                  ? context.tr('退款只更新訂單記錄，不會退回款項。', 'A refund only updates the order record; no money is returned.')
-                  : context.tr('退款退回原付款方式，入賬時間視付款機構而定。', 'Refunds go to the original payment method. Timing depends on the payment provider.')),
-            ),
-          const SizedBox(height: 16),
-          const Text('使用規則', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          if (p.validTo != null)
-            Text('有效期：${p.validFrom == null ? '' : '${formatDateYmd(p.validFrom)} 至 '}${formatDateYmd(p.validTo)}'),
-          if (p.timeSlots.isNotEmpty) Text('可用時段：${p.timeSlots.join('、')}'),
-          Text(p.needBooking ? '需提前預約。' : '無需預約。'),
-          if (p.perUserLimit != null) Text('每人限購 ${p.perUserLimit} 份。'),
-          if (p.stackable != null)
-            Text(p.stackable! ? '可與其他優惠疊加。' : '不可與其他優惠疊加。'),
-          const Text('到店出示 QR 碼核銷，整張一次核銷，不可拆分。'),
-          const SizedBox(height: 16),
-          const Text('套餐內容', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          ...p.items.map((i) => Text('· $i')),
-        ],
+        ),
+        title:
+            const Text('購買須知', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: p.isNonRefundable
+                              ? const Color(0xFFFDECEA)
+                              : const Color(0xFFFFF8E6),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                            '退款規則：${_displayRefundRule(context, p)}',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                      if (!p.isNonRefundable)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(demoPayment ||
+                                  const bool.fromEnvironment('PUBLIC_TRIAL')
+                              ? context.tr('退款只更新訂單記錄，不會退回款項。',
+                                  'A refund only updates the order record; no money is returned.')
+                              : context.tr('退款退回原付款方式，入賬時間視付款機構而定。',
+                                  'Refunds go to the original payment method. Timing depends on the payment provider.')),
+                        ),
+                      const SizedBox(height: 16),
+                      const Text('使用規則',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      if (p.validTo != null)
+                        Text(
+                            '有效期：${p.validFrom == null ? '' : '${formatDateYmd(p.validFrom)} 至 '}${formatDateYmd(p.validTo)}'),
+                      if (p.timeSlots.isNotEmpty)
+                        Text('可用時段：${p.timeSlots.join('、')}'),
+                      Text(p.needBooking ? '需提前預約。' : '無需預約。'),
+                      if (p.perUserLimit != null)
+                        Text('每人限購 ${p.perUserLimit} 份。'),
+                      if (p.stackable != null)
+                        Text(p.stackable! ? '可與其他優惠疊加。' : '不可與其他優惠疊加。'),
+                      const Text('到店出示 QR 碼核銷，整張一次核銷，不可拆分。'),
+                      const SizedBox(height: 16),
+                      const Text('套餐內容',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      ...p.items.map((i) => Text('· $i')),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2461,17 +2779,38 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
       length: 4,
       initialIndex: widget.initialTab,
       child: Scaffold(
+        backgroundColor: CgColors.pageBg,
         appBar: AppBar(
-          title: Text(context.tr('我的訂單', 'My orders')),
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          title: Text(context.tr('我的訂單', 'My orders'),
+              style: const TextStyle(fontWeight: FontWeight.w800)),
           bottom: TabBar(
+            indicatorColor: const Color(0xFFFFE082),
+            indicatorWeight: 3,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            labelStyle:
+                const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+            unselectedLabelStyle:
+                const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
             tabs: [
               Tab(text: context.tr('全部', 'All')),
-              Tab(text: const bool.fromEnvironment('PUBLIC_TRIAL')
-                  ? context.tr('待確認', 'Awaiting confirmation')
-                  : context.tr('待支付', 'Awaiting payment')),
-              Tab(text: const bool.fromEnvironment('PUBLIC_TRIAL')
-                  ? context.tr('已確認', 'Confirmed')
-                  : context.tr('已支付', 'Paid')),
+              Tab(
+                  text: const bool.fromEnvironment('PUBLIC_TRIAL')
+                      ? context.tr('待確認', 'Awaiting confirmation')
+                      : context.tr('待支付', 'Awaiting payment')),
+              Tab(
+                  text: const bool.fromEnvironment('PUBLIC_TRIAL')
+                      ? context.tr('已確認', 'Confirmed')
+                      : context.tr('已支付', 'Paid')),
               Tab(text: context.tr('退款', 'Refunds')),
             ],
           ),
@@ -2489,8 +2828,8 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                           actionLabel: '去看看套餐',
                           onAction: () => Navigator.of(context).push(
                               MaterialPageRoute(
-                                  builder: (_) => PackageListScreen(
-                                      api: widget.api))),
+                                  builder: (_) =>
+                                      PackageListScreen(api: widget.api))),
                         );
                       }
                       return RefreshIndicator(
@@ -2505,12 +2844,14 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                 final o = orders[i];
                                 final canUse = _canUseOrderVoucher(o);
                                 return Card(
+                                  elevation: 0,
+                                  color: Colors.white,
                                   margin: const EdgeInsets.only(bottom: 10),
                                   clipBehavior: Clip.antiAlias,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(18),
                                     side: const BorderSide(
-                                        color: CgColors.cardBorder),
+                                        color: Color(0xFFEDE2DF)),
                                   ),
                                   child: InkWell(
                                     onTap: () => Navigator.of(context)
@@ -2520,19 +2861,28 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                 orderId: o.id)))
                                         .then((_) => _load()),
                                     child: Padding(
-                                      padding: const EdgeInsets.all(14),
+                                      padding: const EdgeInsets.all(15),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
                                           Row(
                                             children: [
-                                              const Icon(
-                                                  Icons.storefront_outlined,
-                                                  size: 16,
+                                              Container(
+                                                width: 24,
+                                                height: 24,
+                                                decoration: BoxDecoration(
                                                   color:
-                                                      CgColors.textSecondary),
-                                              const SizedBox(width: 6),
+                                                      const Color(0xFFFFF2F0),
+                                                  borderRadius:
+                                                      BorderRadius.circular(7),
+                                                ),
+                                                child: const Icon(
+                                                    Icons.storefront_outlined,
+                                                    size: 14,
+                                                    color: CgColors.primary),
+                                              ),
+                                              const SizedBox(width: 7),
                                               Expanded(
                                                 child: Text(
                                                   o.shopName,
@@ -2543,7 +2893,7 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                     color:
                                                         CgColors.textSecondary,
                                                     fontSize: 12.5,
-                                                    fontWeight: FontWeight.w600,
+                                                    fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
                                               ),
@@ -2556,7 +2906,8 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                 decoration: BoxDecoration(
                                                   color: _statusBg(o),
                                                   borderRadius:
-                                                      BorderRadius.circular(12),
+                                                      BorderRadius.circular(
+                                                          999),
                                                 ),
                                                 child: Text(
                                                   _statusLabel(context, o),
@@ -2569,7 +2920,7 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                               ),
                                             ],
                                           ),
-                                          const SizedBox(height: 8),
+                                          const SizedBox(height: 9),
                                           Row(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
@@ -2630,14 +2981,11 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                   ElevatedButton.icon(
                                                     style: ElevatedButton
                                                         .styleFrom(
+                                                      elevation: 0,
                                                       minimumSize:
-                                                          const Size(96, 42),
+                                                          const Size(96, 40),
                                                       shape:
-                                                          RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(21),
-                                                      ),
+                                                          const StadiumBorder(),
                                                     ),
                                                     onPressed: () =>
                                                         _useOrderVoucher(o),
@@ -2651,9 +2999,12 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                   ElevatedButton(
                                                     style: ElevatedButton
                                                         .styleFrom(
+                                                            elevation: 0,
                                                             minimumSize:
                                                                 const Size(
-                                                                    88, 44)),
+                                                                    88, 42),
+                                                            shape:
+                                                                const StadiumBorder()),
                                                     onPressed: () => _pay(o),
                                                     child: Text(o.demoPayment
                                                         ? context.tr('確認訂單',
@@ -2667,7 +3018,9 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                         .styleFrom(
                                                             minimumSize:
                                                                 const Size(
-                                                                    88, 44)),
+                                                                    88, 42),
+                                                            shape:
+                                                                const StadiumBorder()),
                                                     onPressed: () => _act(() =>
                                                         widget.api
                                                             .cancelOrder(o.id)),
@@ -2677,9 +3030,12 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                   ElevatedButton(
                                                     style: ElevatedButton
                                                         .styleFrom(
+                                                            elevation: 0,
                                                             minimumSize:
                                                                 const Size(
-                                                                    88, 44)),
+                                                                    88, 42),
+                                                            shape:
+                                                                const StadiumBorder()),
                                                     onPressed: () => _retry(o),
                                                     child: const Text('重新支付'),
                                                   ),
@@ -2689,7 +3045,9 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                         .styleFrom(
                                                             minimumSize:
                                                                 const Size(
-                                                                    88, 42)),
+                                                                    88, 40),
+                                                            shape:
+                                                                const StadiumBorder()),
                                                     onPressed: () => _refund(o),
                                                     child: const Text('申請退款'),
                                                   ),
@@ -2811,18 +3169,33 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
     }
   }
 
+  PreferredSizeWidget _orderAppBar(String title) => AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final o = _order;
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('訂單詳情')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _orderAppBar('訂單詳情'),
         body: const _LoadingList(),
       );
     }
     if (_error || o == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('訂單詳情')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _orderAppBar('訂單詳情'),
         body: _ErrorView(onRetry: _load),
       );
     }
@@ -2859,7 +3232,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('訂單詳情')),
+      backgroundColor: CgColors.pageBg,
+      appBar: _orderAppBar('訂單詳情'),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -2867,12 +3241,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
             padding: const EdgeInsets.all(16),
             children: [
               Card(
+                elevation: 0,
+                color: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: CgColors.cardBorder),
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -2889,9 +3265,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
                           height: 46,
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(23),
-                              ),
+                              elevation: 0,
+                              shape: const StadiumBorder(),
                             ),
                             onPressed: openVoucher,
                             icon: const Icon(Icons.qr_code_2_rounded, size: 18),
@@ -2909,12 +3284,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
               ),
               const SizedBox(height: 12),
               Card(
+                elevation: 0,
+                color: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: CgColors.cardBorder),
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3003,6 +3380,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
                   width: double.infinity,
                   height: 48,
                   child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      shape: const StadiumBorder(),
+                    ),
                     onPressed: _busy ? null : _refund,
                     child: Text(_busy
                         ? context.tr('處理中…', 'Processing…')
@@ -3372,8 +3752,19 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         if (!didPop && polling) _onBackPressed();
       },
       child: Scaffold(
+        backgroundColor: CgColors.pageBg,
         appBar: AppBar(
-          title: const Text('支付結果'),
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          title: const Text('支付結果',
+              style: TextStyle(fontWeight: FontWeight.w800)),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             tooltip: '返回',
@@ -3402,21 +3793,32 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   }
 
   Widget _orderSummary() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(_order.packageName,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('${_order.shopName} · 訂單 #${_order.id}'),
-        const SizedBox(height: 4),
-        Text(formatHkd(_order.amount),
-            style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: CgColors.primary,
-                fontFeatures: [FontFeature.tabularFigures()])),
-      ],
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFEDE2DF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_order.packageName,
+              style:
+                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text('${_order.shopName} · 訂單 #${_order.id}',
+              style: const TextStyle(color: CgColors.textSecondary)),
+          const SizedBox(height: 6),
+          Text(formatHkd(_order.amount),
+              style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: CgColors.primary,
+                  fontFeatures: [FontFeature.tabularFigures()])),
+        ],
+      ),
     );
   }
 
@@ -3440,7 +3842,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
             SizedBox(width: 12),
             Expanded(
               child: Text('正在確認支付結果',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ),
           ],
         ),
@@ -3458,24 +3860,45 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 32),
-        const Icon(Icons.confirmation_number,
-            size: 72, color: CgColors.primary),
+        const SizedBox(height: 28),
+        Center(
+          child: Container(
+            width: 76,
+            height: 76,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF0EE),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Icon(Icons.confirmation_number_rounded,
+                size: 44, color: CgColors.primary),
+          ),
+        ),
         const SizedBox(height: 16),
-        Text(issued
+        Text(
+            issued
                 ? context.tr('優惠券已存入錢包', 'Voucher added to wallet')
-                : context.tr('付款已確認，優惠券待發出', 'Payment confirmed. Vouchers are being issued.'),
+                : context.tr('付款已確認，優惠券待發出',
+                    'Payment confirmed. Vouchers are being issued.'),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         if (_order.demoPayment || const bool.fromEnvironment('PUBLIC_TRIAL'))
-          Text(context.tr('訂單已確認，不會扣款。', 'Order confirmed. You will not be charged.'),
-              textAlign: TextAlign.center),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                context.tr('訂單已確認，不會扣款。',
+                    'Order confirmed. You will not be charged.'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: CgColors.textSecondary)),
+          ),
         const SizedBox(height: 24),
         _orderSummary(),
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            elevation: 0,
+            minimumSize: const Size(double.infinity, 50),
+            shape: const StadiumBorder(),
+          ),
           onPressed: issued ? _openVouchers : _openOrders,
           child: Text(!issued
               ? context.tr('查看訂單', 'View order')
@@ -3486,7 +3909,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
         const SizedBox(height: 12),
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            minimumSize: const Size(double.infinity, 48),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _goHome,
           child: const Text('繼續逛'),
         ),
@@ -3499,13 +3924,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         Icon(isTimeout ? Icons.timer_off : Icons.error_outline,
-            size: 72, color: CgColors.primary),
+            size: 68, color: CgColors.primary),
         const SizedBox(height: 16),
         Text(isTimeout ? '訂單已關閉' : '支付失敗',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         Text(
             isTimeout
@@ -3515,24 +3940,29 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
             style: const TextStyle(color: CgColors.textSecondary)),
         const SizedBox(height: 24),
         _orderSummary(),
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            elevation: 0,
+            minimumSize: const Size(double.infinity, 50),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _busy ? null : _retry,
           child: Text(_busy ? '處理中…' : '重新支付'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            minimumSize: const Size(double.infinity, 48),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _busy ? null : _cancel,
           child: const Text('取消訂單'),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         TextButton(
           style: TextButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+              minimumSize: const Size(double.infinity, 46)),
           onPressed: _openOrders,
           child: const Text('查看我的訂單'),
         ),
@@ -3544,29 +3974,34 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 32),
-        const Icon(Icons.receipt_long, size: 72, color: CgColors.primary),
+        const SizedBox(height: 28),
+        const Icon(Icons.receipt_long, size: 68, color: CgColors.primary),
         const SizedBox(height: 16),
         const Text('訂單已關閉',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         const Text('此訂單已取消。',
             textAlign: TextAlign.center,
             style: TextStyle(color: CgColors.textSecondary)),
         const SizedBox(height: 24),
         _orderSummary(),
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            elevation: 0,
+            minimumSize: const Size(double.infinity, 50),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _openOrders,
           child: const Text('查看我的訂單'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            minimumSize: const Size(double.infinity, 48),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _goHome,
           child: const Text('繼續逛'),
         ),
@@ -3578,29 +4013,34 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 32),
-        const Icon(Icons.hourglass_top, size: 72, color: CgColors.primary),
+        const SizedBox(height: 28),
+        const Icon(Icons.hourglass_top, size: 68, color: CgColors.primary),
         const SizedBox(height: 16),
         const Text('仍在確認支付結果',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         const Text('支付結果仍在確認中，你可以繼續等待，或稍後在「我的訂單」查看最新狀態。',
             textAlign: TextAlign.center,
             style: TextStyle(color: CgColors.textSecondary)),
         const SizedBox(height: 24),
         _orderSummary(),
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            elevation: 0,
+            minimumSize: const Size(double.infinity, 50),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _startPolling,
           child: const Text('繼續確認'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48)),
+            minimumSize: const Size(double.infinity, 48),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _openOrders,
           child: const Text('查看我的訂單'),
         ),

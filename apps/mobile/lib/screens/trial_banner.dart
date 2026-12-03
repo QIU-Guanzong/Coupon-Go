@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api_client.dart';
 import '../language.dart';
+import '../theme.dart';
 
 /// Persistent controller for switching identities in the isolated trial.
 /// It stays outside the navigator while the old route tree is disposed.
@@ -66,23 +67,110 @@ class TrialBannerState extends State<TrialBanner> {
       context: context,
       builder: (dialogContext) {
         final t = dialogContext.tr;
+        Widget roleOption({
+          required String value,
+          required IconData icon,
+          required String title,
+          required String subtitle,
+          required Color accent,
+          required Color tint,
+        }) {
+          return Material(
+            color: tint,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: accent.withValues(alpha: 0.32)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => Navigator.of(dialogContext).pop(value),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(icon, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: CgColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: CgColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: accent),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
         return AlertDialog(
-          title: Text(t('切換身份', 'Switch identity')),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text(t('顧客', 'Customer')),
-              onTap: () => Navigator.of(dialogContext).pop('customer'),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+          contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          title: Text(
+            t('切換身份', 'Switch identity'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  roleOption(
+                    value: 'customer',
+                    icon: Icons.person_outline_rounded,
+                    title: t('顧客', 'Customer'),
+                    subtitle: t('瀏覽香港商圈優惠、領券與卡包', 'Browse deals, claim & wallet'),
+                    accent: CgColors.primary,
+                    tint: const Color(0xFFFFF5F4),
+                  ),
+                  const SizedBox(height: 10),
+                  roleOption(
+                    value: 'vendor',
+                    icon: Icons.storefront_outlined,
+                    title: t('商戶', 'Merchant'),
+                    subtitle: t('掃碼核銷、發券與查看經營報表', 'Scan vouchers & view reports'),
+                    accent: const Color(0xFFB7791F),
+                    tint: const Color(0xFFFFFBF2),
+                  ),
+                ],
+              ),
             ),
-            ListTile(
-              leading: const Icon(Icons.storefront_outlined),
-              title: Text(t('商戶', 'Merchant')),
-              onTap: () => Navigator.of(dialogContext).pop('vendor'),
-            ),
-          ]),
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(t('取消', 'Cancel'))),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(t('取消', 'Cancel')),
+            ),
           ],
         );
       },

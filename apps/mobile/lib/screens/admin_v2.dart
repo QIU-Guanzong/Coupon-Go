@@ -63,64 +63,260 @@ class AdminHomeScreen extends StatelessWidget {
     final visible =
         entries.where((e) => e.$3.contains(role)).toList();
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F6F8),
       appBar: AppBar(
-        title: Text(context.tr('管理後台', 'Admin console')),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          FutureBuilder<Map<String, dynamic>>(
-            future: api.adminOverview(),
-            builder: (context, snap) {
-              if (snap.hasError) {
-                final err = snap.error;
-                final msg = err is ApiException ? err.message : context.tr('載入失敗', 'Could not load');
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(context.tr('總覽載入失敗：$msg（需要財務 / 審核 / 客服或管理員權限）', 'Could not load the overview: $msg (finance, audit, support or admin access required)')),
-                  ),
-                );
-              }
-              if (!snap.hasData) {
-                return const SkeletonBox(height: 120);
-              }
-              final data = snap.data!;
-              final byStatus =
-                  (data['settlements_by_status'] as Map<String, dynamic>?) ?? {};
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.tr('總覽', 'Overview'), style: Theme.of(context).textTheme.titleMedium),
-                      Text(context.tr('待審核發票：${data['invoices_pending'] ?? 0}', 'Invoices to review: ${data['invoices_pending'] ?? 0}')),
-                      Text(context.tr('未處理差異：${data['discrepancies_open'] ?? 0}', 'Open discrepancies: ${data['discrepancies_open'] ?? 0}')),
-                      Text(context.tr('申訴中評價：${data['reviews_disputed'] ?? 0}', 'Reviews under appeal: ${data['reviews_disputed'] ?? 0}')),
-                      Text('${context.tr('結算單：', 'Settlements: ')}${byStatus.entries.map((e) => '${e.key} ${e.value}').join(' · ')}'),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          ...visible.map((e) => Card(
-                margin: const EdgeInsets.only(top: 8),
-                child: ListTile(
-                  leading: Icon(e.$2, color: CgColors.amber),
-                  title: Text(e.$1),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(e.$4()),
-                ),
-              )),
-          if (visible.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: CgTheme.space24),
-              child: Text(context.tr('目前角色沒有可用的管理功能。', 'No admin tools are available for this role.')),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-        ],
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: Text(
+          context.tr('管理後台', 'Admin console'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              FutureBuilder<Map<String, dynamic>>(
+                future: api.adminOverview(),
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    final err = snap.error;
+                    final msg = err is ApiException
+                        ? err.message
+                        : context.tr('載入失敗', 'Could not load');
+                    return Card(
+                      elevation: 0,
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: const BorderSide(color: Color(0xFFE5DED0)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(context.tr(
+                            '總覽載入失敗：$msg（需要財務 / 審核 / 客服或管理員權限）',
+                            'Could not load the overview: $msg (finance, audit, support or admin access required)')),
+                      ),
+                    );
+                  }
+                  if (!snap.hasData) {
+                    return const SkeletonBox(height: 140);
+                  }
+                  final data = snap.data!;
+                  final byStatus =
+                      (data['settlements_by_status'] as Map<String, dynamic>?) ??
+                          {};
+                  final invPending = data['invoices_pending'] ?? 0;
+                  final discOpen = data['discrepancies_open'] ?? 0;
+                  final revDisputed = data['reviews_disputed'] ?? 0;
+                  final settlementSummary = byStatus.isEmpty
+                      ? '—'
+                      : byStatus.entries
+                          .map((e) => '${e.key} ${e.value}')
+                          .join(' · ');
+                  return Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF2F271E), Color(0xFF1C1712)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFF5A482A)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1A1C1712),
+                          blurRadius: 16,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0x2EFFB025),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                    color: const Color(0x66E2C491)),
+                              ),
+                              child: Text(
+                                role.toUpperCase(),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFFFFD56B),
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              context.tr('總覽', 'Overview'),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.14)),
+                              ),
+                              child: Text(
+                                context.tr('待審核發票：$invPending',
+                                    'Invoices to review: $invPending'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.14)),
+                              ),
+                              child: Text(
+                                context.tr('未處理差異：$discOpen',
+                                    'Open discrepancies: $discOpen'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.14)),
+                              ),
+                              child: Text(
+                                context.tr('申訴中評價：$revDisputed',
+                                    'Reviews under appeal: $revDisputed'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0x1FFFB025),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${context.tr('結算單：', 'Settlements: ')}$settlementSummary',
+                            style: const TextStyle(
+                              color: Color(0xFFF5DFA8),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              ...visible.map((e) => Card(
+                    elevation: 0,
+                    color: Colors.white,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: Color(0xFFE5DED0)),
+                    ),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 4),
+                      leading: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF4DC),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(e.$2, color: CgColors.vendorLink, size: 20),
+                      ),
+                      title: Text(
+                        e.$1,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded,
+                          color: CgColors.textSecondary),
+                      onTap: () => Navigator.of(context).push(e.$4()),
+                    ),
+                  )),
+              if (visible.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: CgTheme.space24),
+                  child: Text(context.tr('目前角色沒有可用的管理功能。',
+                      'No admin tools are available for this role.')),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -716,88 +912,167 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
     final orders = _filtered;
     return Scaffold(
       key: _scaffoldKey,
-      appBar: AppBar(title: const Text('訂單')),
-      endDrawer: _drawer(),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final f in [
-                  ('all', '全部'),
-                  ('pending', '待支付'),
-                  ('paid', '已支付'),
-                  ('refunded', '已退款'),
-                ])
-                  ChoiceChip(
-                    label: Text(f.$2),
-                    selected: _filter == f.$1,
-                    onSelected: (_) => setState(() => _filter = f.$1),
-                  ),
-              ],
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
           ),
-          Expanded(
-            child: _loading
-                ? ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: const [
-                      SkeletonBox(height: 84),
-                      SizedBox(height: 8),
-                      SkeletonBox(height: 84),
-                    ],
-                  )
-                : _error != null
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text('網絡不穩定，請重試'),
-                            const SizedBox(height: 12),
-                            ElevatedButton(
-                                onPressed: _load, child: const Text('重試')),
-                          ],
+        ),
+        foregroundColor: Colors.white,
+        title: const Text(
+          '訂單',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      endDrawer: _drawer(),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE5DED0)),
+                  ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final f in [
+                        ('all', '全部'),
+                        ('pending', '待支付'),
+                        ('paid', '已支付'),
+                        ('refunded', '已退款'),
+                      ])
+                        ChoiceChip(
+                          label: Text(f.$2),
+                          selected: _filter == f.$1,
+                          showCheckmark: false,
+                          selectedColor: const Color(0xFF2B241C),
+                          backgroundColor: const Color(0xFFFAF7F1),
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: _filter == f.$1
+                                  ? const Color(0xFF2B241C)
+                                  : const Color(0xFFE5DED0),
+                            ),
+                          ),
+                          labelStyle: TextStyle(
+                            fontWeight: _filter == f.$1
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _filter == f.$1
+                                ? const Color(0xFFFFD56B)
+                                : const Color(0xFF30200A),
+                          ),
+                          onSelected: (_) => setState(() => _filter = f.$1),
                         ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _loading
+                    ? ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: const [
+                          SkeletonBox(height: 84),
+                          SizedBox(height: 8),
+                          SkeletonBox(height: 84),
+                        ],
                       )
-                    : orders.isEmpty
+                    : _error != null
                         ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text('暫無符合條件的訂單。'),
+                                const Text('網絡不穩定，請重試'),
                                 const SizedBox(height: 12),
                                 ElevatedButton(
-                                    onPressed: _load,
-                                    child: const Text('重新載入')),
+                                    onPressed: _load, child: const Text('重試')),
                               ],
                             ),
                           )
-                        : RefreshIndicator(
-                            onRefresh: _load,
-                            child: ListView.builder(
-                              itemCount: orders.length,
-                              itemBuilder: (_, i) {
-                                final o = orders[i];
-                                return Card(
-                                  margin: const EdgeInsets.fromLTRB(
-                                      12, 8, 12, 0),
-                                  child: ListTile(
-                                    title: Text(
-                                        '#${o.id} · ${o.packageName}'),
-                                    subtitle: Text(
-                                        '${o.shopName} · ${formatHkd(o.paidAmount)} · ${o.paymentStatusText} · ${_refundText(o)}'),
-                                    trailing: const Icon(
-                                        Icons.chevron_right),
-                                    onTap: () => _openDetail(o),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
+                        : orders.isEmpty
+                            ? Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Text('暫無符合條件的訂單。'),
+                                    const SizedBox(height: 12),
+                                    ElevatedButton(
+                                        onPressed: _load,
+                                        child: const Text('重新載入')),
+                                  ],
+                                ),
+                              )
+                            : RefreshIndicator(
+                                onRefresh: _load,
+                                child: ListView.builder(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                                  itemCount: orders.length,
+                                  itemBuilder: (_, i) {
+                                    final o = orders[i];
+                                    return Card(
+                                      elevation: 0,
+                                      color: Colors.white,
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                        side: const BorderSide(
+                                            color: Color(0xFFE5DED0)),
+                                      ),
+                                      child: ListTile(
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                        ),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 6),
+                                        title: Text(
+                                          '#${o.id} · ${o.packageName}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        subtitle: Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 4),
+                                          child: Text(
+                                            '${o.shopName} · ${formatHkd(o.paidAmount)} · ${o.paymentStatusText} · ${_refundText(o)}',
+                                            style: const TextStyle(
+                                              color: CgColors.textSecondary,
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures()
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        trailing: const Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: CgColors.textSecondary),
+                                        onTap: () => _openDetail(o),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1202,7 +1477,10 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
       key: _scaffoldKey,
       backgroundColor: const Color(0xFFFAF7F1),
       appBar: AppBar(
-        title: Text(context.tr('結算單', 'Statements')),
+        title: Text(
+          context.tr('結算單', 'Statements'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         actions: [
           IconButton(
             onPressed: _loading ? null : _load,
@@ -1230,41 +1508,73 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                 children: [
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xFF26221B),
-                      borderRadius: BorderRadius.circular(16),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF33291E), Color(0xFF1E1913)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFF5A482A)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1F1E1913),
+                          blurRadius: 18,
+                          offset: Offset(0, 8),
+                        ),
+                      ],
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
+                      padding: const EdgeInsets.all(22),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(
-                            Icons.receipt_long_outlined,
-                            color: CgColors.vendorGold,
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0x2EFFB025),
+                              borderRadius: BorderRadius.circular(13),
+                              border:
+                                  Border.all(color: const Color(0x66E2C491)),
+                            ),
+                            child: const Icon(
+                              Icons.receipt_long_outlined,
+                              color: CgColors.vendorGold,
+                              size: 22,
+                            ),
                           ),
-                          const SizedBox(height: 8),
-                          Semantics(
-                            header: true,
-                            child: Text(
-                              context.tr(
-                                '月結與發票',
-                                'Monthly statements and invoices',
-                              ),
-                              style: Theme.of(context).textTheme.headlineMedium
-                                  ?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Semantics(
+                                  header: true,
+                                  child: Text(
+                                    context.tr(
+                                      '月結與發票',
+                                      'Monthly statements and invoices',
+                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineMedium
+                                        ?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w800,
+                                        ),
                                   ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            context.tr(
-                              '核對扣佣、已付款與待付金額 · 港幣 HKD',
-                              'Review commission, paid amounts and outstanding balances · HKD',
-                            ),
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: .84),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  context.tr(
+                                    '核對扣佣、已付款與待付金額 · 港幣 HKD',
+                                    'Review commission, paid amounts and outstanding balances · HKD',
+                                  ),
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: .84),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -1278,7 +1588,13 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                     )
                   else if (_merchantError != null || _items.isEmpty)
                     Card(
+                      elevation: 0,
+                      color: Colors.white,
                       margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: const BorderSide(color: Color(0xFFE5DED0)),
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.all(20),
                         child: Column(
@@ -1349,33 +1665,54 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
         : context.tr('待付', 'Outstanding');
     final status = _merchantStatus(item['status']);
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
       color: Colors.white,
       shape: RoundedRectangleBorder(
         side: const BorderSide(color: Color(0xFFE5DED0)),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: InkWell(
         onTap: () => _detail(item['id'] as int),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF4DC),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.storefront_outlined,
+                        size: 20, color: CgColors.vendorLink),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           '${item['shop_name'] ?? context.tr('店舖', 'Shop')}',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
                         ),
-                        Text('${item['period'] ?? '—'} · #${item['id']}'),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${item['period'] ?? '—'} · #${item['id']}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: CgColors.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1384,12 +1721,13 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                     child: MerchantStatusPill(
                       label: status,
                       active: item['status'] == 'paid',
-                      listingStatus: item['status'] == 'disputed'
-                          ? 'rejected'
-                          : null,
+                      listingStatus:
+                          item['status'] == 'disputed' ? 'rejected' : null,
                     ),
                   ),
-                  const Icon(Icons.chevron_right),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: CgColors.textSecondary),
                 ],
               ),
               const Divider(height: 24),
@@ -1401,10 +1739,20 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                 label: context.tr('佣金', 'Commission'),
                 value: amount(item['commission']),
               ),
-              MerchantAmountRow(
-                label: context.tr('商戶淨額', 'Merchant net'),
-                value: amount(item['net_amount']),
-                emphasized: true,
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF9E8),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFEFDDAA)),
+                ),
+                child: MerchantAmountRow(
+                  label: context.tr('商戶淨額', 'Merchant net'),
+                  value: amount(item['net_amount']),
+                  emphasized: true,
+                ),
               ),
               MerchantAmountRow(
                 label: context.tr('已付淨額', 'Paid net'),
@@ -1426,8 +1774,22 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
     if (widget.merchant) return _merchantStatements();
     return Scaffold(
       key: _scaffoldKey,
+      backgroundColor: const Color(0xFFF5F6F8),
       appBar: AppBar(
-        title: const Text('結算單'),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: const Text(
+          '結算單',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
         actions: [
           Semantics(
             label: '匯出 CSV',
@@ -1443,116 +1805,222 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
       endDrawer: _detailDrawer(),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (_canWrite) ...[
-            Wrap(
-              spacing: 8,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1080),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
               children: [
-                for (final f in [
-                  ('all', '全部'),
-                  ('pending', '待確認'),
-                  ('approved', '已確認'),
-                  ('disputed', '有爭議'),
-                  ('paid', '已付款'),
-                ])
-                  ChoiceChip(
-                    label: Text(f.$2),
-                    selected: _statusFilter == f.$1,
-                    onSelected: (_) {
-                      setState(() { _statusFilter = f.$1; _page = 1; });
-                      _load();
-                    },
+                if (_canWrite) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFE5DED0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final f in [
+                              ('all', '全部'),
+                              ('pending', '待確認'),
+                              ('approved', '已確認'),
+                              ('disputed', '有爭議'),
+                              ('paid', '已付款'),
+                            ])
+                              ChoiceChip(
+                                label: Text(f.$2),
+                                selected: _statusFilter == f.$1,
+                                showCheckmark: false,
+                                selectedColor: const Color(0xFF2B241C),
+                                backgroundColor: const Color(0xFFFAF7F1),
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: _statusFilter == f.$1
+                                        ? const Color(0xFF2B241C)
+                                        : const Color(0xFFE5DED0),
+                                  ),
+                                ),
+                                labelStyle: TextStyle(
+                                  fontWeight: _statusFilter == f.$1
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _statusFilter == f.$1
+                                      ? const Color(0xFFFFD56B)
+                                      : const Color(0xFF30200A),
+                                ),
+                                onSelected: (_) {
+                                  setState(() {
+                                    _statusFilter = f.$1;
+                                    _page = 1;
+                                  });
+                                  _load();
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _shopCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration:
+                                    const InputDecoration(labelText: '商戶 ID'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: _periodCtrl,
+                                decoration: const InputDecoration(
+                                    labelText: '結算週期（YYYY-MM）'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: () async {
+                            final shopId = int.tryParse(_shopCtrl.text.trim());
+                            if (shopId == null) {
+                              showCgToast(context, '請填寫正確的商戶 ID');
+                              return;
+                            }
+                            await _act(() => widget.api.generateSettlement(
+                                shopId, _periodCtrl.text.trim()));
+                          },
+                          child: const Text('生成結算單'),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _shopCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '商戶 ID'),
-            ),
-            TextField(
-              controller: _periodCtrl,
-              decoration: const InputDecoration(labelText: '結算週期（YYYY-MM）'),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: () async {
-                final shopId = int.tryParse(_shopCtrl.text.trim());
-                if (shopId == null) {
-                  showCgToast(context, '請填寫正確的商戶 ID');
-                  return;
-                }
-                await _act(() => widget.api.generateSettlement(
-                    shopId, _periodCtrl.text.trim()));
-              },
-              child: const Text('生成結算單'),
-            ),
-            ],
-            const SizedBox(height: 16),
-            if (_loading)
-              const Column(
-                children: [
-                  SkeletonBox(height: 72),
-                  SizedBox(height: 8),
-                  SkeletonBox(height: 72),
                 ],
-              )
-            else
-              ..._items.map((s) => Card(
-                    margin: const EdgeInsets.only(top: 8),
-                    child: ListTile(
-                      title: Text(
-                          '#${s['id']} · ${s['shop_name']} · ${s['period']}'),
-                      subtitle: Text(
-                          '毛額 ${_moneyText(s['gross_amount'])} · 佣金 ${_moneyText(s['commission'])} · 淨額 ${_moneyText(s['net_amount'])} · ${_settlementStatusText('${s['status']}')}'
-                          '\n${_balanceLabel(s)} ${_moneyText((s['outstanding_net'] as num).abs())}'),
-                      onTap: () => _detail(s['id'] as int),
-                      trailing: !_canWrite || s['status'] == 'paid' ? null : PopupMenuButton<String>(
-                        onSelected: (v) {
-                          final id = s['id'] as int;
-                          switch (v) {
-                            case 'approve':
-                              _act(() => widget.api.approveSettlement(id));
-                            case 'resolve':
-                              _act(() => widget.api.resolveSettlement(id, 'reopen', '重新核對結算金額'));
-                            case 'pay':
-                              _recordTransfer(s as Map<String, dynamic>, firstPayment: true);
-                            case 'dispute':
-                              _act(() => widget.api.disputeSettlement(
-                                  id, '金額有疑問，請核對'));
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          if (s['status'] == 'disputed') const PopupMenuItem(value: 'resolve', child: Text('退回待確認')),
-                          if (s['status'] == 'pending') const PopupMenuItem(value: 'approve', child: Text('確認')),
-                          if (s['status'] == 'pending' || s['status'] == 'approved') const PopupMenuItem(value: 'dispute', child: Text('提出爭議')),
-                          if (s['status'] == 'approved') const PopupMenuItem(value: 'pay', child: Text('登記付款')),
+                const SizedBox(height: 16),
+                if (_loading)
+                  const Column(
+                    children: [
+                      SkeletonBox(height: 72),
+                      SizedBox(height: 8),
+                      SkeletonBox(height: 72),
+                    ],
+                  )
+                else
+                  ..._items.map((s) => Card(
+                        elevation: 0,
+                        color: Colors.white,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(color: Color(0xFFE5DED0)),
+                        ),
+                        child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 6),
+                          title: Text(
+                            '#${s['id']} · ${s['shop_name']} · ${s['period']}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '毛額 ${_moneyText(s['gross_amount'])} · 佣金 ${_moneyText(s['commission'])} · 淨額 ${_moneyText(s['net_amount'])} · ${_settlementStatusText('${s['status']}')}'
+                              '\n${_balanceLabel(s)} ${_moneyText((s['outstanding_net'] as num).abs())}',
+                              style: const TextStyle(
+                                height: 1.38,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                          onTap: () => _detail(s['id'] as int),
+                          trailing: !_canWrite || s['status'] == 'paid'
+                              ? null
+                              : PopupMenuButton<String>(
+                                  onSelected: (v) {
+                                    final id = s['id'] as int;
+                                    switch (v) {
+                                      case 'approve':
+                                        _act(() =>
+                                            widget.api.approveSettlement(id));
+                                      case 'resolve':
+                                        _act(() => widget.api.resolveSettlement(
+                                            id, 'reopen', '重新核對結算金額'));
+                                      case 'pay':
+                                        _recordTransfer(
+                                            s as Map<String, dynamic>,
+                                            firstPayment: true);
+                                      case 'dispute':
+                                        _act(() => widget.api.disputeSettlement(
+                                            id, '金額有疑問，請核對'));
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    if (s['status'] == 'disputed')
+                                      const PopupMenuItem(
+                                          value: 'resolve',
+                                          child: Text('退回待確認')),
+                                    if (s['status'] == 'pending')
+                                      const PopupMenuItem(
+                                          value: 'approve', child: Text('確認')),
+                                    if (s['status'] == 'pending' ||
+                                        s['status'] == 'approved')
+                                      const PopupMenuItem(
+                                          value: 'dispute',
+                                          child: Text('提出爭議')),
+                                    if (s['status'] == 'approved')
+                                      const PopupMenuItem(
+                                          value: 'pay', child: Text('登記付款')),
+                                  ],
+                                ),
+                        ),
+                      )),
+                if (_total > 20)
+                  Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton(
+                            onPressed: _page <= 1
+                                ? null
+                                : () {
+                                    _page--;
+                                    _load();
+                                  },
+                            child: const Text('上一頁')),
+                        TextButton(
+                            onPressed: _page * 20 >= _total
+                                ? null
+                                : () {
+                                    _page++;
+                                    _load();
+                                  },
+                            child: const Text('下一頁')),
+                      ]),
+                if (!_loading && _items.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 24),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          const Text('暫時沒有結算單'),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                              onPressed: _load, child: const Text('重新載入')),
                         ],
                       ),
                     ),
-                  )),
-            if (_total > 20) Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              TextButton(onPressed: _page <= 1 ? null : () { _page--; _load(); }, child: const Text('上一頁')),
-              TextButton(onPressed: _page * 20 >= _total ? null : () { _page++; _load(); }, child: const Text('下一頁')),
-            ]),
-            if (!_loading && _items.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 24),
-                child: Center(
-                  child: Column(
-                    children: [
-                      const Text('暫時沒有結算單'),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                          onPressed: _load, child: const Text('重新載入')),
-                    ],
                   ),
-                ),
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1640,64 +2108,140 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('對賬')),
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: const Text(
+          '對賬',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextField(
-              controller: _shopCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '商戶 ID'),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1080),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFE5DED0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _shopCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration:
+                                  const InputDecoration(labelText: '商戶 ID'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: _periodCtrl,
+                              decoration: const InputDecoration(
+                                  labelText: '週期（YYYY-MM）'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: () async {
+                          final shopId = int.tryParse(_shopCtrl.text.trim());
+                          if (shopId == null) {
+                            showCgToast(context, '請填寫正確的商戶 ID');
+                            return;
+                          }
+                          try {
+                            final res = await widget.api.reconciliationRun(
+                                shopId, _periodCtrl.text.trim());
+                            if (!context.mounted) return;
+                            showCgToast(
+                                context, res['message'] as String? ?? '對賬完成');
+                            _load();
+                          } on ApiException catch (e) {
+                            if (context.mounted) showCgToast(context, e.message);
+                          }
+                        },
+                        child: const Text('執行對賬'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (_loading)
+                  const Center(child: CircularProgressIndicator())
+                else
+                  ..._reports.map((r) => Card(
+                        elevation: 0,
+                        color: Colors.white,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: (r['discrepancy_count'] as int) > 0
+                                ? const Color(0xFFE8B4B0)
+                                : const Color(0xFFE5DED0),
+                          ),
+                        ),
+                        child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 6),
+                          onTap: (r['discrepancy_count'] as int) > 0
+                              ? () => _showDifferences(r['id'] as int)
+                              : null,
+                          trailing: (r['discrepancy_count'] as int) > 0
+                              ? const Icon(Icons.chevron_right_rounded,
+                                  color: CgColors.primary)
+                              : null,
+                          title: Text(
+                            '#${r['id']} · ${r['shop_name']} · ${r['period']}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '有效核銷 ${r['redemption_count']} · 有效結算行 ${r['settlement_line_count']} · 差異 ${r['discrepancy_count']}'
+                              '${r['financials'] == null || r['financials']['invoice_issued_amount'] == null ? '' : '\n已開票 ${formatHkd(r['financials']['invoice_issued_amount'])} · 已沖紅 ${formatHkd(r['financials']['invoice_credited_amount'])} · 開票淨額 ${formatHkd(r['financials']['invoice_net_issued_amount'])} · 可開票 ${formatHkd(r['financials']['invoice_available_amount'])} · 超額 ${formatHkd(r['financials']['invoice_excess_amount'])}'}'
+                              '${r['financials'] == null ? '' : '\n平台佣金 ${formatHkd(r['financials']['commission'])} · 商家應收 ${formatHkd(r['financials']['net_amount'])} · 已付淨額 ${formatHkd(r['financials']['transferred_net'])} · ${(r['financials']['outstanding_net'] as num) < 0 ? '待收回' : '待付'} ${formatHkd((r['financials']['outstanding_net'] as num).abs().toDouble())}'}',
+                              style: const TextStyle(
+                                height: 1.38,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ),
+                      )),
+                if (!_loading && _reports.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 24),
+                    child: Text('暫時沒有對賬報告'),
+                  ),
+              ],
             ),
-            TextField(
-              controller: _periodCtrl,
-              decoration: const InputDecoration(labelText: '週期（YYYY-MM）'),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: () async {
-                final shopId = int.tryParse(_shopCtrl.text.trim());
-                if (shopId == null) {
-                  showCgToast(context, '請填寫正確的商戶 ID');
-                  return;
-                }
-                try {
-                  final res = await widget.api.reconciliationRun(
-                      shopId, _periodCtrl.text.trim());
-                  if (!context.mounted) return;
-                  showCgToast(context, res['message'] as String? ?? '對賬完成');
-                  _load();
-                } on ApiException catch (e) {
-                  if (context.mounted) showCgToast(context, e.message);
-                }
-              },
-              child: const Text('執行對賬'),
-            ),
-            const SizedBox(height: 16),
-            if (_loading)
-              const Center(child: CircularProgressIndicator())
-            else
-              ..._reports.map((r) => Card(
-                    margin: const EdgeInsets.only(top: 8),
-                    child: ListTile(
-                      onTap: (r['discrepancy_count'] as int) > 0 ? () => _showDifferences(r['id'] as int) : null,
-                      trailing: (r['discrepancy_count'] as int) > 0 ? const Icon(Icons.chevron_right) : null,
-                      title: Text(
-                          '#${r['id']} · ${r['shop_name']} · ${r['period']}'),
-                      subtitle: Text(
-                          '有效核銷 ${r['redemption_count']} · 有效結算行 ${r['settlement_line_count']} · 差異 ${r['discrepancy_count']}'
-                          '${r['financials'] == null || r['financials']['invoice_issued_amount'] == null ? '' : '\n已開票 ${formatHkd(r['financials']['invoice_issued_amount'])} · 已沖紅 ${formatHkd(r['financials']['invoice_credited_amount'])} · 開票淨額 ${formatHkd(r['financials']['invoice_net_issued_amount'])} · 可開票 ${formatHkd(r['financials']['invoice_available_amount'])} · 超額 ${formatHkd(r['financials']['invoice_excess_amount'])}'}'
-                          '${r['financials'] == null ? '' : '\n平台佣金 ${formatHkd(r['financials']['commission'])} · 商家應收 ${formatHkd(r['financials']['net_amount'])} · 已付淨額 ${formatHkd(r['financials']['transferred_net'])} · ${(r['financials']['outstanding_net'] as num) < 0 ? '待收回' : '待付'} ${formatHkd((r['financials']['outstanding_net'] as num).abs().toDouble())}'}'),
-                    ),
-                  )),
-            if (!_loading && _reports.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 24),
-                child: Text('暫時沒有對賬報告'),
-              ),
-          ],
+          ),
         ),
       ),
     );

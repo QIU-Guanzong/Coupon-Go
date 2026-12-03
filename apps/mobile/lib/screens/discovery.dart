@@ -29,14 +29,22 @@ class _RequestViewState<T> extends State<RequestView<T>> {
           }
           if (result.hasError) {
             return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(c.tr('未能載入資料', 'Could not load data')),
-              TextButton(
-                  onPressed: () => setState(() {
-                        request = widget.load();
-                      }),
-                  child: Text(c.tr('重試', 'Retry'))),
-            ]));
+                  const Icon(Icons.cloud_off_rounded,
+                      size: 40, color: CgColors.textSecondary),
+                  const SizedBox(height: 10),
+                  Text(c.tr('未能載入資料', 'Could not load data')),
+                  const SizedBox(height: 8),
+                  TextButton(
+                      onPressed: () => setState(() {
+                            request = widget.load();
+                          }),
+                      child: Text(c.tr('重試', 'Retry'))),
+                ]),
+              ),
+            );
           }
           return widget.content(result.requireData);
         },
@@ -69,24 +77,122 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
         regionPanel = regionPanel == region ? null : region;
       });
 
+  Widget _optionTile({
+    required String title,
+    required bool selected,
+    required VoidCallback onTap,
+    IconData? leadingIcon,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: Material(
+        color: selected ? const Color(0xFFFFF4F2) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: selected ? CgColors.primary : const Color(0xFFECE1DE),
+            width: selected ? 1.4 : 1.0,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: leadingIcon == null
+              ? null
+              : Icon(leadingIcon,
+                  size: 20,
+                  color: selected ? CgColors.primary : CgColors.textSecondary),
+          title: Text(
+            title,
+            style: TextStyle(
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? CgColors.primary : CgColors.textPrimary,
+            ),
+          ),
+          selected: selected,
+          selectedColor: CgColors.primary,
+          trailing: selected
+              ? Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    color: CgColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.check, size: 15, color: Colors.white),
+                )
+              : null,
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
     return Scaffold(
+      backgroundColor: CgColors.pageBg,
       appBar: AppBar(
-          title: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(backgroundColor: Colors.white),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFB81D24), Color(0xFFD63228)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        titleSpacing: 8,
+        title: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: SizedBox(
+            height: 40,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: CgColors.textSecondary,
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                side: const BorderSide(color: Color(0xFFF3DDD9)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
               onPressed: widget.onOpenSearch,
-              icon: const Icon(Icons.search),
-              label: Text(t('搜尋商戶或優惠', 'Search stores and offers')))),
+              icon:
+                  const Icon(Icons.search, size: 19, color: CgColors.primary),
+              label: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  t('搜尋商戶或優惠', 'Search stores and offers'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: CgColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       body: Column(children: [
         Container(
           width: double.infinity,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: Colors.white,
-            border: Border(bottom: BorderSide(color: Color(0xFFEDE4E2))),
+            border: const Border(bottom: BorderSide(color: Color(0xFFEDE4E2))),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 880),
@@ -99,12 +205,14 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                     label: t('地區', 'Region'),
                     active: regionPanel == true || area != null,
                     hasDropdown: true,
+                    icon: Icons.place_outlined,
                     onTap: () => open(true),
                   ),
                   _filterPill(
                     label: t('分類', 'Category'),
                     active: regionPanel == false || category != null,
                     hasDropdown: true,
+                    icon: Icons.category_outlined,
                     onTap: () => open(false),
                   ),
                   _filterPill(
@@ -128,7 +236,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
         if (regionPanel == null && (area != null || category != null))
           Container(
             width: double.infinity,
-            color: const Color(0xFFFDF7F5),
+            color: const Color(0xFFFFF8F6),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: Center(
               child: ConstrainedBox(
@@ -144,22 +252,24 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                             Chip(
                               visualDensity: VisualDensity.compact,
                               backgroundColor: const Color(0xFFFFF1F1),
+                              side: const BorderSide(color: Color(0xFFF3CECA)),
                               label: Text(area!,
                                   style: const TextStyle(
                                       color: CgColors.primary,
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
+                                      fontWeight: FontWeight.w700)),
                               onDeleted: () => setState(() => area = null),
                             ),
                           if (category != null)
                             Chip(
                               visualDensity: VisualDensity.compact,
                               backgroundColor: const Color(0xFFFFF1F1),
+                              side: const BorderSide(color: Color(0xFFF3CECA)),
                               label: Text(t('已選分類', 'Category active'),
                                   style: const TextStyle(
                                       color: CgColors.primary,
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
+                                      fontWeight: FontWeight.w700)),
                               onDeleted: () => setState(() => category = null),
                             ),
                         ],
@@ -179,53 +289,105 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           ),
         if (regionPanel != null) ...[
           Expanded(
+              child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
               child: regionPanel!
-                  ? ListView(children: [
-                      for (final entry in <String?, String>{
-                        null: t('不限', 'No Limit'),
-                        '香港': t('香港', 'Hong Kong'),
-                        '九龍': t('九龍', 'Kowloon'),
-                        '新界': t('新界', 'New Territories')
-                      }.entries)
-                        ListTile(
-                            title: Text(entry.value),
+                  ? ListView(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      children: [
+                        for (final entry in <String?, String>{
+                          null: t('不限', 'No Limit'),
+                          '香港': t('香港', 'Hong Kong'),
+                          '九龍': t('九龍', 'Kowloon'),
+                          '新界': t('新界', 'New Territories')
+                        }.entries)
+                          _optionTile(
+                            title: entry.value,
                             selected: draftArea == entry.key,
-                            trailing: draftArea == entry.key
-                                ? const Icon(Icons.check)
-                                : null,
-                            onTap: () => setState(() => draftArea = entry.key)),
-                    ])
+                            leadingIcon: entry.key == null
+                                ? Icons.public_rounded
+                                : Icons.location_city_rounded,
+                            onTap: () => setState(() => draftArea = entry.key),
+                          ),
+                      ],
+                    )
                   : RequestView(
                       load: () => widget.api.get('/new-filter-details'),
-                      content: (data) => ListView(children: [
-                            for (final row in [
-                              {'id': null, 'name': t('不限', 'No Limit')},
-                              ...data['categories'] as List
-                            ])
-                              ListTile(
-                                  title: Text(row['name']),
+                      content: (data) => ListView(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            children: [
+                              for (final row in [
+                                {'id': null, 'name': t('不限', 'No Limit')},
+                                ...data['categories'] as List
+                              ])
+                                _optionTile(
+                                  title: '${row['name']}',
                                   selected: row['id'] == draftCategory,
-                                  trailing: row['id'] == draftCategory
-                                      ? const Icon(Icons.check)
-                                      : null,
+                                  leadingIcon: row['id'] == null
+                                      ? Icons.apps_rounded
+                                      : Icons.local_offer_outlined,
                                   onTap: () => setState(
-                                      () => draftCategory = row['id'])),
-                          ]))),
-          SafeArea(
-              child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                TextButton(
-                    onPressed: () => setState(() => regionPanel = null),
-                    child: Text(t('取消', 'Cancel'))),
-                FilledButton(
-                    onPressed: () => setState(() {
-                          area = draftArea;
-                          category = draftCategory;
-                          regionPanel = null;
-                        }),
-                    child: Text(t('確定', 'Confirm'))),
-              ])),
+                                      () => draftCategory = row['id']),
+                                ),
+                            ],
+                          )),
+            ),
+          )),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: const Border(top: BorderSide(color: Color(0xFFEDE2DF))),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 8,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+            ),
+            child: SafeArea(
+                top: false,
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 10),
+                      child: Row(children: [
+                        Expanded(
+                          child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(22)),
+                              ),
+                              onPressed: () =>
+                                  setState(() => regionPanel = null),
+                              child: Text(t('取消', 'Cancel'))),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: CgColors.primary,
+                                minimumSize: const Size(0, 44),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(22)),
+                              ),
+                              onPressed: () => setState(() {
+                                    area = draftArea;
+                                    category = draftCategory;
+                                    regionPanel = null;
+                                  }),
+                              child: Text(t('確定', 'Confirm'))),
+                        ),
+                      ]),
+                    ),
+                  ),
+                )),
+          ),
         ] else
           Expanded(
               child: Center(
@@ -250,14 +412,15 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7.5),
         decoration: BoxDecoration(
-          color: active ? const Color(0xFFFFF1F1) : const Color(0xFFF7F5F4),
-          borderRadius: BorderRadius.circular(18),
+          color: active ? const Color(0xFFFFF1F1) : const Color(0xFFF8F5F4),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: active ? CgColors.primary : const Color(0xFFE6DDD9),
+            width: active ? 1.2 : 1.0,
           ),
         ),
         child: Row(
@@ -273,14 +436,14 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               label,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                 color: active ? CgColors.primary : CgColors.textPrimary,
               ),
             ),
             if (hasDropdown) ...[
               const SizedBox(width: 2),
-              Icon(Icons.keyboard_arrow_down,
-                  size: 16,
+              Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 17,
                   color: active ? CgColors.primary : CgColors.textSecondary),
             ],
           ],
@@ -292,7 +455,10 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
 
 class CouponResults extends StatelessWidget {
   const CouponResults(
-      {super.key, required this.api, required this.load, required this.onOpenCoupon});
+      {super.key,
+      required this.api,
+      required this.load,
+      required this.onOpenCoupon});
   final ApiClient api;
   final Future<List<dynamic>> Function() load;
   final ValueChanged<Coupon> onOpenCoupon;
@@ -302,7 +468,34 @@ class CouponResults extends StatelessWidget {
       content: (rows) {
         if (rows.isEmpty) {
           return Center(
-              child: Text(context.tr('找不到優惠券！', 'Coupon Not Found!')));
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 60,
+                    height: 60,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFFF1F1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.confirmation_number_outlined,
+                        size: 30, color: CgColors.primary),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    context.tr('找不到優惠券！', 'Coupon Not Found!'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: CgColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
         }
         Widget card(int index) {
           final coupon = Coupon.fromJson(rows[index]);
@@ -319,24 +512,31 @@ class CouponResults extends StatelessWidget {
             ),
           );
         }
+
         // Each row grows to fit its contents, including long translated copy
         // and larger system text. Rows are built lazily as the user scrolls.
         return LayoutBuilder(builder: (context, constraints) {
-          final columns = ((constraints.maxWidth - 16) / 230).floor().clamp(2, 5);
+          final columns =
+              ((constraints.maxWidth - 16) / 230).floor().clamp(2, 5);
           return ListView.builder(
             padding: const EdgeInsets.all(12),
             itemCount: (rows.length + columns - 1) ~/ columns,
             itemBuilder: (context, row) {
               final first = row * columns;
               return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: IntrinsicHeight(
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    for (var i = 0; i < columns; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      Expanded(child: first + i < rows.length ? card(first + i) : const SizedBox()),
-                    ],
-                  ]),
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < columns; i++) ...[
+                          if (i > 0) const SizedBox(width: 10),
+                          Expanded(
+                              child: first + i < rows.length
+                                  ? card(first + i)
+                                  : const SizedBox()),
+                        ],
+                      ]),
                 ),
               );
             },
@@ -360,6 +560,7 @@ class BranchResults extends StatelessWidget {
   final String keyword;
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: CgColors.pageBg,
         appBar: AppBar(title: Text(context.tr('分店', 'Branches'))),
         body: Center(
           child: ConstrainedBox(
@@ -370,10 +571,21 @@ class BranchResults extends StatelessWidget {
                 content: (data) => ListView(
                       padding: const EdgeInsets.all(14),
                       children: [
-                        ListTile(
-                          title: Text(keyword,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800)),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.storefront_rounded,
+                                  size: 20, color: CgColors.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(keyword,
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800)),
+                              ),
+                            ],
+                          ),
                         ),
                         if ((data['branches'] as List).isEmpty)
                           Center(
@@ -382,9 +594,12 @@ class BranchResults extends StatelessWidget {
                         for (final row in data['branches'])
                           Card(
                             margin: const EdgeInsets.only(bottom: 8),
+                            elevation: 0,
+                            color: Colors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
-                              side: const BorderSide(color: CgColors.cardBorder),
+                              side:
+                                  const BorderSide(color: Color(0xFFEDE2DF)),
                             ),
                             child: Padding(
                               padding:
@@ -426,9 +641,23 @@ class OfferBranchTile extends StatelessWidget {
     final map = branch.mapUri;
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.store_outlined),
-      title: Text(branch.name),
-      subtitle: branch.address.isEmpty ? null : Text(branch.address),
+      leading: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF3F1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.store_outlined,
+            size: 18, color: CgColors.primary),
+      ),
+      title: Text(branch.name,
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+      subtitle: branch.address.isEmpty
+          ? null
+          : Text(branch.address,
+              style: const TextStyle(
+                  fontSize: 12, color: CgColors.textSecondary)),
       onTap: branch.id <= 0 || openCoupon == null
           ? null
           : () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -440,10 +669,18 @@ class OfferBranchTile extends StatelessWidget {
                 ),
               )),
       trailing: map == null
-          ? (openCoupon != null && branch.id > 0 ? const Icon(Icons.chevron_right) : null)
+          ? (openCoupon != null && branch.id > 0
+              ? const Icon(Icons.chevron_right, color: CgColors.textSecondary)
+              : null)
           : IconButton(
-              tooltip: context.tr('分店地圖：${branch.name}', 'Map: ${branch.name}'),
-              icon: const Icon(Icons.directions_outlined),
+              tooltip:
+                  context.tr('分店地圖：${branch.name}', 'Map: ${branch.name}'),
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xFFFFF3F1),
+                foregroundColor: CgColors.primary,
+                minimumSize: const Size(36, 36),
+              ),
+              icon: const Icon(Icons.directions_outlined, size: 18),
               onPressed: () {
                 if (launchMap case final launch?) {
                   launch(map);
@@ -472,45 +709,66 @@ class BranchOffersScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: CgColors.pageBg,
         appBar: AppBar(title: Text(branch.name)),
         body: RequestView(
           load: () =>
               api.get('/branch-details', query: {'branch_id': '${branch.id}'}),
           content: (details) {
             final location = OfferBranch.fromJson(details);
-            final address = location.address.isEmpty ? branch.address : location.address;
+            final address =
+                location.address.isEmpty ? branch.address : location.address;
             final phone = details['phone'] as String? ?? '';
             final map = location.mapUri ?? branch.mapUri;
             final coupons = (details['coupons'] as List? ?? const [])
                 .whereType<Map<String, dynamic>>()
-                .map(Coupon.fromJson).toList();
+                .map(Coupon.fromJson)
+                .toList();
             final packages = (details['packages'] as List? ?? const [])
                 .whereType<Map<String, dynamic>>()
-                .map(Package.fromJson).toList();
+                .map(Package.fromJson)
+                .toList();
             return Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 880),
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   children: [
                     if (address.isNotEmpty || phone.isNotEmpty)
                       Card(
                         margin: const EdgeInsets.only(bottom: 8),
+                        elevation: 0,
+                        color: Colors.white,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: CgColors.cardBorder),
+                          borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(color: Color(0xFFEDE2DF)),
                         ),
                         child: ListTile(
-                          title: Text(address.isEmpty ? phone : address),
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF3F1),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.location_on_outlined,
+                                color: CgColors.primary, size: 20),
+                          ),
+                          title: Text(address.isEmpty ? phone : address,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
                           subtitle: address.isNotEmpty && phone.isNotEmpty
                               ? Text(phone)
                               : null,
                           trailing: map != null
                               ? IconButton(
                                   tooltip: context.tr('地圖導航', 'Directions'),
-                                  icon: const Icon(Icons.directions_outlined,
-                                      color: CgColors.primary),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: const Color(0xFFFFF3F1),
+                                    foregroundColor: CgColors.primary,
+                                  ),
+                                  icon: const Icon(Icons.directions_outlined),
                                   onPressed: () => openShopMap(context, map),
                                 )
                               : null,
@@ -519,15 +777,26 @@ class BranchOffersScreen extends StatelessWidget {
                     if (openShop != null)
                       Card(
                         margin: const EdgeInsets.only(bottom: 8),
+                        elevation: 0,
+                        color: Colors.white,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: CgColors.cardBorder),
+                          borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(color: Color(0xFFEDE2DF)),
                         ),
                         child: ListTile(
-                          leading: const Icon(Icons.storefront,
-                              color: CgColors.primary),
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF3F1),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.storefront,
+                                color: CgColors.primary, size: 20),
+                          ),
                           title: Text(
-                              context.tr('商戶詳情及優惠', 'Merchant details and offers'),
+                              context.tr(
+                                  '商戶詳情及優惠', 'Merchant details and offers'),
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
                           trailing: const Icon(Icons.chevron_right),
@@ -537,7 +806,7 @@ class BranchOffersScreen extends StatelessWidget {
                     if (coupons.isEmpty && packages.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
+                            horizontal: 16, vertical: 16),
                         child: Text(context.tr('此分店暫時沒有可用優惠。',
                             'This branch has no available offers right now.')),
                       ),
@@ -560,9 +829,11 @@ class BranchOffersScreen extends StatelessWidget {
                       Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         clipBehavior: Clip.antiAlias,
+                        elevation: 0,
+                        color: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: CgColors.cardBorder),
+                          side: const BorderSide(color: Color(0xFFEDE2DF)),
                         ),
                         child: InkWell(
                           onTap: () => Navigator.of(context).push(

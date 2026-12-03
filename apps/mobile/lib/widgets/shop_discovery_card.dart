@@ -59,68 +59,247 @@ class ShopDiscoveryCard extends StatelessWidget {
     final address = branch?.address ?? shop.address;
     final map = branch == null ? shopMapsUri(shop) : branch.mapUri;
     final km = shop.distanceKm;
-    final distance = km == null ? null : t(
-      formatDistance(km),
-      km < 1 ? '${(km * 1000).round()} m' : '${km.toStringAsFixed(1)} km',
-    );
-    final labels = [
+    final distance = km == null
+        ? null
+        : t(
+            formatDistance(km),
+            km < 1
+                ? '${(km * 1000).round()} m'
+                : '${km.toStringAsFixed(1)} km',
+          );
+    final ratingText = shop.rating == null
+        ? null
+        : '★ ${shop.rating!.toStringAsFixed(1)}'
+            '${shop.reviewCount > 0 ? ' (${t('${shop.reviewCount} 則評價', '${shop.reviewCount} reviews')})' : ''}';
+    final metaParts = [
       if (shop.categoryName.isNotEmpty) shop.categoryName,
       if (distance != null)
-        if (!nearby) distance
-        else if (branch == null) t('商戶直線距離 $distance', 'Merchant straight-line distance $distance')
-        else t('分店直線距離 $distance', 'Branch straight-line distance $distance'),
-      if (shop.rating case final rating?)
-        '★ ${rating.toStringAsFixed(1)}'
-            '${shop.reviewCount > 0 ? ' (${t('${shop.reviewCount} 則評價', '${shop.reviewCount} reviews')})' : ''}',
+        if (!nearby)
+          distance
+        else if (branch == null)
+          t('商戶直線距離 $distance', 'Merchant straight-line distance $distance')
+        else
+          t('分店直線距離 $distance', 'Branch straight-line distance $distance'),
     ];
+
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      color: selected ? CgColors.statusAttentionBg : Colors.white,
-      child: ListTile(
-        contentPadding: const EdgeInsetsDirectional.fromSTEB(10, 6, 6, 6),
+      color: selected ? const Color(0xFFFFF6F5) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? CgColors.primary : const Color(0xFFEDE2DF),
+          width: selected ? 1.5 : 1.0,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: onOpen,
-        leading: SizedBox.square(
-          dimension: 52,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: CatalogPhoto(
-                url: shop.image, height: 52, apiBaseUrl: apiBaseUrl),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 11, 8, 11),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFF0E6E3)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: CatalogPhoto(
+                    url: shop.image, height: 64, apiBaseUrl: apiBaseUrl),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              color: CgColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (ratingText != null) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            flex: 0,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF8E1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                    color: const Color(0xFFF7DFA0), width: 0.8),
+                              ),
+                              child: Text(
+                                ratingText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF8A5300),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (branch != null && name != shop.name) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        shop.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: CgColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                    if (metaParts.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        metaParts.join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: CgColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                    if (address.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Icon(Icons.location_on_outlined,
+                                size: 13, color: CgColors.textSecondary),
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              address,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (shop.hasCoupon ||
+                        shop.hasPackage ||
+                        onOpenBranches != null) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (shop.hasCoupon)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF1F1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                t('有優惠券', 'Coupons'),
+                                style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (shop.hasPackage)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF5E6),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                t('有套餐', 'Packages'),
+                                style: const TextStyle(
+                                  color: Color(0xFF995400),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (onOpenBranches != null)
+                            TextButton(
+                              onPressed: onOpenBranches,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                t('分店優惠', 'Branch offers'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              if (map == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: Icon(Icons.chevron_right,
+                      color: CgColors.textSecondary, size: 20),
+                )
+              else
+                IconButton(
+                  tooltip: shop.nearbyLatitude != null &&
+                          shop.nearbyLongitude != null
+                      ? t('導航至$name', 'Directions to $name')
+                      : t('在地圖查看$name', 'Show $name on map'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFF3F1),
+                    foregroundColor: CgColors.primary,
+                    minimumSize: const Size(38, 38),
+                  ),
+                  icon: const Icon(Icons.directions_outlined, size: 19),
+                  onPressed: () => openShopMap(context, map),
+                ),
+            ],
           ),
         ),
-        title: Text(name,
-            style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (branch != null && name != shop.name) Text(shop.name),
-            if (labels.isNotEmpty) Text(labels.join(' · ')),
-            if (address.isNotEmpty)
-              Text(address, maxLines: 2, overflow: TextOverflow.ellipsis),
-            if (shop.hasCoupon || shop.hasPackage)
-              Text(
-                  [
-                    if (shop.hasCoupon) t('有優惠券', 'Coupons'),
-                    if (shop.hasPackage) t('有套餐', 'Packages'),
-                  ].join(' · '),
-                  style: const TextStyle(color: CgColors.primary)),
-            if (onOpenBranches != null)
-              TextButton(
-                onPressed: onOpenBranches,
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                child: Text(t('分店優惠', 'Branch offers')),
-              ),
-          ],
-        ),
-        trailing: map == null
-            ? const Icon(Icons.chevron_right)
-            : IconButton(
-                tooltip: shop.nearbyLatitude != null && shop.nearbyLongitude != null
-                    ? t('導航至$name', 'Directions to $name')
-                    : t('在地圖查看$name', 'Show $name on map'),
-                icon: const Icon(Icons.directions_outlined),
-                onPressed: () => openShopMap(context, map),
-              ),
       ),
     );
   }

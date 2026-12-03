@@ -295,7 +295,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
   Widget build(BuildContext context) {
     final t = context.tr;
     return Scaffold(
-      backgroundColor: const Color(0xFFFDF7F5),
+      backgroundColor: CgColors.pageBg,
       body: RefreshIndicator(
         onRefresh: _load,
         child: CustomScrollView(
@@ -304,99 +304,115 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
               child: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                    colors: [Color(0xFFD93440), Color(0xFFA51A24)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x1F8F1821),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
                 ),
                 padding: EdgeInsets.fromLTRB(
-                    8, MediaQuery.paddingOf(context).top + 4, 8, 18),
+                    8, MediaQuery.paddingOf(context).top + 4, 8, 20),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 880),
                     child: Column(
                       children: [
-                    Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.arrow_back_ios_new,
-                              color: Colors.white),
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                        Expanded(
-                          child: Text(
-                            t('Q Point 商城', 'Q Point Mall'),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: t('兌換記錄', 'Redemption orders'),
-                          icon: const Icon(Icons.receipt_long_outlined,
-                              color: Colors.white),
-                          onPressed: _openOrders,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 20, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                  color: const Color(0xFFF7D47A), width: 1.2),
+                        Row(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.arrow_back_ios_new,
+                                  color: Colors.white, size: 20),
+                              onPressed: () => Navigator.of(context).maybePop(),
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Expanded(
+                              child: Text(
+                                t('Q Point 商城', 'Q Point Mall'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: t('兌換記錄', 'Redemption orders'),
+                              icon: const Icon(Icons.receipt_long_outlined,
+                                  color: Colors.white),
+                              onPressed: _openOrders,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 14),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                  color: const Color(0x99F7D47A), width: 1.2),
+                            ),
+                            child: Row(
                               children: [
-                                Text(t('我的 Q Point', 'My Q Points'),
-                                    style: const TextStyle(
-                                        color: Colors.white70, fontSize: 12)),
-                                const SizedBox(height: 2),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _fmtPts(_balance),
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 28,
-                                          fontWeight: FontWeight.w800),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    const Icon(Icons.monetization_on,
-                                        color: Color(0xFFFFD54F), size: 26),
-                                  ],
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(t('我的 Q Point', 'My Q Points'),
+                                          style: const TextStyle(
+                                              color: Color(0xFFFFEAB5),
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600)),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.monetization_on,
+                                              color: Color(0xFFFFD54F),
+                                              size: 26),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            _fmtPts(_balance),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 30,
+                                              fontWeight: FontWeight.w800,
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures()
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: const Color(0x66F7D47A)),
+                                  ),
+                                  child: const Icon(Icons.card_giftcard_rounded,
+                                      color: Color(0xFFFFE082), size: 28),
                                 ),
                               ],
                             ),
                           ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: const Color(0xFFF7D47A)
-                                      .withValues(alpha: 0.45)),
-                            ),
-                            child: const Icon(Icons.card_giftcard_rounded,
-                                color: Color(0xFFFFE082), size: 34),
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
                     if (_featured.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       SizedBox(
@@ -662,10 +678,22 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                           return ChoiceChip(
                             label: Text(t(zh, en)),
                             selected: active,
+                            showCheckmark: false,
+                            backgroundColor: Colors.white,
                             selectedColor: CgColors.primary,
+                            shape: StadiumBorder(
+                              side: BorderSide(
+                                color: active
+                                    ? CgColors.primary
+                                    : const Color(0xFFEDE2DF),
+                              ),
+                            ),
                             labelStyle: TextStyle(
                               fontSize: 12,
-                              color: active ? Colors.white : CgColors.textPrimary,
+                              fontWeight:
+                                  active ? FontWeight.w700 : FontWeight.w500,
+                              color:
+                                  active ? Colors.white : CgColors.textPrimary,
                             ),
                             onSelected: (_) {
                               if (_sort == key) return;
@@ -706,9 +734,32 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
             else if (_items.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.all(32),
+                  padding: const EdgeInsets.all(36),
                   child: Center(
-                      child: Text(t('暫時沒有符合條件的獎賞', 'No matching rewards'))),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFFF1F0),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.card_giftcard_outlined,
+                              size: 28, color: CgColors.primary),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          t('暫時沒有符合條件的獎賞', 'No matching rewards'),
+                          style: const TextStyle(
+                            color: CgColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               )
             else
@@ -723,19 +774,25 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     sliver: SliverGrid(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: cols,
-                        mainAxisSpacing: 10,
-                        crossAxisSpacing: 10,
-                        childAspectRatio: 0.82,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 0.80,
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final item = _items[index];
                           final badge = '${item['badge'] ?? ''}';
-                          final cost = (item['points_cost'] as num?)?.toInt() ?? 0;
+                          final cost =
+                              (item['points_cost'] as num?)?.toInt() ?? 0;
                           return Card(
+                            elevation: 0,
+                            color: Colors.white,
                             clipBehavior: Clip.antiAlias,
                             shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
+                              borderRadius: BorderRadius.circular(16),
+                              side: const BorderSide(
+                                  color: Color(0xFFEDE2DF)),
+                            ),
                             child: InkWell(
                               onTap: () => _openItemSheet(item),
                               child: Column(
@@ -747,27 +804,54 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                       children: [
                                         CatalogPhoto(
                                             url: '${item['image'] ?? ''}'),
+                                        Positioned(
+                                          left: 0,
+                                          right: 0,
+                                          bottom: 0,
+                                          height: 36,
+                                          child: IgnorePointer(
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                  colors: [
+                                                    Colors.transparent,
+                                                    Colors.black.withValues(
+                                                        alpha: 0.22),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                         if (badge.isNotEmpty)
                                           Positioned(
-                                            top: 6,
-                                            right: 6,
+                                            top: 8,
+                                            right: 8,
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
                                                       horizontal: 8,
-                                                      vertical: 2),
+                                                      vertical: 3),
                                               decoration: BoxDecoration(
-                                                color: CgColors.primary,
+                                                gradient:
+                                                    const LinearGradient(
+                                                  colors: [
+                                                    Color(0xFFD93440),
+                                                    Color(0xFFB3222D)
+                                                  ],
+                                                ),
                                                 borderRadius:
-                                                    BorderRadius.circular(10),
+                                                    BorderRadius.circular(999),
                                               ),
                                               child: Text(
                                                 badge,
                                                 style: const TextStyle(
                                                     color: Colors.white,
-                                                    fontSize: 10,
+                                                    fontSize: 10.5,
                                                     fontWeight:
-                                                        FontWeight.bold),
+                                                        FontWeight.w700),
                                               ),
                                             ),
                                           ),
@@ -776,7 +860,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                   ),
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                        10, 8, 10, 10),
+                                        11, 9, 11, 11),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -787,10 +871,11 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600),
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: CgColors.textPrimary),
                                         ),
-                                        const SizedBox(height: 6),
+                                        const SizedBox(height: 8),
                                         Row(
                                           children: [
                                             const Icon(Icons.monetization_on,
@@ -804,7 +889,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
                                                   color: CgColors.primary,
-                                                  fontSize: 15,
+                                                  fontSize: 15.5,
                                                   fontWeight: FontWeight.w800,
                                                   fontFeatures: [
                                                     FontFeature.tabularFigures()
@@ -817,19 +902,20 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                               Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                        horizontal: 6,
+                                                        horizontal: 7,
                                                         vertical: 2),
                                                 decoration: BoxDecoration(
                                                   color:
-                                                      const Color(0xFFE8F5E9),
+                                                      const Color(0xFFE6F5EC),
                                                   borderRadius:
-                                                      BorderRadius.circular(8),
+                                                      BorderRadius.circular(
+                                                          999),
                                                 ),
                                                 child: Text(
                                                   t('可兌換', 'Ready'),
                                                   style: const TextStyle(
-                                                      color: Color(0xFF1B5E20),
-                                                      fontSize: 10,
+                                                      color: Color(0xFF176836),
+                                                      fontSize: 10.5,
                                                       fontWeight:
                                                           FontWeight.w700),
                                                 ),
@@ -841,7 +927,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                                 style: const TextStyle(
                                                     color:
                                                         CgColors.textSecondary,
-                                                    fontSize: 10),
+                                                    fontSize: 10.5),
                                               ),
                                           ],
                                         ),
@@ -904,53 +990,106 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
   Widget build(BuildContext context) {
     final t = context.tr;
     return Scaffold(
-      appBar: AppBar(title: Text(t('兌換記錄', 'Mall Orders'))),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(
+          t('兌換記錄', 'Mall Orders'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _orders.isEmpty
-              ? Center(child: Text(t('暫無商城兌換記錄', 'No mall orders yet')))
-              : ListView.separated(
-                  padding: const EdgeInsets.all(14),
-                  itemCount: _orders.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) {
-                    final o = _orders[idx];
-                    return Card(
-                      child: ListTile(
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: CatalogPhoto(url: '${o['image'] ?? ''}'),
+              ? Center(
+                  child: Text(
+                    t('暫無商城兌換記錄', 'No mall orders yet'),
+                    style: const TextStyle(color: CgColors.textSecondary),
+                  ),
+                )
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: ListView.separated(
+                      padding: const EdgeInsets.all(14),
+                      itemCount: _orders.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (_, idx) {
+                        final o = _orders[idx];
+                        return Card(
+                          elevation: 0,
+                          color: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: const BorderSide(color: Color(0xFFEDE2DF)),
                           ),
-                        ),
-                        title: Text('${o['title'] ?? ''}'),
-                        subtitle: Text(
-                            '${t('兌換碼', 'Code')}: ${o['redemption_code'] ?? ''}'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('-${o['points_spent']} pts',
-                                style: const TextStyle(
-                                    color: CgColors.primary,
-                                    fontWeight: FontWeight.bold)),
-                            IconButton(
-                              tooltip: t('複製兌換碼', 'Copy code'),
-                              icon: const Icon(Icons.copy,
-                                  size: 18, color: CgColors.textSecondary),
-                              onPressed: () {
-                                Clipboard.setData(ClipboardData(
-                                    text: '${o['redemption_code'] ?? ''}'));
-                                showCgToast(
-                                    context, t('已複製兌換碼', 'Code copied'));
-                              },
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 6),
+                            leading: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 50,
+                                height: 50,
+                                child: CatalogPhoto(url: '${o['image'] ?? ''}'),
+                              ),
                             ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                            title: Text(
+                              '${o['title'] ?? ''}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              '${t('兌換碼', 'Code')}: ${o['redemption_code'] ?? ''}',
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: CgColors.textSecondary),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF0EE),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '-${o['points_spent']} pts',
+                                    style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: t('複製兌換碼', 'Copy code'),
+                                  icon: const Icon(Icons.copy_rounded,
+                                      size: 18, color: CgColors.textSecondary),
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(
+                                        text: '${o['redemption_code'] ?? ''}'));
+                                    showCgToast(
+                                        context, t('已複製兌換碼', 'Code copied'));
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
     );
   }

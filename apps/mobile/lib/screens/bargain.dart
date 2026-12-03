@@ -112,7 +112,26 @@ class _BargainListScreenState extends State<BargainListScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('砍價')),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFE85A24)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.content_cut_rounded, size: 18, color: Color(0xFFFFE082)),
+            SizedBox(width: 6),
+            Text('砍價', style: TextStyle(fontWeight: FontWeight.w800)),
+          ],
+        ),
+      ),
       body: _loading
           ? const _LoadingList()
           : _error
@@ -135,29 +154,56 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                       const BoxConstraints(maxWidth: 880),
                                   child: Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                        14, 12, 14, 0),
+                                        14, 14, 14, 0),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text('我的砍價',
-                                            style: TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 16)),
+                                        const Row(
+                                          children: [
+                                            Icon(Icons.bolt_rounded,
+                                                size: 18,
+                                                color: CgColors.orange),
+                                            SizedBox(width: 4),
+                                            Text('我的砍價',
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 16)),
+                                          ],
+                                        ),
                                         ..._mine.map((s) => Card(
+                                              elevation: 0,
+                                              color: Colors.white,
                                               margin:
                                                   const EdgeInsets.only(top: 8),
                                               shape: RoundedRectangleBorder(
                                                 borderRadius:
-                                                    BorderRadius.circular(14),
+                                                    BorderRadius.circular(16),
                                                 side: const BorderSide(
-                                                    color: CgColors.cardBorder),
+                                                    color: Color(0xFFEDE2DF)),
                                               ),
                                               child: ListTile(
-                                                leading: const CircleAvatar(
-                                                  backgroundColor:
-                                                      Color(0xFFFFF1F1),
-                                                  child: Icon(Icons.content_cut,
+                                                contentPadding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 4),
+                                                leading: Container(
+                                                  width: 40,
+                                                  height: 40,
+                                                  decoration: BoxDecoration(
+                                                    gradient:
+                                                        const LinearGradient(
+                                                      colors: [
+                                                        Color(0xFFFFF0EC),
+                                                        Color(0xFFFFE4DC),
+                                                      ],
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            12),
+                                                  ),
+                                                  child: const Icon(
+                                                      Icons.content_cut,
                                                       color: CgColors.primary,
                                                       size: 20),
                                                 ),
@@ -166,34 +212,39 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                                       '砍價 #${s.id}',
                                                   style: const TextStyle(
                                                       fontWeight:
-                                                          FontWeight.w700),
+                                                          FontWeight.w800),
                                                 ),
                                                 subtitle: Column(
                                                   crossAxisAlignment:
                                                       CrossAxisAlignment.start,
                                                   children: [
-                                                    const SizedBox(height: 2),
+                                                    const SizedBox(height: 3),
                                                     Text(
-                                                        '${s.statusText} · 現價 ${formatHkd(s.currentPrice)} · ${s.helperCount}/${s.helperLimit} 人助力'),
-                                                    const SizedBox(height: 6),
+                                                      '${s.statusText} · 現價 ${formatHkd(s.currentPrice)} · ${s.helperCount}/${s.helperLimit} 人助力',
+                                                      style: const TextStyle(
+                                                          fontSize: 12.5),
+                                                    ),
+                                                    const SizedBox(height: 7),
                                                     ClipRRect(
                                                       borderRadius:
                                                           BorderRadius.circular(
-                                                              4),
+                                                              999),
                                                       child:
                                                           LinearProgressIndicator(
                                                         value: s.cutProgress,
-                                                        minHeight: 5,
+                                                        minHeight: 6,
                                                         backgroundColor:
                                                             const Color(
-                                                                0xFFECECEC),
+                                                                0xFFF2E8E5),
                                                         color: CgColors.orange,
                                                       ),
                                                     ),
                                                   ],
                                                 ),
                                                 trailing: const Icon(
-                                                    Icons.chevron_right),
+                                                    Icons.chevron_right_rounded,
+                                                    color:
+                                                        CgColors.textSecondary),
                                                 onTap: () => _openSession(s),
                                               ),
                                             )),
@@ -210,33 +261,63 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                     const BoxConstraints(maxWidth: 880),
                                 child: Padding(
                                   padding:
-                                      const EdgeInsets.fromLTRB(14, 16, 14, 8),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(context.tr('砍價套餐', 'Bargain offers'),
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 16)),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                          _isolatedPublicSession
-                                              ? context.tr('數量有限，先到先得。',
-                                                  'Limited stock, first come first served.')
-                                              : context.tr('分享助力砍價，數量有限，先到先得。',
-                                                  'Share a bargain to lower the price. Stock is limited.'),
-                                          style: const TextStyle(
-                                              color: CgColors.textSecondary,
-                                              fontSize: 13)),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                          context.tr('發起後鎖定 1 份庫存，不會扣款。',
-                                              'Starting reserves one item. You will not be charged.'),
-                                          style: const TextStyle(
-                                              color: CgColors.textSecondary,
-                                              fontSize: 12)),
-                                    ],
+                                      const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 12),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFFFFF5F0),
+                                          Color(0xFFFFFDF9)
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                      ),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                          color: const Color(0xFFF3D5C8)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                                Icons
+                                                    .local_fire_department_rounded,
+                                                size: 18,
+                                                color: CgColors.orange),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                                context.tr(
+                                                    '砍價套餐', 'Bargain offers'),
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 16)),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                            _isolatedPublicSession
+                                                ? context.tr('數量有限，先到先得。',
+                                                    'Limited stock, first come first served.')
+                                                : context.tr(
+                                                    '分享助力砍價，數量有限，先到先得。',
+                                                    'Share a bargain to lower the price. Stock is limited.'),
+                                            style: const TextStyle(
+                                                color: CgColors.textSecondary,
+                                                fontSize: 13)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                            context.tr('發起後鎖定 1 份庫存，不會扣款。',
+                                                'Starting reserves one item. You will not be charged.'),
+                                            style: const TextStyle(
+                                                color: CgColors.textSecondary,
+                                                fontSize: 12)),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -273,7 +354,7 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                     gridDelegate:
                                         SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: cols,
-                                      mainAxisExtent: 286,
+                                      mainAxisExtent: 294,
                                       crossAxisSpacing: 10,
                                       mainAxisSpacing: 10,
                                     ),
@@ -310,7 +391,13 @@ class _BargainCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final timeLeft = campaign.timeLeft;
     return Card(
+      elevation: 0,
+      color: Colors.white,
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFEDE2DF)),
+      ),
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -322,23 +409,43 @@ class _BargainCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   CatalogPhoto(url: campaign.image),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.36),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                   if (campaign.originalPrice > campaign.floorPrice)
                     Positioned(
-                      left: 6,
-                      top: 6,
+                      left: 8,
+                      top: 8,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
+                            horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: CgColors.primary,
-                          borderRadius: BorderRadius.circular(8),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFD93440), Color(0xFFE85A24)],
+                          ),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
                           '可省 ${formatHkd(campaign.originalPrice - campaign.floorPrice)}',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -347,17 +454,17 @@ class _BargainCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              padding: const EdgeInsets.fromLTRB(11, 9, 11, 0),
               child: Text(
                 campaign.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                    fontWeight: FontWeight.w600, fontSize: 14),
+                    fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+              padding: const EdgeInsets.fromLTRB(11, 3, 11, 0),
               child: Text(
                 campaign.shopName,
                 maxLines: 1,
@@ -367,7 +474,7 @@ class _BargainCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+              padding: const EdgeInsets.fromLTRB(11, 5, 11, 0),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -375,46 +482,64 @@ class _BargainCard extends StatelessWidget {
                     formatHkd(campaign.originalPrice),
                     style: const TextStyle(
                         color: CgColors.primary,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w800,
                         fontSize: 16,
                         fontFeatures: [FontFeature.tabularFigures()]),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 5),
                   Flexible(
-                    child: Text(
-                      '底價 ${formatHkd(campaign.floorPrice)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: CgColors.textSecondary, fontSize: 11),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF2EE),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '底價 ${formatHkd(campaign.floorPrice)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: CgColors.orange,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 10.5),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
+              padding: const EdgeInsets.fromLTRB(11, 4, 11, 0),
               child: Text(
                 '已有 ${campaign.helperCount} 人在砍'
                 '${timeLeft == null ? '' : ' · 剩 ${formatCountdown(timeLeft)}'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                    color: CgColors.textSecondary, fontSize: 12),
+                    color: CgColors.textSecondary, fontSize: 11.5),
               ),
             ),
             const Spacer(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              padding: const EdgeInsets.fromLTRB(11, 0, 11, 10),
               child: SizedBox(
                 width: double.infinity,
-                height: 44,
+                height: 40,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: CgColors.orange,
                     foregroundColor: Colors.white,
+                    elevation: 0,
                     padding: EdgeInsets.zero,
+                    shape: const StadiumBorder(),
                   ),
                   onPressed: campaign.isSoldOut ? null : onTap,
-                  child: Text(campaign.isSoldOut ? '已售罄' : '去砍價'),
+                  child: Text(
+                    campaign.isSoldOut ? '已售罄' : '去砍價',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 13.5),
+                  ),
                 ),
               ),
             ),
@@ -472,7 +597,19 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
     final c = widget.campaign;
     final timeLeft = c.timeLeft;
     return Scaffold(
-      appBar: AppBar(title: const Text('砍價')),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFE85A24)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: const Text('砍價', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -480,21 +617,49 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
             padding: const EdgeInsets.all(16),
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 child: SizedBox(
-                  height: 220,
+                  height: 224,
                   width: double.infinity,
-                  child: CatalogPhoto(url: c.image),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CatalogPhoto(url: c.image),
+                      Positioned(
+                        left: 12,
+                        bottom: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.62),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0x66FFD54F)),
+                          ),
+                          child: Text(
+                            '剩餘庫存 ${c.stockLeft} 份',
+                            style: const TextStyle(
+                              color: Color(0xFFFFE082),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
               Card(
+                elevation: 0,
+                color: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: CgColors.cardBorder),
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -505,34 +670,49 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
                       Text('${c.shopName} · ${c.personCount} 人餐',
                           style:
                               const TextStyle(color: CgColors.textSecondary)),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Text('底價 ',
-                              style: TextStyle(
-                                  color: CgColors.textSecondary, fontSize: 15)),
-                          Text(formatHkd(c.floorPrice),
-                              style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 30,
-                                  fontFeatures: [
-                                    FontFeature.tabularFigures()
-                                  ])),
-                          const SizedBox(width: 10),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 5),
-                            child: Text('原價 ${formatHkd(c.originalPrice)}',
-                                style: const TextStyle(
-                                    decoration: TextDecoration.lineThrough,
-                                    color: CgColors.textSecondary)),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFF4F0), Color(0xFFFFFBF4)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                        ],
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFF3D5C8)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            const Text('底價 ',
+                                style: TextStyle(
+                                    color: CgColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14)),
+                            Text(formatHkd(c.floorPrice),
+                                style: const TextStyle(
+                                    color: CgColors.primary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 28,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ])),
+                            const SizedBox(width: 10),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text('原價 ${formatHkd(c.originalPrice)}',
+                                  style: const TextStyle(
+                                      decoration: TextDecoration.lineThrough,
+                                      color: CgColors.textSecondary)),
+                            ),
+                          ],
+                        ),
                       ),
                       if (timeLeft != null)
                         Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.only(top: 10),
                           child: Text('剩餘時間 ${formatCountdown(timeLeft)}',
                               style: const TextStyle(
                                   color: CgColors.textSecondary)),
@@ -550,26 +730,29 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
               ),
               const SizedBox(height: 12),
               Card(
+                elevation: 0,
+                color: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: CgColors.cardBorder),
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
                 ),
                 child: const Padding(
-                  padding: EdgeInsets.all(16),
+                  padding: EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('砍價規則',
                           style: TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 15)),
-                      SizedBox(height: 6),
+                      SizedBox(height: 8),
                       _RuleStep(
-                          icon: Icons.payments,
+                          icon: Icons.payments_outlined,
                           text: '付款後發起砍價，先付原價鎖定庫存'),
                       _RuleStep(
-                          icon: Icons.share, text: '分享給好友助力，每人幫你砍一刀'),
+                          icon: Icons.share_outlined,
+                          text: '分享給好友助力，每人幫你砍一刀'),
                       _RuleStep(
-                          icon: Icons.replay,
+                          icon: Icons.replay_rounded,
                           text: '價格降到底價或時間到，差額自動退回'),
                     ],
                   ),
@@ -582,23 +765,27 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
                       'The recorded prepayment is ${formatHkd(c.originalPrice)}. Any price difference depends on the bargain result.'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
-                height: 48,
+                height: 50,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: CgColors.orange,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24)),
+                    elevation: 0,
+                    shape: const StadiumBorder(),
                   ),
                   onPressed: (_busy || c.isSoldOut) ? null : _start,
-                  child: Text(_busy
-                      ? context.tr('處理中…', 'Processing…')
-                      : c.isSoldOut
-                          ? context.tr('已售罄', 'Sold out')
-                          : context.tr('立即發起砍價', 'Start bargain')),
+                  child: Text(
+                    _busy
+                        ? context.tr('處理中…', 'Processing…')
+                        : c.isSoldOut
+                            ? context.tr('已售罄', 'Sold out')
+                            : context.tr('立即發起砍價', 'Start bargain'),
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -625,12 +812,20 @@ class _RuleStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: 8),
       child: Row(
         children: [
-          Icon(icon, color: CgColors.primary, size: 20),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF2EE),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, color: CgColors.orange, size: 17),
+          ),
           const SizedBox(width: 10),
-          Expanded(child: Text(text)),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5))),
         ],
       ),
     );
@@ -853,18 +1048,33 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
         builder: (_) => BargainListScreen(api: widget.api)));
   }
 
+  PreferredSizeWidget _bargainAppBar(String title) => AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFE85A24)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final s = _session;
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('砍價')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _bargainAppBar('砍價'),
         body: const _LoadingList(),
       );
     }
     if (_error || s == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('砍價')),
+        backgroundColor: CgColors.pageBg,
+        appBar: _bargainAppBar('砍價'),
         body: _ErrorView(onRetry: _load),
       );
     }
@@ -873,7 +1083,8 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
     final success = s.status == 'success';
     final active = s.status == 'active';
     return Scaffold(
-      appBar: AppBar(title: const Text('砍價')),
+      backgroundColor: CgColors.pageBg,
+      appBar: _bargainAppBar('砍價'),
       body: RefreshIndicator(
         onRefresh: _load,
         child: Center(
@@ -881,199 +1092,379 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
             constraints: const BoxConstraints(maxWidth: 880),
             child: ListView(
               padding: const EdgeInsets.all(16),
-          children: [
-            // 发起人（好友助力页可见）
-            if (s.initiatorName.isNotEmpty)
-              Row(
-                children: [
-                  _Avatar(
-                      name: s.initiatorName, avatar: s.initiatorAvatar),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(context.tr('${s.initiatorName} 邀請你幫忙砍價',
-                        '${s.initiatorName} invited you to help lower the price'),
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                ],
-              ),
-            if (s.initiatorName.isNotEmpty) const SizedBox(height: 12),
-            Text(s.campaign?.name ?? '砍價',
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 20)),
-            const SizedBox(height: 4),
-            Text(
-                '${s.campaign?.shopName ?? ''} · ${s.campaign?.personCount ?? 2} 人餐'),
-            const SizedBox(height: 16),
-            // 价格 + 进度（原价 → 底价；已砍多少、还差多少取接口字段）
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(formatHkd(s.currentPrice),
-                    style: const TextStyle(
-                        color: CgColors.primary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 32,
-                        fontFeatures: [FontFeature.tabularFigures()])),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    '原價 ${formatHkd(s.originalPrice)} · 底價 ${formatHkd(s.floorPrice)}',
-                    style: const TextStyle(color: Colors.grey),
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFFEDE2DF)),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                  value: s.cutProgress,
-                  minHeight: 8,
-                  backgroundColor: Colors.grey.shade300,
-                  color: CgColors.primary),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text('已砍 ${formatHkd(s.cutTotal)}',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(width: 12),
-                Text('還差 ${formatHkd(s.remainingToFloor)} 到底價',
-                    style: const TextStyle(color: CgColors.textSecondary)),
-                const Spacer(),
-                Text('${s.helperCount}/${s.helperLimit} 人助力'),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Chip(label: Text(s.statusText)),
-                const SizedBox(width: 8),
-                if (active && _secondsLeft > 0)
-                  Text('倒計時 ${formatCountdown(Duration(seconds: _secondsLeft))}',
-                      style: const TextStyle(color: Colors.grey)),
-                if (s.stockLocked && active)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8),
-                    child: Text('已為你鎖定 1 份庫存',
-                        style: TextStyle(color: Colors.grey)),
-                  ),
-              ],
-            ),
-            // 终态
-            if (success) ...[
-              const SizedBox(height: 16),
-              _TerminalCard(
-                icon: Icons.check_circle,
-                title: '已購買，套餐券在錢包',
-                lines: [
-                  if (s.refunds.isNotEmpty)
-                    ...s.refunds.map((r) => '${r.reasonText} ${formatHkd(r.amount)} · ${r.statusText}'),
-                  context.tr('退款只更新訂單記錄，不會退回款項。', 'A refund only updates the order record; no money is returned.'),
-                ],
-              ),
-            ],
-            if (ended) ...[
-              const SizedBox(height: 16),
-              _TerminalCard(
-                icon: Icons.info_outline,
-                title: '砍價已結束',
-                lines: [
-                  ...s.refunds.map((r) => '${r.reasonText} ${formatHkd(r.amount)} · ${r.statusText}'),
-                  context.tr('退款只更新訂單記錄，不會退回款項。', 'A refund only updates the order record; no money is returned.'),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: OutlinedButton(
-                  onPressed: _openOtherBargains,
-                  child: const Text('去看看其他砍價'),
-                ),
-              ),
-            ],
-            if (active && !_isolatedPublicSession) ...[
-              const SizedBox(height: 16),
-              // 发起人：分享为主；好友：帮忙砍一刀为主；归属未知时两者都显示。
-              if (isOwner != false)
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: CgColors.orange,
-                      foregroundColor: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 发起人（好友助力页可见）
+                        if (s.initiatorName.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF5F0),
+                              borderRadius: BorderRadius.circular(12),
+                              border:
+                                  Border.all(color: const Color(0xFFF3D5C8)),
+                            ),
+                            child: Row(
+                              children: [
+                                _Avatar(
+                                    name: s.initiatorName,
+                                    avatar: s.initiatorAvatar),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    context.tr(
+                                        '${s.initiatorName} 邀請你幫忙砍價',
+                                        '${s.initiatorName} invited you to help lower the price'),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        Text(s.campaign?.name ?? '砍價',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 20)),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${s.campaign?.shopName ?? ''} · ${s.campaign?.personCount ?? 2} 人餐',
+                          style:
+                              const TextStyle(color: CgColors.textSecondary),
+                        ),
+                        const SizedBox(height: 14),
+                        // 价格 + 进度（原价 → 底价；已砍多少、还差多少取接口字段）
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFF4F0), Color(0xFFFFFCF8)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFF3D5C8)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.end,
+                                children: [
+                                  Text(formatHkd(s.currentPrice),
+                                      style: const TextStyle(
+                                          color: CgColors.primary,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 32,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures()
+                                          ])),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 5),
+                                    child: Text(
+                                      '原價 ${formatHkd(s.originalPrice)} · 底價 ${formatHkd(s.floorPrice)}',
+                                      style: const TextStyle(
+                                          color: CgColors.textSecondary,
+                                          fontSize: 12.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                    value: s.cutProgress,
+                                    minHeight: 9,
+                                    backgroundColor: const Color(0xFFF0E4E0),
+                                    color: CgColors.orange),
+                              ),
+                              const SizedBox(height: 9),
+                              Row(
+                                children: [
+                                  Text('已砍 ${formatHkd(s.cutTotal)}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: CgColors.primary)),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      '還差 ${formatHkd(s.remainingToFloor)} 到底價',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: CgColors.textSecondary,
+                                          fontSize: 12.5),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${s.helperCount}/${s.helperLimit} 人助力',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.5),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? const Color(0xFFFFF2EE)
+                                    : success
+                                        ? const Color(0xFFE6F5EC)
+                                        : const Color(0xFFF3F0EF),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                s.statusText,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: active
+                                      ? CgColors.orange
+                                      : success
+                                          ? const Color(0xFF176836)
+                                          : CgColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (active && _secondsLeft > 0)
+                              Text(
+                                '倒計時 ${formatCountdown(Duration(seconds: _secondsLeft))}',
+                                style: const TextStyle(
+                                    color: CgColors.textSecondary,
+                                    fontSize: 12.5,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ]),
+                              ),
+                            if (s.stockLocked && active)
+                              const Text(
+                                '已為你鎖定 1 份庫存',
+                                style: TextStyle(
+                                    color: CgColors.textSecondary,
+                                    fontSize: 12.5),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
-                    onPressed: _share,
-                    icon: const Icon(Icons.share),
-                    label: const Text('分享給好友'),
                   ),
                 ),
-              if (isOwner != true) ...[
-                if (isOwner != false) const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: (s.alreadyHelped || _busy) ? null : _help,
-                    icon: const Icon(Icons.content_cut),
-                    label: Text(
-                        s.alreadyHelped ? '你已經幫 TA 砍過啦' : '幫 TA 砍一刀'),
+                // 终态
+                if (success) ...[
+                  const SizedBox(height: 14),
+                  _TerminalCard(
+                    icon: Icons.check_circle_rounded,
+                    title: '已購買，套餐券在錢包',
+                    lines: [
+                      if (s.refunds.isNotEmpty)
+                        ...s.refunds.map((r) =>
+                            '${r.reasonText} ${formatHkd(r.amount)} · ${r.statusText}'),
+                      context.tr('退款只更新訂單記錄，不會退回款項。',
+                          'A refund only updates the order record; no money is returned.'),
+                    ],
+                  ),
+                ],
+                if (ended) ...[
+                  const SizedBox(height: 14),
+                  _TerminalCard(
+                    icon: Icons.info_outline_rounded,
+                    title: '砍價已結束',
+                    lines: [
+                      ...s.refunds.map((r) =>
+                          '${r.reasonText} ${formatHkd(r.amount)} · ${r.statusText}'),
+                      context.tr('退款只更新訂單記錄，不會退回款項。',
+                          'A refund only updates the order record; no money is returned.'),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: _openOtherBargains,
+                      child: const Text('去看看其他砍價'),
+                    ),
+                  ),
+                ],
+                if (active && !_isolatedPublicSession) ...[
+                  const SizedBox(height: 14),
+                  // 发起人：分享为主；好友：帮忙砍一刀为主；归属未知时两者都显示。
+                  if (isOwner != false)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: CgColors.orange,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: _share,
+                        icon: const Icon(Icons.share_rounded, size: 18),
+                        label: const Text('分享給好友',
+                            style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  if (isOwner != true) ...[
+                    if (isOwner != false) const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: CgColors.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: (s.alreadyHelped || _busy) ? null : _help,
+                        icon: const Icon(Icons.content_cut_rounded, size: 18),
+                        label: Text(
+                          s.alreadyHelped ? '你已經幫 TA 砍過啦' : '幫 TA 砍一刀',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                    if (s.alreadyHelped)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text('你已經幫 TA 砍過啦',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: CgColors.textSecondary)),
+                      ),
+                  ],
+                  if (s.canPurchase) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: _busy ? null : _purchase,
+                        child: Text(
+                          context.tr(
+                              '現在購買（以 ${formatHkd(s.currentPrice)} 結算）',
+                              'Buy now for ${formatHkd(s.currentPrice)}'),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 14),
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFFEDE2DF)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.people_alt_outlined,
+                                size: 18, color: CgColors.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              context.tr('助力記錄', 'Bargain help history'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 15),
+                            ),
+                          ],
+                        ),
+                        if (s.helps.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              _isolatedPublicSession
+                                  ? context.tr(
+                                      '暫無助力記錄。', 'No help activity yet.')
+                                  : context.tr(
+                                      '分享給好友，每人幫你砍一刀。',
+                                      'Share with friends so each one can help lower the price.'),
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary),
+                            ),
+                          ),
+                        ...s.helps.map((hp) => ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: _Avatar(
+                                  name: hp.helperName, avatar: hp.avatar),
+                              title: Text(hp.helperName,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              subtitle: Text(
+                                '${hp.createdAt == null ? '' : formatDateTime(hp.createdAt)}${hp.isNewUser ? ' · 新用戶助力' : ''}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              trailing: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFECEA),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '−${formatHkd(hp.cutAmount)}',
+                                  style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ]),
+                                ),
+                              ),
+                            )),
+                        const SizedBox(height: 8),
+                        const Text(
+                          '每人每單限助一次；新用戶（註冊 7 天內）助力砍得更多。未成團 / 超時全額原路退款。',
+                          style: TextStyle(
+                              color: CgColors.textSecondary, fontSize: 12),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                if (s.alreadyHelped)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text('你已經幫 TA 砍過啦',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: CgColors.textSecondary)),
-                  ),
               ],
-              if (s.canPurchase) ...[
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: _busy ? null : _purchase,
-                    child: Text(
-                        context.tr('現在購買（以 ${formatHkd(s.currentPrice)} 結算）',
-                            'Buy now for ${formatHkd(s.currentPrice)}')),
-                  ),
-                ),
-              ],
-            ],
-            const SizedBox(height: 16),
-            Text(context.tr('助力記錄', 'Bargain help history'),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            if (s.helps.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_isolatedPublicSession
-                    ? context.tr('暫無助力記錄。', 'No help activity yet.')
-                    : context.tr('分享給好友，每人幫你砍一刀。', 'Share with friends so each one can help lower the price.')),
-              ),
-            ...s.helps.map((hp) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: _Avatar(name: hp.helperName, avatar: hp.avatar),
-                  title: Text(hp.helperName),
-                  subtitle: Text(
-                      '${hp.createdAt == null ? '' : formatDateTime(hp.createdAt)}${hp.isNewUser ? ' · 新用戶助力' : ''}'),
-                  trailing: Text(
-                      '−${formatHkd(hp.cutAmount)}',
-                      style: const TextStyle(
-                          color: CgColors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontFeatures: [FontFeature.tabularFigures()])),
-                )),
-            const SizedBox(height: 8),
-            const Text(
-                '每人每單限助一次；新用戶（註冊 7 天內）助力砍得更多。未成團 / 超時全額原路退款。',
-                style: TextStyle(color: Colors.grey, fontSize: 12)),
-          ],
-        ),
+            ),
           ),
         ),
       ),
@@ -1093,6 +1484,12 @@ class _TerminalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFEDE2DF)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1100,12 +1497,20 @@ class _TerminalCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(icon, color: CgColors.primary, size: 28),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF0EE),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: CgColors.primary, size: 22),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(title,
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16)),
+                          fontWeight: FontWeight.w800, fontSize: 16)),
                 ),
               ],
             ),
@@ -1141,17 +1546,19 @@ class _Avatar extends StatelessWidget {
     return CircleAvatar(
       backgroundColor: CgColors.primary,
       foregroundColor: Colors.white,
-      child: Text(initial),
+      child: Text(initial,
+          style: const TextStyle(fontWeight: FontWeight.w700)),
     );
   }
 }
 
-
-
 /// Group-formed result page: package coupon issued + price-cut refund.
 class BargainResultScreen extends StatelessWidget {
   const BargainResultScreen(
-      {super.key, required this.api, required this.session, required this.purchase});
+      {super.key,
+      required this.api,
+      required this.session,
+      required this.purchase});
 
   final ApiClient api;
   final BargainSession session;
@@ -1164,53 +1571,118 @@ class BargainResultScreen extends StatelessWidget {
         ? 0.0
         : (refund['amount'] as num?)?.toDouble() ?? 0.0;
     return Scaffold(
-      appBar: AppBar(title: const Text('砍價成功')),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFE85A24)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title:
+            const Text('砍價成功', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
           child: Padding(
             padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.check_circle,
-                color: CgColors.primary, size: 64),
-            const SizedBox(height: 12),
-            Text('成團！以 ${formatHkd(session.currentPrice)} 拿下套餐',
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 20)),
-            const SizedBox(height: 8),
-            Text(session.campaign?.name ?? ''),
-            const SizedBox(height: 16),
-            const Card(
-              child: ListTile(
-                leading:
-                    Icon(Icons.card_giftcard, color: CgColors.primary),
-                title: Text('套餐券已存入 Q Wallet'),
-                subtitle: Text('到店出示 QR 碼即可核銷（與一般優惠券相同流程）。'),
-              ),
-            ),
-            if (refundAmount > 0)
-              Card(
-                child: ListTile(
-                  leading:
-                      const Icon(Icons.replay, color: CgColors.primary),
-                  title: Text('差價 ${formatHkd(refundAmount)} · ${BargainRefund.fromJson(refund!).statusText}'),
-                  subtitle: Text(context.tr('退款只更新訂單記錄，不會退回款項。', 'A refund only updates the order record; no money is returned.')),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F5EC),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Icon(Icons.check_circle_rounded,
+                            color: Color(0xFF176836), size: 34),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '成團！以 ${formatHkd(session.currentPrice)} 拿下套餐',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 20),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        session.campaign?.name ?? '',
+                        style: const TextStyle(color: CgColors.textSecondary),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: ElevatedButton(
-                onPressed: () =>
-                    Navigator.of(context).popUntil((r) => r.isFirst),
-                child: const Text('返回錢包查看套餐券'),
-              ),
+                const SizedBox(height: 12),
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: Color(0xFFEDE2DF)),
+                  ),
+                  child: const ListTile(
+                    leading: Icon(Icons.card_giftcard_rounded,
+                        color: CgColors.primary),
+                    title: Text('套餐券已存入 Q Wallet',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('到店出示 QR 碼即可核銷（與一般優惠券相同流程）。'),
+                  ),
+                ),
+                if (refundAmount > 0)
+                  Card(
+                    elevation: 0,
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: Color(0xFFEDE2DF)),
+                    ),
+                    child: ListTile(
+                      leading: const Icon(Icons.replay_rounded,
+                          color: CgColors.primary),
+                      title: Text(
+                        '差價 ${formatHkd(refundAmount)} · ${BargainRefund.fromJson(refund!).statusText}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(context.tr('退款只更新訂單記錄，不會退回款項。',
+                          'A refund only updates the order record; no money is returned.')),
+                    ),
+                  ),
+                const Spacer(),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: CgColors.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () =>
+                        Navigator.of(context).popUntil((r) => r.isFirst),
+                    child: const Text('返回錢包查看套餐券',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 15)),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
           ),
         ),
       ),

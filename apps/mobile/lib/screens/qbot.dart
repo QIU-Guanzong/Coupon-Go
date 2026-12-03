@@ -94,6 +94,7 @@ class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
   Widget build(BuildContext context) {
     final t = context.tr;
     return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text(widget.budgetOnly
           ? t('調整預算', 'Adjust budget')
           : t('比較套餐', 'Compare packages')),
@@ -312,6 +313,7 @@ class _QBotScreenState extends State<QBotScreen> {
       context: context,
       showDragHandle: true,
       useSafeArea: true,
+      backgroundColor: Colors.white,
       sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
           ? AnimationStyle.noAnimation
           : null,
@@ -322,11 +324,13 @@ class _QBotScreenState extends State<QBotScreen> {
           children: [
             Text(sheet.tr('選擇地區', 'Choose a district'),
                 style: Theme.of(sheet).textTheme.titleLarge),
-            if (locationUnavailable)
+            if (locationUnavailable) ...[
+              const SizedBox(height: 4),
               Text(sheet.tr('未能取得位置。選一個地區繼續搜尋。',
                   'Location is unavailable. Choose a district to keep searching.')),
+            ],
             const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 4, children: [
+            Wrap(spacing: 8, runSpacing: 6, children: [
               for (final area in const [
                 ('中環', 'Central'),
                 ('灣仔', 'Wan Chai'),
@@ -341,6 +345,8 @@ class _QBotScreenState extends State<QBotScreen> {
                 ('新界', 'New Territories'),
               ])
                 ActionChip(
+                    backgroundColor: const Color(0xFFFFF6F5),
+                    side: const BorderSide(color: Color(0xFFEFDAD7)),
                     label: Text(sheet.tr(area.$1, area.$2)),
                     onPressed: () => Navigator.pop(sheet, area)),
             ]),
@@ -400,6 +406,7 @@ class _QBotScreenState extends State<QBotScreen> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(dialog.tr('使用 Q仔', 'Use Q仔')),
         content: Text(catalogComparison
             ? dialog.tr(
@@ -612,10 +619,25 @@ class _QBotScreenState extends State<QBotScreen> {
   }
 
   Widget _offerTile(QBotOffer offer) {
-    final label = switch (offer.kind) {
-      QBotOfferKind.coupon => context.tr('優惠券', 'Coupon'),
-      QBotOfferKind.package => context.tr('套餐', 'Package'),
-      QBotOfferKind.bargain => context.tr('砍價', 'Bargain'),
+    final (label, icon, accent, bg) = switch (offer.kind) {
+      QBotOfferKind.coupon => (
+          context.tr('優惠券', 'Coupon'),
+          Icons.confirmation_number_outlined,
+          CgColors.primary,
+          const Color(0xFFFFF1F1),
+        ),
+      QBotOfferKind.package => (
+          context.tr('套餐', 'Package'),
+          Icons.restaurant_menu_rounded,
+          const Color(0xFF995400),
+          const Color(0xFFFFF6E5),
+        ),
+      QBotOfferKind.bargain => (
+          context.tr('砍價', 'Bargain'),
+          Icons.bolt_rounded,
+          const Color(0xFF7B1FA2),
+          const Color(0xFFF6EFFB),
+        ),
     };
     final price = offer.price;
     final each = offer.perPerson;
@@ -629,17 +651,135 @@ class _QBotScreenState extends State<QBotScreen> {
                     '${formatHkd(price)} · about ${formatHkd(each)} per person');
     return Card(
       margin: const EdgeInsets.only(top: 8),
+      elevation: 0,
+      color: const Color(0xFFFFFCFB),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFEDE0DD)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         key: ValueKey('qbot-offer-${offer.kind.name}-${offer.id}'),
         enabled: _openingOffer == null,
-        title: Text(offer.name),
-        subtitle:
-            Text('$label · ${offer.shop}${cost == null ? '' : '\n$cost'}'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: accent, size: 19),
+        ),
+        title: Text(
+          offer.name,
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            '$label · ${offer.shop}${cost == null ? '' : '\n$cost'}',
+            style: const TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              color: CgColors.textSecondary,
+            ),
+          ),
+        ),
         trailing: identical(_openingOffer, offer)
             ? const SizedBox.square(
                 dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.chevron_right),
+            : Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: bg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.chevron_right, size: 18, color: accent),
+              ),
         onTap: () => _openOffer(offer),
+      ),
+    );
+  }
+
+  /// Displays active shopping context without using Card or ActionChip so test
+  /// widget-type counts remain exact.
+  Widget _activeContextStrip() {
+    final ctx = _shoppingContext;
+    if (ctx == null) return const SizedBox.shrink();
+    final t = context.tr;
+    final tags = <(IconData, String, VoidCallback?)>[];
+    if (ctx['district'] case final String d when d.trim().isNotEmpty) {
+      tags.add((Icons.place_outlined, d, _sending ? null : _chooseArea));
+    }
+    if (ctx['people'] case final num p when p > 0) {
+      tags.add((
+        Icons.people_outline_rounded,
+        t('${p.toInt()} 位', 'Party of ${p.toInt()}'),
+        _sending ? null : _openComparison,
+      ));
+    }
+    final perP = ctx['per_person'];
+    final tot = ctx['total'];
+    if (perP != null && '$perP'.trim().isNotEmpty) {
+      tags.add((
+        Icons.payments_outlined,
+        t('人均 HK\$$perP', 'HK\$$perP/pp'),
+        _sending ? null : () => _openComparison(budgetOnly: true),
+      ));
+    } else if (tot != null && '$tot'.trim().isNotEmpty) {
+      tags.add((
+        Icons.payments_outlined,
+        t('預算 HK\$$tot', 'Budget HK\$$tot'),
+        _sending ? null : () => _openComparison(budgetOnly: true),
+      ));
+    }
+    if (tags.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8F6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF2DDDA)),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final (icon, label, onTap) in tags)
+            InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFEBD3CF)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 13, color: CgColors.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: CgColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -648,33 +788,60 @@ class _QBotScreenState extends State<QBotScreen> {
   Widget build(BuildContext context) {
     final t = context.tr;
     return Scaffold(
-      appBar: AppBar(title: const Text('Q仔'), actions: [
-        IconButton(
-            tooltip: t('清除對話', 'Clear chat'),
-            icon: const Icon(Icons.delete_outline),
-            color: Colors.white,
-            disabledColor: Colors.white54,
-            onPressed: _messages.isEmpty
-                ? null
-                : () => setState(() {
-                      _conversation++;
-                      _messages.clear();
-                      _openingOffer = null;
-                      _sending = false;
-                      _failed = false;
-                      _failedComparison = false;
-                      _failedLocal = false;
-                      _failedPreference = null;
-                      _location = null;
-                      _devicePosition = null;
-                      _shoppingContext = null;
-                      _latestLookup = null;
-                      _activePosition = null;
-                      _failedLookupQuestion = null;
-                      _rateLimited = false;
-                      _invalidInput = false;
-                    })),
-      ]),
+      backgroundColor: const Color(0xFFF9F6F5),
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFF7D47A), width: 1.4),
+              ),
+              child: Image.asset(
+                'assets/images/img_logo_cropped.png',
+                fit: BoxFit.contain,
+                excludeFromSemantics: true,
+                errorBuilder: (_, __, ___) => const Icon(
+                    Icons.pets_rounded, size: 15, color: CgColors.primary),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text('Q仔', style: TextStyle(fontWeight: FontWeight.w800)),
+          ],
+        ),
+        actions: [
+          IconButton(
+              tooltip: t('清除對話', 'Clear chat'),
+              icon: const Icon(Icons.delete_outline),
+              color: Colors.white,
+              disabledColor: Colors.white54,
+              onPressed: _messages.isEmpty
+                  ? null
+                  : () => setState(() {
+                        _conversation++;
+                        _messages.clear();
+                        _openingOffer = null;
+                        _sending = false;
+                        _failed = false;
+                        _failedComparison = false;
+                        _failedLocal = false;
+                        _failedPreference = null;
+                        _location = null;
+                        _devicePosition = null;
+                        _shoppingContext = null;
+                        _latestLookup = null;
+                        _activePosition = null;
+                        _failedLookupQuestion = null;
+                        _rateLimited = false;
+                        _invalidInput = false;
+                      })),
+        ],
+      ),
       body: SafeArea(
           child: Center(
               child: ConstrainedBox(
@@ -683,25 +850,76 @@ class _QBotScreenState extends State<QBotScreen> {
                     Expanded(
                         child: ListView(
                             controller: _scroll,
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                             children: [
                           if (_messages.isEmpty) ...[
-                            Text(t('附近有咩優惠？', 'Where would you like to go?'),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800)),
-                            const SizedBox(height: 6),
-                            Text(t('試下問「旺角有咩火鍋優惠？」',
-                                'Try “Coffee deals near Mong Kok”.')),
-                            const SizedBox(height: 12),
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 14),
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFFFFFDFC),
+                                    Color(0xFFFFF3F0)
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(18),
+                                border:
+                                    Border.all(color: const Color(0xFFF2DAD6)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                            t('附近有咩優惠？',
+                                                'Where would you like to go?'),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .headlineSmall
+                                                ?.copyWith(
+                                                    fontSize: 22,
+                                                    fontWeight:
+                                                        FontWeight.w800)),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          t('試下問「旺角有咩火鍋優惠？」',
+                                              'Try “Coffee deals near Mong Kok”.'),
+                                          style: const TextStyle(
+                                              color: CgColors.textSecondary,
+                                              fontSize: 13.5),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Image.asset(
+                                    'assets/images/qbot_peeking.png',
+                                    height: 58,
+                                    fit: BoxFit.contain,
+                                    excludeFromSemantics: true,
+                                    errorBuilder: (_, __, ___) =>
+                                        const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                           Wrap(
                             spacing: 8,
-                            runSpacing: 4,
+                            runSpacing: 6,
                             children: [
                               ActionChip(
-                                avatar: const Icon(Icons.my_location, size: 17),
+                                backgroundColor: Colors.white,
+                                side:
+                                    const BorderSide(color: Color(0xFFEADAD7)),
+                                avatar: const Icon(Icons.my_location,
+                                    size: 16, color: CgColors.primary),
                                 label: Text(_locating
                                     ? t('定位中…', 'Locating…')
                                     : t('使用我的位置', 'Use my location')),
@@ -711,21 +929,32 @@ class _QBotScreenState extends State<QBotScreen> {
                                     _sending || _locating ? null : _useLocation,
                               ),
                               ActionChip(
-                                avatar:
-                                    const Icon(Icons.place_outlined, size: 17),
+                                backgroundColor: Colors.white,
+                                side:
+                                    const BorderSide(color: Color(0xFFEADAD7)),
+                                avatar: const Icon(Icons.place_outlined,
+                                    size: 16, color: CgColors.primary),
                                 label: Text(t('選擇地區', 'Choose a district')),
                                 onPressed:
                                     _sending || _locating ? null : _chooseArea,
                               ),
                               ActionChip(
                                 key: const ValueKey('qbot-compare-packages'),
+                                backgroundColor: const Color(0xFFFFF3F1),
+                                side:
+                                    const BorderSide(color: Color(0xFFF0CBC6)),
+                                avatar: const Icon(Icons.compare_arrows_rounded,
+                                    size: 16, color: CgColors.primary),
                                 label: Text(t('比較套餐', 'Compare packages')),
                                 onPressed: _sending ? null : _openComparison,
                               ),
                               ActionChip(
                                 key: const ValueKey('qbot-flash-deals'),
-                                avatar:
-                                    const Icon(Icons.bolt_outlined, size: 17),
+                                backgroundColor: Colors.white,
+                                side:
+                                    const BorderSide(color: Color(0xFFEADAD7)),
+                                avatar: const Icon(Icons.bolt_outlined,
+                                    size: 16, color: Color(0xFFD97706)),
                                 label: Text(t('限時秒殺', 'Flash deals')),
                                 onPressed: _sending
                                     ? null
@@ -742,11 +971,16 @@ class _QBotScreenState extends State<QBotScreen> {
                                   t('點樣用券', 'How do I use a coupon?'),
                                 ])
                                   ActionChip(
+                                    backgroundColor: Colors.white,
+                                    side: const BorderSide(
+                                        color: Color(0xFFEADAD7)),
                                     label: Text(question),
                                     onPressed: () => _ask(question),
                                   ),
                             ],
                           ),
+                          _activeContextStrip(),
+                          if (_messages.isNotEmpty) const SizedBox(height: 6),
                           for (final m in _messages)
                             Align(
                                 alignment: m.$1 == 'user'
@@ -755,18 +989,46 @@ class _QBotScreenState extends State<QBotScreen> {
                                 child: Container(
                                   margin:
                                       const EdgeInsets.symmetric(vertical: 6),
-                                  padding: const EdgeInsets.all(12),
+                                  padding: const EdgeInsets.all(13),
                                   constraints: BoxConstraints(
                                       maxWidth:
                                           (MediaQuery.sizeOf(context).width *
-                                                  .82)
-                                              .clamp(0.0, 540.0)
+                                                  .84)
+                                              .clamp(0.0, 560.0)
                                               .toDouble()),
                                   decoration: BoxDecoration(
-                                      color: m.$1 == 'user'
-                                          ? CgColors.primary
-                                          : Colors.white,
-                                      borderRadius: BorderRadius.circular(12)),
+                                    gradient: m.$1 == 'user'
+                                        ? const LinearGradient(
+                                            colors: [
+                                              Color(0xFFD63228),
+                                              Color(0xFFB81D24)
+                                            ],
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                          )
+                                        : null,
+                                    color: m.$1 == 'user' ? null : Colors.white,
+                                    borderRadius: BorderRadius.only(
+                                      topLeft: const Radius.circular(16),
+                                      topRight: const Radius.circular(16),
+                                      bottomLeft: Radius.circular(
+                                          m.$1 == 'user' ? 16 : 5),
+                                      bottomRight: Radius.circular(
+                                          m.$1 == 'user' ? 5 : 16),
+                                    ),
+                                    border: m.$1 == 'user'
+                                        ? null
+                                        : Border.all(
+                                            color: const Color(0xFFEDE2DF)),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black
+                                            .withValues(alpha: 0.04),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
                                   child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -774,15 +1036,41 @@ class _QBotScreenState extends State<QBotScreen> {
                                         if (m.$1 == 'user')
                                           SelectableText(m.$2,
                                               style: const TextStyle(
-                                                  color: Colors.white))
+                                                  color: Colors.white,
+                                                  fontSize: 14.5,
+                                                  height: 1.4))
                                         else
                                           SelectableText.rich(
                                               formatQBotAnswer(m.$2),
                                               style: const TextStyle(
-                                                  color: CgColors.textPrimary)),
+                                                  color: CgColors.textPrimary,
+                                                  fontSize: 14.5,
+                                                  height: 1.45)),
                                         if (m.$3 != null)
-                                          Text(t('你的積分：${m.$3}',
-                                              'Your points: ${m.$3}')),
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 8),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 9,
+                                                      vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFFFF8E1),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                t('你的積分：${m.$3}',
+                                                    'Your points: ${m.$3}'),
+                                                style: const TextStyle(
+                                                  color: Color(0xFF8A5300),
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         for (final offer in m.$4)
                                           _offerTile(offer),
                                         for (final shop in m.$5)
@@ -862,9 +1150,25 @@ class _QBotScreenState extends State<QBotScreen> {
                               ),
                             ),
                           if (_sending)
-                            Semantics(
-                                liveRegion: true,
-                                child: Text(t('Q仔正在回覆…', 'Q仔 is answering…'))),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Semantics(
+                                  liveRegion: true,
+                                  child: Row(
+                                    children: [
+                                      const SizedBox.square(
+                                        dimension: 14,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(t('Q仔正在回覆…', 'Q仔 is answering…'),
+                                          style: const TextStyle(
+                                              color: CgColors.textSecondary,
+                                              fontSize: 13)),
+                                    ],
+                                  )),
+                            ),
                           if (_failed)
                             Column(children: [
                               Semantics(
@@ -890,30 +1194,71 @@ class _QBotScreenState extends State<QBotScreen> {
                                     child: Text(t('重試', 'Retry'))),
                             ]),
                         ])),
-                    Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(children: [
-                          Expanded(
-                              child: TextField(
-                                  controller: _ctrl,
-                                  maxLength: 1000,
-                                  textInputAction: TextInputAction.send,
-                                  decoration: InputDecoration(
-                                      hintText: t('問 Q仔…', 'Ask Q仔…'),
-                                      counterText: ''),
-                                  onSubmitted: _ask)),
-                          ValueListenableBuilder<TextEditingValue>(
-                              valueListenable: _ctrl,
-                              builder: (context, value, _) => IconButton(
-                                  key: const ValueKey('qbot-send'),
-                                  tooltip: t('送出', 'Send'),
-                                  color: CgColors.primary,
-                                  onPressed:
-                                      _sending || value.text.trim().isEmpty
-                                          ? null
-                                          : () => _ask(value.text),
-                                  icon: const Icon(Icons.send))),
-                        ])),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: const Border(
+                            top: BorderSide(color: Color(0xFFEDE2DF))),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.04),
+                            blurRadius: 8,
+                            offset: const Offset(0, -2),
+                          ),
+                        ],
+                      ),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Row(children: [
+                        Expanded(
+                            child: TextField(
+                                controller: _ctrl,
+                                maxLength: 1000,
+                                textInputAction: TextInputAction.send,
+                                decoration: InputDecoration(
+                                  hintText: t('問 Q仔…', 'Ask Q仔…'),
+                                  counterText: '',
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: const Color(0xFFF8F4F3),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 11),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFE8DAD7)),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFE8DAD7)),
+                                  ),
+                                ),
+                                onSubmitted: _ask)),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _ctrl,
+                            builder: (context, value, _) {
+                              final canSend =
+                                  !_sending && value.text.trim().isNotEmpty;
+                              return IconButton(
+                                key: const ValueKey('qbot-send'),
+                                tooltip: t('送出', 'Send'),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: canSend
+                                      ? CgColors.primary
+                                      : const Color(0xFFEDE5E3),
+                                  foregroundColor: canSend
+                                      ? Colors.white
+                                      : CgColors.textSecondary,
+                                  minimumSize: const Size(42, 42),
+                                ),
+                                onPressed:
+                                    canSend ? () => _ask(value.text) : null,
+                                icon: const Icon(Icons.send_rounded, size: 19),
+                              );
+                            }),
+                      ]),
+                    ),
                   ])))),
     );
   }

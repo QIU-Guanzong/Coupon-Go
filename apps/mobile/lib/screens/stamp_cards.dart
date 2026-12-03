@@ -63,7 +63,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
     final t = context.tr;
     final list = _showCompleted ? _completed : _inProgress;
     return Scaffold(
-      backgroundColor: const Color(0xFFFDF7F5),
+      backgroundColor: CgColors.pageBg,
       body: RefreshIndicator(
         onRefresh: _load,
         child: CustomScrollView(
@@ -72,15 +72,22 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
               child: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                    colors: [Color(0xFFD93440), Color(0xFFA81B25)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius:
-                      BorderRadius.vertical(bottom: Radius.circular(24)),
+                      BorderRadius.vertical(bottom: Radius.circular(26)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x1F8F1821),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
                 ),
                 padding: EdgeInsets.fromLTRB(
-                    8, MediaQuery.paddingOf(context).top + 4, 14, 18),
+                    8, MediaQuery.paddingOf(context).top + 4, 14, 20),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 880),
@@ -90,7 +97,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                           children: [
                             IconButton(
                               icon: const Icon(Icons.arrow_back_ios_new,
-                                  color: Colors.white),
+                                  color: Colors.white, size: 20),
                               onPressed: () => Navigator.of(context).maybePop(),
                             ),
                             Expanded(
@@ -100,7 +107,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                                 style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 18,
-                                    fontWeight: FontWeight.bold),
+                                    fontWeight: FontWeight.w800),
                               ),
                             ),
                             Image.asset(
@@ -111,60 +118,87 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                             ),
                           ],
                         ),
-                    const SizedBox(height: 8),
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 8),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                            color: const Color(0xFFF2D7A4), width: 1.2),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF1F1),
-                              borderRadius: BorderRadius.circular(12),
+                        const SizedBox(height: 10),
+                        Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Colors.white, Color(0xFFFFFBF4)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
                             ),
-                            child: const Icon(Icons.pets,
-                                color: CgColors.primary, size: 26),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                                color: const Color(0xFFF2D7A4), width: 1.3),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x14000000),
+                                blurRadius: 12,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(t('我的印花', 'My Stamps'),
-                                    style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold)),
-                                Text(t('集齊印花 · 換領獎賞', 'Collect & redeem'),
-                                    style: const TextStyle(
-                                        color: CgColors.textSecondary,
-                                        fontSize: 12)),
-                              ],
-                            ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFFF0EE),
+                                      Color(0xFFFFF6E3)
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFF5D8B8)),
+                                ),
+                                child: const Icon(Icons.pets_rounded,
+                                    color: CgColors.primary, size: 25),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(t('我的印花', 'My Stamps'),
+                                        style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                            color: CgColors.textPrimary)),
+                                    const SizedBox(height: 2),
+                                    Text(t('集齊印花 · 換領獎賞', 'Collect & redeem'),
+                                        style: const TextStyle(
+                                            color: CgColors.textSecondary,
+                                            fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    setState(() => _showCompleted = true),
+                                icon: const Icon(Icons.card_giftcard_rounded,
+                                    size: 16),
+                                label: Text(t('換領記錄', 'Claimed')),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 6),
+                                  foregroundColor: CgColors.primary,
+                                  backgroundColor: const Color(0xFFFFF6F5),
+                                  side: const BorderSide(
+                                      color: Color(0xFFEBC9C5)),
+                                  shape: const StadiumBorder(),
+                                ),
+                              ),
+                            ],
                           ),
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                setState(() => _showCompleted = true),
-                            icon: const Icon(Icons.card_giftcard, size: 16),
-                            label: Text(t('換領記錄', 'Claimed')),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: CgColors.primary,
-                              side: const BorderSide(color: Color(0xFFE7CFCB)),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -176,25 +210,36 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                   constraints: const BoxConstraints(maxWidth: 880),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _TabPill(
-                            label:
-                                '${t('進行中', 'In progress')} (${_inProgress.length})',
-                            selected: !_showCompleted,
-                            onTap: () => setState(() => _showCompleted = false),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: const Color(0xFFEDE2DF)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _TabPill(
+                              label:
+                                  '${t('進行中', 'In progress')} (${_inProgress.length})',
+                              selected: !_showCompleted,
+                              onTap: () =>
+                                  setState(() => _showCompleted = false),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _TabPill(
-                            label: '${t('已完成', 'Completed')} (${_completed.length})',
-                            selected: _showCompleted,
-                            onTap: () => setState(() => _showCompleted = true),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: _TabPill(
+                              label:
+                                  '${t('已完成', 'Completed')} (${_completed.length})',
+                              selected: _showCompleted,
+                              onTap: () =>
+                                  setState(() => _showCompleted = true),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -210,13 +255,33 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
             else if (list.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.all(32),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 32, vertical: 40),
                   child: Center(
-                    child: Text(
-                      _showCompleted
-                          ? t('尚未完成任何印花卡', 'No completed stamp cards yet')
-                          : t('暫時沒有進行中的印花卡', 'No active stamp cards'),
-                      style: const TextStyle(color: CgColors.textSecondary),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFFF1F0),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.pets_outlined,
+                              size: 30, color: CgColors.primary),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _showCompleted
+                              ? t('尚未完成任何印花卡', 'No completed stamp cards yet')
+                              : t('暫時沒有進行中的印花卡', 'No active stamp cards'),
+                          style: const TextStyle(
+                            color: CgColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -317,21 +382,35 @@ class _TabPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
-      child: Container(
-        height: 40,
+      borderRadius: BorderRadius.circular(20),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? CgColors.primary : Colors.white,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-              color: selected ? CgColors.primary : const Color(0xFFE5D4D0)),
+          gradient: selected
+              ? const LinearGradient(
+                  colors: [Color(0xFFD93440), Color(0xFFB81F2B)],
+                )
+              : null,
+          color: selected ? null : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: selected
+              ? const [
+                  BoxShadow(
+                    color: Color(0x26CE2E39),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: selected ? Colors.white : CgColors.textPrimary,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : CgColors.textSecondary,
           ),
         ),
       ),
@@ -349,16 +428,22 @@ class _StampCardSummary extends StatelessWidget {
     final target = (card['target_stamps'] as num?)?.toInt() ?? 5;
     final collected = (card['stamps_collected'] as num?)?.toInt() ?? 0;
     final daysLeft = (card['days_left'] as num?)?.toInt() ?? 0;
+    final ratio = target > 0 ? (collected / target).clamp(0.0, 1.0) : 0.0;
     return Card(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+      elevation: 0,
+      color: Colors.white,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: Color(0xFFEDE2DF)),
+      ),
       child: InkWell(
         onTap: onTap,
         child: Column(
           children: [
             SizedBox(
-              height: 82,
+              height: 88,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -367,8 +452,8 @@ class _StampCardSummary extends StatelessWidget {
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: [
-                          Colors.black.withValues(alpha: 0.72),
-                          Colors.black.withValues(alpha: 0.15),
+                          Colors.black.withValues(alpha: 0.78),
+                          Colors.black.withValues(alpha: 0.25),
                         ],
                       ),
                     ),
@@ -377,15 +462,23 @@ class _StampCardSummary extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: Colors.white,
-                          child: ClipOval(
-                            child: SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: CatalogPhoto(
-                                  url: '${card['shop_image'] ?? ''}'),
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: const Color(0xFFF6C667), width: 1.5),
+                          ),
+                          child: CircleAvatar(
+                            radius: 20,
+                            backgroundColor: Colors.white,
+                            child: ClipOval(
+                              child: SizedBox(
+                                width: 36,
+                                height: 36,
+                                child: CatalogPhoto(
+                                    url: '${card['shop_image'] ?? ''}'),
+                              ),
                             ),
                           ),
                         ),
@@ -400,29 +493,32 @@ class _StampCardSummary extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold)),
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 2),
                               Text('${card['rule_text'] ?? ''}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      color: Colors.white70, fontSize: 11)),
+                                      color: Colors.white70, fontSize: 11.5)),
                             ],
                           ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
+                              horizontal: 9, vertical: 4),
                           decoration: BoxDecoration(
-                            color: CgColors.primary,
-                            borderRadius: BorderRadius.circular(12),
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                                color: const Color(0x88FFD54F), width: 1),
                           ),
                           child: Text(
                             context.tr('尚餘 $daysLeft 日', '$daysLeft d left'),
                             style: const TextStyle(
-                                color: Colors.white,
+                                color: Color(0xFFFFE082),
                                 fontSize: 11,
-                                fontWeight: FontWeight.w600),
+                                fontWeight: FontWeight.w700),
                           ),
                         ),
                       ],
@@ -431,8 +527,14 @@ class _StampCardSummary extends StatelessWidget {
                 ],
               ),
             ),
+            LinearProgressIndicator(
+              value: ratio,
+              minHeight: 3,
+              backgroundColor: const Color(0xFFF6ECE9),
+              valueColor: const AlwaysStoppedAnimation<Color>(CgColors.primary),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Row(
                 children: [
                   Expanded(
@@ -441,27 +543,39 @@ class _StampCardSummary extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         for (var i = 0; i < target; i++)
-                          _StampCircle(filled: i < collected, size: 28),
+                          _StampCircle(filled: i < collected, size: 29),
                       ],
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        context.tr('集齊 $target 個', '$target stamps'),
-                        style: const TextStyle(
-                            fontSize: 11, color: CgColors.textSecondary),
-                      ),
-                      Text(
-                        '${card['reward_title'] ?? ''}',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            color: CgColors.primary,
-                            fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF7EC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFF2D7A4)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          context.tr('集齊 $target 個', '$target stamps'),
+                          style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: CgColors.textSecondary),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          '${card['reward_title'] ?? ''}',
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              color: CgColors.primary,
+                              fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -485,16 +599,32 @@ class _StampCircle extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: filled ? CgColors.primary : const Color(0xFFF3EFEF),
+        gradient: filled
+            ? const LinearGradient(
+                colors: [Color(0xFFE03A46), Color(0xFFB51E28)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        color: filled ? null : const Color(0xFFF6F2F1),
         border: Border.all(
-          color: filled ? const Color(0xFFF6C667) : const Color(0xFFD5CCCC),
-          width: 1.4,
+          color: filled ? const Color(0xFFF6C667) : const Color(0xFFDFD5D3),
+          width: 1.5,
         ),
+        boxShadow: filled
+            ? const [
+                BoxShadow(
+                  color: Color(0x22CE2E39),
+                  blurRadius: 4,
+                  offset: Offset(0, 2),
+                ),
+              ]
+            : null,
       ),
       child: Icon(
-        Icons.pets,
-        size: size * 0.56,
-        color: filled ? Colors.white : const Color(0xFFBDB3B3),
+        Icons.pets_rounded,
+        size: size * 0.55,
+        color: filled ? Colors.white : const Color(0xFFC2B7B6),
       ),
     );
     if (MediaQuery.disableAnimationsOf(context)) return child;
@@ -603,9 +733,21 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
     final remaining = (target - collected).clamp(0, target);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFDF7F5),
+      backgroundColor: CgColors.pageBg,
       appBar: AppBar(
-        title: Text(t('印花卡詳情', 'Stamp Card Detail')),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(
+          t('印花卡詳情', 'Stamp Card Detail'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         actions: [
           IconButton(
             tooltip: t('分享印花卡', 'Share stamp card'),

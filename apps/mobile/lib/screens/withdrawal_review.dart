@@ -103,88 +103,221 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('提現審核'), actions: [
-          IconButton(
-              onPressed: busy ? null : load,
-              tooltip: '重新整理',
-              icon: const Icon(Icons.refresh)),
-        ]),
+        backgroundColor: const Color(0xFFF6F7F9),
+        appBar: AppBar(
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF2B241C), Color(0xFF1A1611)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          foregroundColor: Colors.white,
+          title: const Text(
+            '提現審核',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          actions: [
+            IconButton(
+                onPressed: busy ? null : load,
+                tooltip: '重新整理',
+                icon: const Icon(Icons.refresh)),
+          ],
+        ),
         body: Center(
             child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
+                constraints: const BoxConstraints(maxWidth: 780),
                 child: ListView(padding: const EdgeInsets.all(16), children: [
-                  Wrap(
-                      spacing: 8,
-                      children: stages.entries
-                          .map((e) => ChoiceChip(
-                              label: Text(e.value),
-                              selected: stage == e.key,
-                              onSelected: busy
-                                  ? null
-                                  : (_) {
-                                      setState(() {
-                                        stage = e.key;
-                                        rows = [];
-                                        next = null;
-                                      });
-                                      load();
-                                    }))
-                          .toList()),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE5DED0)),
+                    ),
+                    child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: stages.entries
+                            .map((e) {
+                              final selected = stage == e.key;
+                              return ChoiceChip(
+                                label: Text(e.value),
+                                selected: selected,
+                                showCheckmark: false,
+                                selectedColor: const Color(0xFF2B241C),
+                                backgroundColor: const Color(0xFFFAF7F1),
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: selected
+                                        ? const Color(0xFF2B241C)
+                                        : const Color(0xFFE5DED0),
+                                  ),
+                                ),
+                                labelStyle: TextStyle(
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? const Color(0xFFFFD56B)
+                                      : const Color(0xFF30200A),
+                                ),
+                                onSelected: busy
+                                    ? null
+                                    : (_) {
+                                        setState(() {
+                                          stage = e.key;
+                                          rows = [];
+                                          next = null;
+                                        });
+                                        load();
+                                      },
+                              );
+                            })
+                            .toList()),
+                  ),
+                  const SizedBox(height: 12),
                   if (busy) const LinearProgressIndicator(),
                   if (error != null)
-                    Text(error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
-                  if (!busy && error == null && rows.isEmpty)
                     Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Text('暫無${stages[stage]}提現')),
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(error!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error)),
+                    ),
+                  if (!busy && error == null && rows.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.symmetric(vertical: 16),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 32),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE5DED0)),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '暫無${stages[stage]}提現',
+                        style: const TextStyle(color: Color(0xFF737373)),
+                      ),
+                    ),
                   for (final row in rows)
                     Builder(builder: (context) {
                       final w = CashbackWithdrawal.fromJson(row);
-                      return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFE5DED0)),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x0826221B),
+                              blurRadius: 10,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Text(
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF4DC),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '${stages[stage]}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF7A5200),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
                                     '#${w.id}　HK\$${w.amount.toStringAsFixed(2)}',
                                     style: Theme.of(context)
                                         .textTheme
-                                        .titleMedium),
-                                SelectableText(
-                                    '${w.accountName} · ${w.methodText} · ${row['account_ref']}'),
-                                if (w.failureReason != null)
-                                  Text(w.failureReason!),
-                                for (final event in w.events
-                                    .where((e) => e['status'] == 'paid'))
-                                  Text('付款參考編號 ${event['detail']}'),
-                                Wrap(spacing: 8, children: [
-                                  if (stage == 'pending')
-                                    FilledButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => review(w.id, 'approved'),
-                                        child: const Text('批准申請')),
-                                  if (stage == 'approved')
-                                    FilledButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => review(w.id, 'paid'),
-                                        child: const Text('登記已付款')),
-                                  if (stage == 'pending' ||
-                                      stage == 'approved' ||
-                                      (stage == 'failed' && !w.holdReleased))
-                                    OutlinedButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => review(w.id, 'failed'),
-                                        child: Text(stage == 'failed'
-                                            ? '核對舊單退款'
-                                            : '記錄失敗')),
-                                ]),
-                                const Divider(),
-                              ]));
+                                        .titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SelectableText(
+                              '${w.accountName} · ${w.methodText} · ${row['account_ref']}',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                color: Color(0xFF4A4A4A),
+                              ),
+                            ),
+                            if (w.failureReason != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                w.failureReason!,
+                                style: const TextStyle(
+                                  color: Color(0xFFB3261E),
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                            for (final event
+                                in w.events.where((e) => e['status'] == 'paid'))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  '付款參考編號 ${event['detail']}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF157347),
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 12),
+                            Wrap(spacing: 8, runSpacing: 8, children: [
+                              if (stage == 'pending')
+                                FilledButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () => review(w.id, 'approved'),
+                                    child: const Text('批准申請')),
+                              if (stage == 'approved')
+                                FilledButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () => review(w.id, 'paid'),
+                                    child: const Text('登記已付款')),
+                              if (stage == 'pending' ||
+                                  stage == 'approved' ||
+                                  (stage == 'failed' && !w.holdReleased))
+                                OutlinedButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () => review(w.id, 'failed'),
+                                    child: Text(stage == 'failed'
+                                        ? '核對舊單退款'
+                                        : '記錄失敗')),
+                            ]),
+                          ],
+                        ),
+                      );
                     }),
                   if (next != null)
                     TextButton(

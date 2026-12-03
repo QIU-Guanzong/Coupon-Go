@@ -617,11 +617,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                   ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(64, 42),
-                    maximumSize: const Size(96, 52),
+                    backgroundColor: CgColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(66, 40),
+                    maximumSize: const Size(98, 50),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(21)),
+                    shape: const StadiumBorder(),
                   ),
                   onPressed: !canShow ? null : openQr,
                   child: Text(context.tr('出示', 'Show'),
@@ -631,6 +633,15 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
             )
           : item.status == 2 && !item.reviewed
               ? TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF9A5B00),
+                    backgroundColor: const Color(0xFFFFF6E3),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    shape: const StadiumBorder(
+                      side: BorderSide(color: Color(0xFFF2D7A4)),
+                    ),
+                  ),
                   onPressed: () async {
                     final api = widget.api, session = _session;
                     final ok = await Navigator.of(context).push<bool>(
@@ -640,7 +651,10 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     );
                     if (ok == true && _current(api, session)) await _refresh();
                   },
-                  child: Text(context.tr('去評價', 'Review')),
+                  child: Text(
+                    context.tr('去評價', 'Review'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 )
               : null,
     );
@@ -650,12 +664,12 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       elevation: 0,
       color: Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(
           color: activeTicket
               ? (item.isPackage
                   ? const Color(0xFFF0D9B5)
-                  : const Color(0xFFEDE4E2))
+                  : const Color(0xFFEDE2DF))
               : const Color(0xFFE6E6E6),
         ),
       ),
@@ -712,28 +726,56 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
         child: InkWell(
           key: ValueKey('wallet-order-$id'),
           onTap: tap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, color: selected ? CgColors.primary : null),
-                const SizedBox(height: 4),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? const Color(0xFFFFECEA)
+                        : const Color(0xFFFAF6F5),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: selected
+                          ? const Color(0xFFF2BCB8)
+                          : const Color(0xFFEFE6E4),
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: selected ? CgColors.primary : CgColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
                 Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelMedium,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color:
+                            selected ? CgColors.primary : CgColors.textPrimary,
+                      ),
                 ),
-                if (count != null)
+                if (count != null) ...[
+                  const SizedBox(height: 2),
                   Text(
                     '$count',
                     key: ValueKey('wallet-order-count-$id'),
                     style: const TextStyle(
                       color: CgColors.primary,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -743,8 +785,27 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   }
 
   Widget _section(String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+        child: Row(
+          children: [
+            Container(
+              width: 3.5,
+              height: 15,
+              decoration: BoxDecoration(
+                color: CgColors.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
       );
 
   Widget _tile(
@@ -753,24 +814,55 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     String label,
     VoidCallback? onTap,
   ) =>
-      ListTile(leading: Icon(icon), title: Text(label), onTap: onTap);
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 1),
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF4F2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 19, color: CgColors.primary),
+        ),
+        title: Text(
+          label,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14.5,
+          ),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          size: 19,
+          color: CgColors.textSecondary,
+        ),
+        onTap: onTap,
+      );
 
   Widget _pointsCard(BuildContext context) {
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFFB81D24), Color(0xFFCE2E39)],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          colors: [Color(0xFFD93440), Color(0xFFA51A24)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x1F8F1821),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
       padding: EdgeInsets.fromLTRB(
         16,
         12 + MediaQuery.paddingOf(context).top,
         16,
-        16,
+        18,
       ),
       child: Center(
         child: ConstrainedBox(
@@ -781,57 +873,90 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               InkWell(
                 key: const ValueKey('wallet-points-history'),
                 onTap: _pointsHistory,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            context.tr('Q Wallet 積分', 'Q Wallet points'),
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          Text(
-                            context.tr(
-                              "${_balance ?? '—'} 分",
-                              "${_balance ?? '—'} points",
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.20),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                        color: const Color(0x88F7D47A), width: 1.1),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              context.tr('Q Wallet 積分', 'Q Wallet points'),
+                              style: const TextStyle(
+                                color: Color(0xFFFFEAB5),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 32,
-                              fontWeight: FontWeight.bold,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                          if (_expiring != null && _expiryDays != null)
+                            const SizedBox(height: 4),
                             Text(
                               context.tr(
-                                '$_expiryDays 日內到期：$_expiring 分',
-                                '$_expiring points expire within $_expiryDays days',
+                                "${_balance ?? '—'} 分",
+                                "${_balance ?? '—'} points",
                               ),
-                              style: const TextStyle(color: Colors.white),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 32,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
                             ),
-                        ],
+                            if (_expiring != null && _expiryDays != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                context.tr(
+                                  '$_expiryDays 日內到期：$_expiring 分',
+                                  '$_expiring points expire within $_expiryDays days',
+                                ),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.28)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              context.tr('積分流水', 'Activity'),
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(Icons.chevron_right_rounded,
+                                size: 16, color: Colors.white),
+                          ],
+                        ),
                       ),
-                      child: Text(
-                        context.tr('積分流水', 'Activity'),
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               if (!widget.guest) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -839,13 +964,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     InkWell(
                       onTap: () =>
                           Navigator.of(context).pushNamed('/points-mall'),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(18),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
+                            horizontal: 13, vertical: 7),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(18),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -857,8 +982,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                               context.tr('Q Point 商城', 'Q Point Mall'),
                               style: const TextStyle(
                                 color: CgColors.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ],
@@ -867,13 +992,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     ),
                     InkWell(
                       onTap: () => Navigator.of(context).pushNamed('/stamps'),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(18),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
+                            horizontal: 13, vertical: 7),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(18),
                           border: Border.all(
                               color: Colors.white.withValues(alpha: 0.35)),
                         ),
@@ -887,8 +1012,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                               context.tr('我的印花卡', 'Stamp Cards'),
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
@@ -899,14 +1024,20 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                 ),
               ],
               if (!widget.guest && (_expiring ?? 0) > 0)
-                TextButton(
-                  key: const ValueKey('wallet-expiring-rewards'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(44, 44),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: TextButton.icon(
+                    key: const ValueKey('wallet-expiring-rewards'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFEAB5),
+                      minimumSize: const Size(44, 40),
+                    ),
+                    onPressed: _exchangePoints,
+                    icon: const Icon(Icons.bolt_rounded,
+                        size: 16, color: Color(0xFFFFD54F)),
+                    label:
+                        Text(context.tr('查看可兌換優惠', 'View redeemable offers')),
                   ),
-                  onPressed: _exchangePoints,
-                  child: Text(context.tr('查看可兌換優惠', 'View redeemable offers')),
                 ),
               if (cashbackEnabled) ...[
                 const SizedBox(height: 10),
@@ -1280,6 +1411,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
           ),
         ),
         Card(
+          elevation: 0,
+          color: Colors.white,
+          margin: const EdgeInsets.only(bottom: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFEDE2DF)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1292,8 +1430,9 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                       key: const ValueKey('my-q-wallet'),
                       icon: Icons.account_balance_wallet_outlined,
                       label: 'Q Wallet',
-                      value:
-                          _balance != null ? context.tr('$_balance 分', '$_balance points') : null,
+                      value: _balance != null
+                          ? context.tr('$_balance 分', '$_balance points')
+                          : null,
                       onTap: () => _openWallet(),
                     ),
                   ),
@@ -1314,7 +1453,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                   ),
                 ],
               ),
-              const Divider(height: 1),
+              const Divider(height: 1, indent: 14, endIndent: 14),
               Row(
                 children: [
                   Expanded(
@@ -1343,34 +1482,51 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
             ],
           ),
         ),
-        Card(
-          child: Column(
-            children: [
-              if (widget.onOpenFavorites != null)
-                _tile(
-                  context,
-                  Icons.favorite_border,
-                  context.tr('收藏', 'Favorites'),
-                  widget.onOpenFavorites,
-                ),
-              if (widget.onOpenMyReviews != null)
-                _tile(
-                  context,
-                  Icons.rate_review_outlined,
-                  context.tr('我的評價', 'My reviews'),
-                  widget.onOpenMyReviews,
-                ),
-              if (widget.onOpenBrowsingHistory != null)
-                _tile(
-                  context,
-                  Icons.history,
-                  context.tr('瀏覽記錄', 'Browsing history'),
-                  widget.onOpenBrowsingHistory,
-                ),
-            ],
+        if (widget.onOpenFavorites != null ||
+            widget.onOpenMyReviews != null ||
+            widget.onOpenBrowsingHistory != null)
+          Card(
+            elevation: 0,
+            color: Colors.white,
+            margin: const EdgeInsets.only(bottom: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Color(0xFFEDE2DF)),
+            ),
+            child: Column(
+              children: [
+                if (widget.onOpenFavorites != null)
+                  _tile(
+                    context,
+                    Icons.favorite_border,
+                    context.tr('收藏', 'Favorites'),
+                    widget.onOpenFavorites,
+                  ),
+                if (widget.onOpenMyReviews != null)
+                  _tile(
+                    context,
+                    Icons.rate_review_outlined,
+                    context.tr('我的評價', 'My reviews'),
+                    widget.onOpenMyReviews,
+                  ),
+                if (widget.onOpenBrowsingHistory != null)
+                  _tile(
+                    context,
+                    Icons.history,
+                    context.tr('瀏覽記錄', 'Browsing history'),
+                    widget.onOpenBrowsingHistory,
+                  ),
+              ],
+            ),
           ),
-        ),
         Card(
+          elevation: 0,
+          color: Colors.white,
+          margin: const EdgeInsets.only(bottom: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFEDE2DF)),
+          ),
           child: Column(
             children: [
               _section(context.tr('常用服務', 'Quick links')),
@@ -1411,6 +1567,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
         ),
         if (widget.onOpenCorporate != null)
           Card(
+            elevation: 0,
+            color: Colors.white,
+            margin: const EdgeInsets.only(bottom: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Color(0xFFEDE2DF)),
+            ),
             child: _tile(
               context,
               Icons.storefront_outlined,
@@ -1435,15 +1598,54 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       InkWell(
         key: key,
         onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(14),
+          child: Row(
             children: [
-              Icon(icon, color: CgColors.primary),
-              const SizedBox(height: 7),
-              Text(label, style: Theme.of(context).textTheme.titleSmall),
-              if (value != null) Text(value, style: Theme.of(context).textTheme.bodySmall),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFF1F0), Color(0xFFFFF8EE)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFF2D7D3)),
+                ),
+                child: Icon(icon, size: 20, color: CgColors.primary),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    if (value != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: CgColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
         ),

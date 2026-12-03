@@ -17,8 +17,18 @@ class CatalogPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final empty = SizedBox(width: double.infinity, height: height,
-      child: const ColoredBox(color: CgColors.pageBg, child: Center(
-        child: Icon(Icons.image_outlined, color: CgColors.textSecondary))));
+      child: const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFFF8F2F0), Color(0xFFF1E7E4)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Center(
+          child: Icon(Icons.image_outlined, color: CgColors.textSecondary),
+        ),
+      ));
     if (url.startsWith('assets/images/')) {
       return Image.asset(url, width: double.infinity, height: height, fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => empty);
@@ -137,7 +147,7 @@ class DineInCashbackTerms extends StatelessWidget {
 }
 
 /// Two-column coupon card (home grid / lists). Photo on top, name, price row
-/// (discount large, original struck through), orange CTA, heart top-right.
+/// (discount large, original struck through), crimson CTA capsule, heart top-right.
 class OfferCardSummary extends StatelessWidget {
   const OfferCardSummary({
     super.key,
@@ -158,17 +168,22 @@ class OfferCardSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  height: 1.25,
+                  color: CgColors.textPrimary)),
           if (price.isNotEmpty && price != title) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 5),
             Wrap(
               spacing: 6,
+              runSpacing: 2,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(price, maxLines: 2, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        color: CgColors.primary, fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                        color: CgColors.primary, fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
                         fontFeatures: [FontFeature.tabularFigures()])),
                 if (originalPrice case final original?)
                   Text(formatHkd(original),
@@ -188,13 +203,17 @@ class OfferCardSummary extends StatelessWidget {
             const SizedBox(height: 6),
             DecoratedBox(
               decoration: BoxDecoration(
-                color: CgColors.statusAttentionBg,
-                borderRadius: BorderRadius.circular(12),
+                color: const Color(0xFFFFF4F2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFF6DCDA), width: 0.8),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 child: Text(condition, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: CgColors.textPrimary, fontSize: 12)),
+                    style: const TextStyle(
+                        color: Color(0xFF7A282D),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600)),
               ),
             ),
           ],
@@ -249,11 +268,30 @@ class CouponCard extends StatelessWidget {
       location: location,
       condition: condition,
     );
+    final lowStockBadge = (coupon.remaining > 0 && coupon.remaining <= 5)
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text(
+              context.tr('剩 ${coupon.remaining} 張', '${coupon.remaining} left'),
+              style: const TextStyle(
+                color: Color(0xFFFFE082),
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        : null;
+
     return Card(
-      elevation: 0.5,
+      elevation: 0,
+      color: Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFEDE4E2)),
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFEDE2DF)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -265,34 +303,18 @@ class CouponCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                       child: SizedBox.square(
-                        dimension: 88,
+                        dimension: 90,
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
                             CatalogPhoto(url: coupon.image),
-                            if (coupon.remaining > 0 && coupon.remaining <= 5)
+                            if (lowStockBadge != null)
                               Positioned(
-                                left: 4,
-                                bottom: 4,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.68),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    context.tr('剩 ${coupon.remaining} 張',
-                                        '${coupon.remaining} left'),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
+                                left: 5,
+                                bottom: 5,
+                                child: lowStockBadge,
                               ),
                           ],
                         ),
@@ -303,9 +325,13 @@ class CouponCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 13, vertical: 7),
+                          horizontal: 14, vertical: 7),
                       decoration: BoxDecoration(
-                        color: CgColors.primary,
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
                         borderRadius: BorderRadius.circular(18),
                         boxShadow: [
                           BoxShadow(
@@ -338,6 +364,29 @@ class CouponCard extends StatelessWidget {
                         aspectRatio: 16 / 9,
                         child: CatalogPhoto(url: coupon.image),
                       ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.18),
+                                ],
+                                stops: const [0.65, 1.0],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (lowStockBadge != null)
+                        Positioned(
+                          left: 8,
+                          bottom: 7,
+                          child: lowStockBadge,
+                        ),
                       if (onFavorite != null)
                         Positioned(
                           right: 6,
@@ -348,8 +397,10 @@ class CouponCard extends StatelessWidget {
                                 ? context.tr('取消收藏', 'Remove from favorites')
                                 : context.tr('加入收藏', 'Add to favorites'),
                             style: IconButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              minimumSize: const Size(44, 44),
+                              backgroundColor:
+                                  Colors.white.withValues(alpha: 0.92),
+                              minimumSize: const Size(38, 38),
+                              padding: EdgeInsets.zero,
                             ),
                             icon: FavoriteGlyph(saved: favorite,
                                 size: 18, color: CgColors.primary),
@@ -358,17 +409,28 @@ class CouponCard extends StatelessWidget {
                     ],
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                    padding: const EdgeInsets.fromLTRB(11, 9, 11, 0),
                     child: summary,
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                    padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
+                          horizontal: 12, vertical: 5),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF1F1),
-                        borderRadius: BorderRadius.circular(14),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: CgColors.primary.withValues(alpha: 0.18),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -381,14 +443,14 @@ class CouponCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  color: CgColors.primary,
+                                  color: Colors.white,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700),
                             ),
                           ),
                           const SizedBox(width: 2),
                           const Icon(Icons.chevron_right,
-                              size: 14, color: CgColors.primary),
+                              size: 14, color: Colors.white),
                         ],
                       ),
                     ),
@@ -412,20 +474,48 @@ class SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
       child: Row(
         children: [
-          Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Container(
+            width: 4,
+            height: 18,
+            margin: const EdgeInsets.only(right: 8),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFD63228), Color(0xFFB31B1B)],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
           ),
-          const Spacer(),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2),
+            ),
+          ),
           if (onViewAll != null)
-            GestureDetector(
+            InkWell(
               onTap: onViewAll,
-              child: Row(
-                children: [
-                  Text(context.tr('查看全部', 'See all'),
-                      style: const TextStyle(color: CgColors.primary)),
-                  const Icon(Icons.chevron_right, size: 18, color: CgColors.primary),
-                ],
+              borderRadius: BorderRadius.circular(14),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(context.tr('查看全部', 'See all'),
+                        style: const TextStyle(
+                            color: CgColors.primary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700)),
+                    const Icon(Icons.chevron_right,
+                        size: 17, color: CgColors.primary),
+                  ],
+                ),
               ),
             ),
         ],
