@@ -534,6 +534,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                             backgroundColor: CgColors.primary,
                             foregroundColor: Colors.white,
                             elevation: 0,
+                            minimumSize: const Size(0, 40),
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 16, vertical: 10),
                             shape: const StadiumBorder(),
@@ -1978,6 +1979,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                             children: [
                               Text(
                                 formatHkd(p.packagePrice),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: CgColors.primary,
                                   fontSize: 20,
@@ -1989,6 +1992,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                 Text(
                                   context.tr('折合人均 HK\$$perPerson / 位',
                                       'HK\$$perPerson / person'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: CgColors.textSecondary,
                                     fontSize: 11,
@@ -2005,6 +2010,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                               backgroundColor: CgColors.primary,
                               foregroundColor: Colors.white,
                               elevation: 0,
+                              minimumSize: const Size(156, 48),
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 30),
                               shape: const StadiumBorder(),

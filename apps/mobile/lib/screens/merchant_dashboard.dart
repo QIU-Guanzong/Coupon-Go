@@ -13,7 +13,6 @@ import 'vendor_packages.dart' show VendorPackagesScreen;
 const _paper = Color(0xFFFAF7F1);
 const _ink = Color(0xFF26221B);
 const _rule = Color(0xFFE5DED0);
-const _yellowPaper = Color(0xFFFFF1CE);
 
 String _money(Object? value) =>
     value is num ? 'HK\$${value.toStringAsFixed(2)}' : '—';

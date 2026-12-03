@@ -529,7 +529,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                 },
                               ),
                               SegmentedButton<_NearbyView>(
-                                visualDensity: VisualDensity.compact,
+                                style: SegmentedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact),
                                 showSelectedIcon: false,
                                 segments: [
                                   ButtonSegment(
