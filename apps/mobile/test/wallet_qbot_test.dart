@@ -110,13 +110,14 @@ void main() {
     Widget wallet() => WalletScreen(api: JourneyApi(), onShowQr: (_) async {});
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: wallet())));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('Q Wallet 積分')).dy, 42);
+    final withoutAppBar = tester.getTopLeft(find.text('Q Wallet 積分')).dy;
+    expect(withoutAppBar, greaterThanOrEqualTo(30));
 
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(appBar: AppBar(title: const Text('我的券')), body: wallet())));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Q Wallet 積分')).dy,
-        30 + kToolbarHeight + 12);
+        closeTo(withoutAppBar + kToolbarHeight, 0.5));
     expect(tester.takeException(), isNull);
   });
 

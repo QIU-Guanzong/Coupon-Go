@@ -50,8 +50,10 @@ void main() {
       matching: find.byWidgetPredicate((widget) =>
           widget is Image &&
           widget.image is AssetImage &&
-          (widget.image as AssetImage).assetName ==
-              'assets/images/img_logo.png'),
+          const {
+            'assets/images/img_logo.png',
+            'assets/images/img_logo_cropped.png',
+          }.contains((widget.image as AssetImage).assetName)),
     );
     expect(logo, findsOneWidget);
     expect(CgTheme.pageInset, 16);

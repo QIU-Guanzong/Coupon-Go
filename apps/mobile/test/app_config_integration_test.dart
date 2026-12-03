@@ -75,6 +75,8 @@ void main() {
     expect(find.text('Eligible review: +45 points'), findsOneWidget);
     await tester.scrollUntilVisible(
         find.text('How long is the QR code valid?'), 100);
+    await tester.ensureVisible(find.text('How long is the QR code valid?'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('How long is the QR code valid?'));
     await tester.pumpAndSettle();
     expect(find.text('Maximum code lifetime: 715 sec.'), findsOneWidget);
@@ -99,6 +101,8 @@ void main() {
     expect(find.textContaining('points: +'), findsNothing);
     await tester.scrollUntilVisible(
         find.text('How long is the QR code valid?'), 100);
+    await tester.ensureVisible(find.text('How long is the QR code valid?'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('How long is the QR code valid?'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Maximum code lifetime'), findsNothing);

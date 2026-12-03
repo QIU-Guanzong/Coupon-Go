@@ -58,6 +58,8 @@ void main() {
     expect(find.textContaining('9 points'), findsNothing);
     await tester.scrollUntilVisible(
         find.text('How long is the QR code valid?'), 100);
+    await tester.ensureVisible(find.text('How long is the QR code valid?'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('How long is the QR code valid?'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Use the countdown'), findsOneWidget);
