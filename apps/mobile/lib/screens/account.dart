@@ -72,6 +72,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   List<WalletItem> _items = [], _used = [];
   bool _loading = false, _moreBusy = false, _pendingReviews = false, _usedComplete = false;
   int _request = 0, _overviewRequest = 0, _page = 1, _pages = 1, _status = 1;
+  String _useFilter = 'all';
   bool _error = false;
   late int _session;
 
@@ -105,6 +106,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       _used = [];
       _page = _pages = 1;
       _status = widget.initialStatus;
+      _useFilter = 'all';
       _pendingReviews = widget.initialPendingReviews;
       _loading = _moreBusy = _usedComplete = _error = false;
     });
@@ -504,27 +506,103 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     final canShow = !item.orderNeedsReview &&
         !const {'requested', 'refunded'}.contains(item.refundStatus);
     final activeTicket = item.status == 1;
+    final daysLeft = validTo?.difference(DateTime.now()).inDays;
+    final expiringSoon =
+        activeTicket && daysLeft != null && daysLeft >= 0 && daysLeft <= 14;
+    Future<void> openQr() async {
+      final api = widget.api, session = _session;
+      await widget.onShowQr(item);
+      if (_current(api, session)) await _refresh();
+    }
+
     final tile = ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      onTap: activeTicket && canShow ? openQr : null,
       leading: Container(
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
-          color: activeTicket ? const Color(0xFFFFF1F1) : CgColors.pageBg,
-          shape: BoxShape.circle,
+          color: !activeTicket
+              ? CgColors.pageBg
+              : item.isPackage
+                  ? const Color(0xFFFFF5E1)
+                  : const Color(0xFFFFF1F1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: !activeTicket
+                ? const Color(0xFFE5E5E5)
+                : item.isPackage
+                    ? const Color(0xFFF3D59B)
+                    : const Color(0xFFF7D4D6),
+          ),
         ),
         child: Icon(
-          Icons.local_offer,
-          size: 20,
-          color: activeTicket ? CgColors.primary : CgColors.textSecondary,
+          item.isPackage
+              ? Icons.restaurant_menu_rounded
+              : Icons.confirmation_number_rounded,
+          size: 21,
+          color: !activeTicket
+              ? CgColors.textSecondary
+              : item.isPackage
+                  ? const Color(0xFFB77400)
+                  : CgColors.primary,
         ),
       ),
-      title: Text(item.couponName,
-          style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text(
-        '${item.shopName} · ${_couponStatus(context, item)}'
-        '${item.giftStatus == 'pending' ? ' · ${context.tr('待好友領取', 'Gift pending')}' : ''}'
-        '${item.orderNeedsReview ? ' · ${context.tr('券資料待核對', 'Voucher details need review')}' : item.isPackage ? ' · ${context.tr('套餐券', 'Package vouchers')} ×${item.quantity}' : ''}'
-        '${validTo == null ? '' : '\n${context.tr('有效期至', 'Valid until')} ${formatDateYmd(validTo)}'}',
+      title: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(item.couponName,
+              style:
+                  const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          if (item.isPackage && activeTicket)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF5E1),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFF3D59B)),
+              ),
+              child: Text(
+                context.tr('套餐', 'Package'),
+                style: const TextStyle(
+                  color: Color(0xFF9C5E00),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          if (expiringSoon)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEAE8),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                daysLeft == 0
+                    ? context.tr('今日到期', 'Ends today')
+                    : context.tr('剩 $daysLeft 日', '${daysLeft}d left'),
+                style: const TextStyle(
+                  color: CgColors.primary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Text(
+          '${item.shopName} · ${_couponStatus(context, item)}'
+          '${item.giftStatus == 'pending' ? ' · ${context.tr('待好友領取', 'Gift pending')}' : ''}'
+          '${item.orderNeedsReview ? ' · ${context.tr('券資料待核對', 'Voucher details need review')}' : item.isPackage ? ' · ${context.tr('套餐券', 'Package vouchers')} ×${item.quantity}' : ''}'
+          '${validTo == null ? '' : '\n${context.tr('有效期至', 'Valid until')} ${formatDateYmd(validTo)}'}',
+          style: const TextStyle(
+              color: CgColors.textSecondary, fontSize: 12.5, height: 1.35),
+        ),
       ),
       trailing: item.status == 1
           ? Row(
@@ -534,23 +612,20 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                   IconButton(
                     tooltip: context.tr('申請退款', 'Request a refund'),
                     onPressed: () => _refund(item),
-                    icon: const Icon(Icons.assignment_return_outlined),
+                    icon: const Icon(Icons.assignment_return_outlined,
+                        color: CgColors.textSecondary),
                   ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(64, 44),
-                    maximumSize: const Size(96, 56),
+                    minimumSize: const Size(64, 42),
+                    maximumSize: const Size(96, 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20)),
+                        borderRadius: BorderRadius.circular(21)),
                   ),
-                  onPressed: !canShow
-                      ? null
-                      : () async {
-                          final api = widget.api, session = _session;
-                          await widget.onShowQr(item);
-                          if (_current(api, session)) await _refresh();
-                        },
-                  child: Text(context.tr('出示', 'Show')),
+                  onPressed: !canShow ? null : openQr,
+                  child: Text(context.tr('出示', 'Show'),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
               ],
             )
@@ -570,17 +645,30 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               : null,
     );
     return Card(
+      margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      color: Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFEDE4E2)),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: activeTicket
+              ? (item.isPackage
+                  ? const Color(0xFFF0D9B5)
+                  : const Color(0xFFEDE4E2))
+              : const Color(0xFFE6E6E6),
+        ),
       ),
       child: Container(
         decoration: BoxDecoration(
           border: Border(
             left: BorderSide(
-              width: 4,
-              color: activeTicket ? CgColors.primary : const Color(0xFFBDBDBD),
+              width: 4.5,
+              color: !activeTicket
+                  ? const Color(0xFFBDBDBD)
+                  : item.isPackage
+                      ? const Color(0xFFD9901A)
+                      : CgColors.primary,
             ),
           ),
         ),
@@ -589,12 +677,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   tile,
+                  const Divider(height: 1, indent: 14, endIndent: 14),
                   Padding(
                     padding:
-                        const EdgeInsetsDirectional.only(end: 12, bottom: 4),
+                        const EdgeInsetsDirectional.only(end: 12, bottom: 2),
                     child: TextButton.icon(
                       key: ValueKey('wallet-gift-${item.id}'),
-                      icon: const Icon(Icons.card_giftcard_outlined),
+                      icon: const Icon(Icons.card_giftcard_outlined, size: 17),
                       onPressed: () => _gift(item),
                       label: Text(item.giftStatus == 'pending'
                           ? context.tr('管理轉贈', 'Manage gift')
@@ -685,7 +774,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: const BoxConstraints(maxWidth: 880),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -942,48 +1031,145 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     final name = _name != null && _name!.isNotEmpty ? _name : null;
     final label = name ??
         (widget.guest ? context.tr('未登入', 'Not signed in') : context.tr('我的帳戶', 'My account'));
+    final unreviewedCount =
+        _usedComplete ? _used.where((item) => !item.reviewed).length : 0;
+    final wide = MediaQuery.sizeOf(context).width >= 620;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 920),
+        constraints: const BoxConstraints(maxWidth: 880),
         child: ListView(
           key: const ValueKey('my-page'),
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
             12,
-            12 + MediaQuery.paddingOf(context).top,
+            (wide ? 12 : 12 + MediaQuery.paddingOf(context).top),
             12,
-            18,
+            24,
           ),
           children: [
-            Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFFEDE4E2)),
-              ),
-              child: ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                leading: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: const Color(0xFFFFF1F1),
-                  foregroundColor: CgColors.primary,
-                  child: name == null
-                      ? const Icon(Icons.person_outline)
-                      : Text(name.characters.first.toUpperCase(),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 18)),
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                title: Text(label,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800)),
-                trailing: widget.guest && widget.onRequireSignIn != null
-                    ? TextButton(
-                        onPressed: widget.onRequireSignIn,
-                        child: Text(context.tr('登入', 'Sign in')),
-                      )
-                    : null,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: const Color(0xFFF7D47A), width: 1.8),
+                    ),
+                    child: CircleAvatar(
+                      radius: 24,
+                      backgroundColor: Colors.white,
+                      foregroundColor: CgColors.primary,
+                      child: name == null
+                          ? const Icon(Icons.person_outline)
+                          : Text(name.characters.first.toUpperCase(),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 18)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            widget.guest
+                                ? context.tr('訪客瀏覽中', 'Guest mode')
+                                : context.tr('香港本地優惠會員', 'HK Local Member'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (widget.guest && widget.onRequireSignIn != null)
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: CgColors.primary,
+                        elevation: 0,
+                        minimumSize: const Size(64, 38),
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
+                      ),
+                      onPressed: widget.onRequireSignIn,
+                      child: Text(context.tr('登入', 'Sign in'),
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    )
+                  else if (!widget.guest)
+                    InkWell(
+                      onTap: () => _openWallet(),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 11, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.monetization_on,
+                                size: 15, color: Color(0xFFE5A910)),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${_balance ?? '—'}',
+                              style: const TextStyle(
+                                color: CgColors.primary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right,
+                                size: 16, color: CgColors.textSecondary),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
         Card(
@@ -1017,7 +1203,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     'review',
                     Icons.rate_review_outlined,
                     context.tr('待評價', 'To review'),
-                    _usedComplete ? _used.where((item) => !item.reviewed).length : null,
+                    _usedComplete ? unreviewedCount : null,
                     () => _select(2, pending: true),
                   ),
                   if (widget.onOpenRefunds != null)
@@ -1036,6 +1222,44 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     ),
                 ],
               ),
+              if (!widget.guest && unreviewedCount > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  child: Material(
+                    color: const Color(0xFFFFF8EB),
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _select(2, pending: true),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 9),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.star_rounded,
+                                size: 18, color: Color(0xFFD9901A)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr(
+                                  '你有 $unreviewedCount 張已核銷券待評價 · 寫評價賺 Q Point',
+                                  '$unreviewedCount redeemed voucher(s) ready to review for Q Points',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF7A4B00),
+                                ),
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right,
+                                size: 18, color: Color(0xFF7A4B00)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Row(
                 children: [
                   Expanded(
@@ -1229,6 +1453,88 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   Widget build(BuildContext context) {
     if (_focused || widget.showForUse) {
       final forUse = widget.showForUse;
+      final wide = MediaQuery.sizeOf(context).width >= 620;
+      final now = DateTime.now();
+      bool isExpiringSoon(WalletItem item) {
+        final d = item.validTo?.toLocal();
+        if (d == null) return false;
+        final days = d.difference(now).inDays;
+        return days >= 0 && days <= 14;
+      }
+
+      final pkgCount = _items.where((i) => i.isPackage).length;
+      final couponCount = _items.where((i) => !i.isPackage).length;
+      final expiringCount = _items.where(isExpiringSoon).length;
+      final visibleItems = !forUse || _useFilter == 'all'
+          ? _items
+          : switch (_useFilter) {
+              'package' => _items.where((i) => i.isPackage).toList(),
+              'coupon' => _items.where((i) => !i.isPackage).toList(),
+              'expiring' => _items.where(isExpiringSoon).toList(),
+              _ => _items,
+            };
+
+      Widget filterPill(String key, String label) {
+        final active = _useFilter == key;
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Material(
+            color: active ? CgColors.primary : Colors.white,
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: active ? CgColors.primary : CgColors.cardBorder,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => setState(() => _useFilter = key),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: active ? Colors.white : CgColors.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      Widget headerAction(IconData icon, String label, VoidCallback onTap) {
+        return InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: Colors.white),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
       return RefreshIndicator(
         onRefresh: _refresh,
         child: NotificationListener<ScrollNotification>(
@@ -1246,39 +1552,273 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
             }
             return false;
           },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (forUse)
-                _section(context.tr('待使用優惠券', 'Coupons to use')),
-              if (widget.guest) ...[
-                Text(context.tr('登入後可出示你的優惠券。', 'Sign in to show your coupons.')),
-                if (widget.onRequireSignIn != null)
-                  TextButton(
-                    onPressed: widget.onRequireSignIn,
-                    child: Text(context.tr('登入', 'Sign in')),
-                  ),
-              ] else if (_loading)
-                const Center(child: CircularProgressIndicator())
-              else if (_error) ...[
-                Text(context.tr('未能載入優惠券', 'Could not load coupons')),
-                TextButton(
-                  onPressed: _refresh,
-                  child: Text(context.tr('重試', 'Retry')),
-                ),
-              ] else if (_items.isEmpty)
-                Text(forUse || widget.focusOrderId != null
-                    ? context.tr('暫時沒有可出示的優惠券。', 'No coupons available to show.')
-                    : context.tr('錢包內沒有可出示的此款優惠券', 'This coupon is not available to show'))
-              else
-                for (final item in _items) _couponTile(context, item),
-              if (forUse && !widget.guest && !_loading && !_error && _page < _pages)
-                TextButton(
-                  onPressed: _moreBusy ? null : _more,
-                  child: Text(context.tr('載入更多', 'Load more')),
-                ),
-            ],
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                    forUse ? 12 : 16, forUse ? 10 : 16, forUse ? 12 : 16, 24),
+                children: [
+                  if (forUse) ...[
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(wide ? 20 : 18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                        Icons.confirmation_number_rounded,
+                                        color: Colors.white,
+                                        size: 19),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    context.tr('待使用優惠券', 'Coupons to use'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  if (!widget.guest && !_loading) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF6E3B4),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${_items.length}',
+                                        style: const TextStyle(
+                                          color: Color(0xFF5A2E00),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              if (!widget.guest)
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    headerAction(
+                                      Icons.receipt_long_outlined,
+                                      context.tr('我的訂單', 'Orders'),
+                                      () => _open('/orders'),
+                                    ),
+                                    headerAction(
+                                      Icons.history_rounded,
+                                      context.tr('使用記錄', 'History'),
+                                      _records,
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            context.tr(
+                              '到店向店員出示 QR 碼或六位驗證碼即可極速核銷',
+                              'Show QR or 6-digit code at counter to redeem',
+                            ),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (!widget.guest && !_loading && !_error && _items.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              filterPill(
+                                  'all',
+                                  context.tr('全部 (${_items.length})',
+                                      'All (${_items.length})')),
+                              if (pkgCount > 0)
+                                filterPill(
+                                    'package',
+                                    context.tr('套餐券 ($pkgCount)',
+                                        'Packages ($pkgCount)')),
+                              if (couponCount > 0)
+                                filterPill(
+                                    'coupon',
+                                    context.tr('優惠券 ($couponCount)',
+                                        'Coupons ($couponCount)')),
+                              if (expiringCount > 0)
+                                filterPill(
+                                    'expiring',
+                                    context.tr('即將到期 ($expiringCount)',
+                                        'Expiring ($expiringCount)')),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                  if (widget.guest) ...[
+                    Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: CgColors.cardBorder),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.lock_outline,
+                                size: 36, color: CgColors.primary),
+                            const SizedBox(height: 10),
+                            Text(
+                              context.tr(
+                                  '登入後可出示你的優惠券。', 'Sign in to show your coupons.'),
+                              textAlign: TextAlign.center,
+                            ),
+                            if (widget.onRequireSignIn != null) ...[
+                              const SizedBox(height: 10),
+                              ElevatedButton(
+                                onPressed: widget.onRequireSignIn,
+                                child: Text(context.tr('登入', 'Sign in')),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ] else if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_error) ...[
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Text(context.tr(
+                                '未能載入優惠券', 'Could not load coupons')),
+                            const SizedBox(height: 8),
+                            ElevatedButton(
+                              onPressed: _refresh,
+                              child: Text(context.tr('重試', 'Retry')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ] else if (_items.isEmpty)
+                    Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: CgColors.cardBorder),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 28),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.confirmation_number_outlined,
+                                size: 42, color: CgColors.textSecondary),
+                            const SizedBox(height: 10),
+                            Text(
+                              forUse || widget.focusOrderId != null
+                                  ? context.tr('暫時沒有可出示的優惠券。',
+                                      'No coupons available to show.')
+                                  : context.tr('錢包內沒有可出示的此款優惠券',
+                                      'This coupon is not available to show'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary),
+                            ),
+                            if (forUse) ...[
+                              const SizedBox(height: 14),
+                              ElevatedButton.icon(
+                                onPressed: () => Navigator.of(context)
+                                    .pushNamed('/packages'),
+                                icon: const Icon(Icons.restaurant_menu_rounded,
+                                    size: 17),
+                                label: Text(context.tr(
+                                    '瀏覽堂食套餐', 'Browse dine-in packages')),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (visibleItems.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Text(context.tr(
+                                '此分類暫無待使用優惠券', 'No vouchers in this filter')),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _useFilter = 'all'),
+                              child: Text(context.tr('查看全部', 'Show all')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    for (final item in visibleItems) _couponTile(context, item),
+                  if (forUse && !widget.guest && !_loading && !_error && _page < _pages)
+                    TextButton(
+                      onPressed: _moreBusy ? null : _more,
+                      child: Text(context.tr('載入更多', 'Load more')),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       );
@@ -1286,7 +1826,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     if (widget.showProfile) {
       return Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: const BoxConstraints(maxWidth: 880),
           child: RefreshIndicator(onRefresh: _refresh, child: _myPage(context)),
         ),
       );
@@ -1295,7 +1835,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     final items = _status == 2 ? used : _items;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
+        constraints: const BoxConstraints(maxWidth: 880),
         child: RefreshIndicator(
           onRefresh: _refresh,
           child: ListView(
@@ -1626,27 +2166,86 @@ class _WalletHistoryState extends State<_WalletHistory> {
                     child: Text(context.tr('暫時沒有記錄。', 'No records yet.')),
                   );
                 }
-                return ListView(
-                  children: [
-                    for (final row in rows)
-                      if (widget.points && row['delta'] is int)
-                        ListTile(
-                          title: Text(_reason(context, row['reason'])),
-                          subtitle: Text(_walletTime(row['created_at'])),
-                          trailing: Text(
-                            '${(row['delta'] as int) > 0 ? '+' : ''}${row['delta']}',
-                          ),
-                        )
-                      else if (!widget.points)
-                        ListTile(
-                          title: Text(row['coupon_name'] as String? ?? ''),
-                          subtitle: Text(
-                            '${row['shop_name'] ?? ''} · ${_walletTime(row['scanned_at'])}',
-                          ),
-                          trailing:
-                              row['revoked'] == true ? Text(context.tr('已撤銷', 'Reversed')) : null,
-                        ),
-                  ],
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: ListView(
+                      padding: const EdgeInsets.all(14),
+                      children: [
+                        for (final row in rows)
+                          if (widget.points && row['delta'] is int)
+                            Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(
+                                    color: CgColors.cardBorder),
+                              ),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: (row['delta'] as int) > 0
+                                      ? const Color(0xFFE8F5E9)
+                                      : const Color(0xFFF5F1F0),
+                                  child: Icon(
+                                    (row['delta'] as int) > 0
+                                        ? Icons.add_circle_outline
+                                        : Icons.remove_circle_outline,
+                                    color: (row['delta'] as int) > 0
+                                        ? CgColors.success
+                                        : CgColors.textSecondary,
+                                    size: 20,
+                                  ),
+                                ),
+                                title: Text(_reason(context, row['reason']),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                                subtitle: Text(_walletTime(row['created_at'])),
+                                trailing: Text(
+                                  '${(row['delta'] as int) > 0 ? '+' : ''}${row['delta']}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
+                                    color: (row['delta'] as int) > 0
+                                        ? CgColors.success
+                                        : CgColors.textPrimary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (!widget.points)
+                            Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(
+                                    color: CgColors.cardBorder),
+                              ),
+                              child: ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0xFFFFF1F1),
+                                  child: Icon(Icons.verified_outlined,
+                                      color: CgColors.primary, size: 20),
+                                ),
+                                title: Text(row['coupon_name'] as String? ?? '',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                                subtitle: Text(
+                                  '${row['shop_name'] ?? ''} · ${_walletTime(row['scanned_at'])}',
+                                ),
+                                trailing: row['revoked'] == true
+                                    ? Text(context.tr('已撤銷', 'Reversed'),
+                                        style: const TextStyle(
+                                            color: CgColors.primary,
+                                            fontWeight: FontWeight.w600))
+                                    : null,
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
                 );
               },
             );
@@ -1860,50 +2459,87 @@ class _PointsExchangeState extends State<_PointsExchange> {
                           !_exchanged.contains(row['id']),
                     )
                     .toList();
-                return ListView(
-                  children: [
-                    ListTile(
-                      title: Text(
-                        context.tr(
-                          "積分餘額：${_balance ?? '—'}",
-                          "Points balance: ${_balance ?? '—'}",
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: ListView(
+                      padding: const EdgeInsets.all(14),
+                      children: [
+                        Card(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(color: CgColors.cardBorder),
+                          ),
+                          child: ListTile(
+                            leading: const Icon(Icons.monetization_on,
+                                color: Color(0xFFE5A910), size: 28),
+                            title: Text(
+                              context.tr(
+                                "積分餘額：${_balance ?? '—'}",
+                                "Points balance: ${_balance ?? '—'}",
+                              ),
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text(
+                              context.tr(
+                                  '每張優惠券 $cost 分', '$cost points per coupon'),
+                            ),
+                          ),
                         ),
-                      ),
-                      subtitle: Text(
-                        context.tr('每張優惠券 $cost 分', '$cost points per coupon'),
-                      ),
+                        if (_notice(context) case final notice?)
+                          ListTile(
+                              title: Semantics(
+                                  liveRegion: true, child: Text(notice))),
+                        if (_latestReceipt case final receipt?)
+                          ListTile(
+                            title: TextButton(
+                              key: ValueKey(
+                                  'wallet-exchange-show-${receipt.couponId}'),
+                              onPressed: _busy || !_current
+                                  ? null
+                                  : () => openClaimedCouponWallet(
+                                      context, widget.api,
+                                      couponId: receipt.couponId,
+                                      walletItemId: receipt.walletId),
+                              child: Text(
+                                  context.tr('去錢包出示', 'Show in wallet')),
+                            ),
+                          ),
+                        if (available.isEmpty)
+                          ListTile(
+                            title: Text(
+                              context.tr(
+                                  '沒有可兌換的優惠。', 'No rewards available.'),
+                            ),
+                          ),
+                        for (final row in available)
+                          Card(
+                            margin: const EdgeInsets.only(top: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side:
+                                  const BorderSide(color: CgColors.cardBorder),
+                            ),
+                            child: ListTile(
+                              title: Text(row['coupon_name'] as String? ?? '',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              subtitle: Text(row['shop_name'] as String? ?? ''),
+                              trailing: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                    minimumSize: const Size(72, 44),
+                                    maximumSize: const Size(112, 56)),
+                                key: ValueKey('wallet-exchange-${row['id']}'),
+                                onPressed: _busy || _uncertain
+                                    ? null
+                                    : () => _submit(row['id'] as int, cost),
+                                child: Text(context.tr('兌換', 'Redeem')),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    if (_notice(context) case final notice?)
-                      ListTile(title: Semantics(liveRegion: true, child: Text(notice))),
-                    if (_latestReceipt case final receipt?)
-                      ListTile(
-                        title: TextButton(
-                          key: ValueKey('wallet-exchange-show-${receipt.couponId}'),
-                          onPressed: _busy || !_current ? null : () =>
-                            openClaimedCouponWallet(context, widget.api,
-                              couponId: receipt.couponId, walletItemId: receipt.walletId),
-                          child: Text(context.tr('去錢包出示', 'Show in wallet')),
-                        ),
-                      ),
-                    if (available.isEmpty)
-                      ListTile(
-                        title: Text(
-                          context.tr('沒有可兌換的優惠。', 'No rewards available.'),
-                        ),
-                      ),
-                    for (final row in available)
-                      ListTile(
-                        title: Text(row['coupon_name'] as String? ?? ''),
-                        subtitle: Text(row['shop_name'] as String? ?? ''),
-                        trailing: ElevatedButton(
-                          style: ElevatedButton.styleFrom(minimumSize: const Size(72, 44), maximumSize: const Size(112, 56)),
-                          key: ValueKey('wallet-exchange-${row['id']}'),
-                          onPressed:
-                              _busy || _uncertain ? null : () => _submit(row['id'] as int, cost),
-                          child: Text(context.tr('兌換', 'Redeem')),
-                        ),
-                      ),
-                  ],
+                  ),
                 );
               },
             );
@@ -2476,7 +3112,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             )
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
+                constraints: const BoxConstraints(maxWidth: 880),
                 child: ListView.builder(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   itemCount: _items.length,
@@ -2815,43 +3451,88 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final draft = language.draft;
     return Scaffold(
       appBar: AppBar(title: Text(t('設置','Settings'))),
-      body: Stack(children: [ListView(
-        children: [
-          ListTile(title: Text(t('語言','Languages')),
-            subtitle: Text((draft ?? language.english) ? 'English' : '繁體中文'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() => language.draft = language.english)),
-          ListTile(
-            title: Text(t('新手指南 / 常見問題', 'Guide and FAQs')),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).pushNamed('/guide'),
-          ),
-          ListTile(
-            title: Text(t('關於 Coupon GO!', 'About Coupon GO!')),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const CouponGoAboutScreen(),
-            )),
-          ),
-          if (widget.api.isLoggedIn && !publicTrial) ...[
-            const Divider(),
-            ListTile(
-              title: Text(t('登出', 'Log out'),
-                  style: const TextStyle(color: CgColors.primary)),
-              onTap: () async {
-                await widget.api.clearToken();
-                if (mounted) widget.onLogout();
-              },
+      body: Stack(children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView(
+              padding: const EdgeInsets.all(14),
+              children: [
+                Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: CgColors.cardBorder),
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                          leading: const Icon(Icons.language_outlined,
+                              color: CgColors.primary),
+                          title: Text(t('語言', 'Languages')),
+                          subtitle: Text((draft ?? language.english)
+                              ? 'English'
+                              : '繁體中文'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () =>
+                              setState(() => language.draft = language.english)),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.help_outline,
+                            color: CgColors.primary),
+                        title: Text(t('新手指南 / 常見問題', 'Guide and FAQs')),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).pushNamed('/guide'),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.info_outline,
+                            color: CgColors.primary),
+                        title: Text(t('關於 Coupon GO!', 'About Coupon GO!')),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                                builder: (_) => const CouponGoAboutScreen())),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.api.isLoggedIn && !publicTrial) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: CgColors.cardBorder),
+                    ),
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.logout,
+                              color: CgColors.primary),
+                          title: Text(t('登出', 'Log out'),
+                              style: const TextStyle(color: CgColors.primary)),
+                          onTap: () async {
+                            await widget.api.clearToken();
+                            if (mounted) widget.onLogout();
+                          },
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: Icon(Icons.delete_outline,
+                              color: Theme.of(context).colorScheme.error),
+                          title: Text(t('刪除帳戶', 'Delete account'),
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error)),
+                          enabled: !_deleting,
+                          onTap: _deleting ? null : _deleteAccount,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ),
-            ListTile(
-              title: Text(t('刪除帳戶', 'Delete account'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              enabled: !_deleting,
-              onTap: _deleting ? null : _deleteAccount,
-            ),
-          ],
-        ],
-      ),
+          ),
+        ),
       if (draft != null) ...[
         ModalBarrier(color: Colors.black38, dismissible: true,
           onDismiss: () => setState(() => language.draft = null)),
@@ -2880,14 +3561,27 @@ class CouponGoAboutScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('關於 Coupon GO!', 'About Coupon GO!'))),
-        body: ListView(
-          children: [
-            ListTile(
-              title: Text(context.tr('開源授權', 'Open source licenses')),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showLicensePage(context: context, applicationName: 'Coupon GO!'),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView(
+              padding: const EdgeInsets.all(14),
+              children: [
+                Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: CgColors.cardBorder),
+                  ),
+                  child: ListTile(
+                    title: Text(context.tr('開源授權', 'Open source licenses')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showLicensePage(
+                        context: context, applicationName: 'Coupon GO!'),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       );
 }
@@ -2949,44 +3643,94 @@ class GuideScreen extends StatelessWidget {
 
   Widget _guide(BuildContext context, AppConfig rules) => Scaffold(
         appBar: AppBar(title: Text(context.tr('新手指南 / 常見問題', 'Guide and FAQs'))),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(context.tr('消費三步', 'Three steps to use an offer'),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            ListTile(
-              leading: const Icon(Icons.search),
-              title: Text(context.tr('1. 搜尋或瀏覽優惠券', '1. Find a coupon')),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: CgColors.cardBorder),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(context.tr('消費三步', 'Three steps to use an offer'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 16)),
+                        const SizedBox(height: 4),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.search,
+                              color: CgColors.primary),
+                          title: Text(context.tr('1. 搜尋或瀏覽優惠券', '1. Find a coupon')),
+                        ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.local_offer,
+                              color: CgColors.primary),
+                          title: Text(context.tr('2. 領取存入 Q Wallet', '2. Claim it in Q Wallet')),
+                        ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.qr_code,
+                              color: CgColors.primary),
+                          title: Text(context.tr('3. 到店出示 QR 碼核銷', '3. Show the QR code in store')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(context.tr('常見問題', 'FAQs'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 16)),
+                const SizedBox(height: 8),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: CgColors.cardBorder),
+                  ),
+                  child: Column(
+                    children: [
+                      for (final item in _faqs)
+                        ExpansionTile(
+                          title: Text(context.tr(item.$1, item.$2),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          children: [
+                            ListTile(title: Text(context.tr(item.$3, item.$4))),
+                            if (item == _faqs[2]) ...[
+                              if (rules.pointsClaim case final points?)
+                                ListTile(
+                                    title: Text(context.tr('領券 +$points 積分',
+                                        'Claiming a coupon: +$points points'))),
+                              if (rules.pointsRedeem case final points?)
+                                ListTile(
+                                    title: Text(context.tr('核銷 +$points 積分',
+                                        'Redeeming a coupon: +$points points'))),
+                              if (rules.pointsReview case final points?)
+                                ListTile(
+                                    title: Text(context.tr('合資格評價 +$points 積分',
+                                        'Eligible review: +$points points'))),
+                            ],
+                            if (item == _faqs[3] && rules.qrTtlSeconds != null)
+                              ListTile(
+                                  title: Text(
+                                      _qrLifetime(context, rules.qrTtlSeconds!))),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.local_offer),
-              title: Text(context.tr('2. 領取存入 Q Wallet', '2. Claim it in Q Wallet')),
-            ),
-            ListTile(
-              leading: const Icon(Icons.qr_code),
-              title: Text(context.tr('3. 到店出示 QR 碼核銷', '3. Show the QR code in store')),
-            ),
-            const SizedBox(height: 8),
-            Text(context.tr('常見問題', 'FAQs'),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            for (final item in _faqs)
-              ExpansionTile(
-                title: Text(context.tr(item.$1, item.$2)),
-                children: [
-                  ListTile(title: Text(context.tr(item.$3, item.$4))),
-                  if (item == _faqs[2]) ...[
-                    if (rules.pointsClaim case final points?)
-                      ListTile(title: Text(context.tr('領券 +$points 積分', 'Claiming a coupon: +$points points'))),
-                    if (rules.pointsRedeem case final points?)
-                      ListTile(title: Text(context.tr('核銷 +$points 積分', 'Redeeming a coupon: +$points points'))),
-                    if (rules.pointsReview case final points?)
-                      ListTile(title: Text(context.tr('合資格評價 +$points 積分', 'Eligible review: +$points points'))),
-                  ],
-                  if (item == _faqs[3] && rules.qrTtlSeconds != null)
-                    ListTile(title: Text(_qrLifetime(context, rules.qrTtlSeconds!))),
-                ],
-              ),
-          ],
+          ),
         ),
       );
 }

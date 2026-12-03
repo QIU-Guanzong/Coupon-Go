@@ -83,7 +83,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                     8, MediaQuery.paddingOf(context).top + 4, 14, 18),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 920),
+                    constraints: const BoxConstraints(maxWidth: 880),
                     child: Column(
                       children: [
                         Row(
@@ -173,7 +173,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
             SliverToBoxAdapter(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 920),
+                  constraints: const BoxConstraints(maxWidth: 880),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
                     child: Row(
@@ -228,7 +228,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                     final card = list[index];
                     return Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 920),
+                        constraints: const BoxConstraints(maxWidth: 880),
                         child: _StampCardSummary(
                           card: card,
                           onTap: () =>
@@ -243,7 +243,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
             SliverToBoxAdapter(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 920),
+                  constraints: const BoxConstraints(maxWidth: 880),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                     child: InkWell(
@@ -621,7 +621,7 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: const BoxConstraints(maxWidth: 880),
           child: ListView(
             padding: const EdgeInsets.only(bottom: 96),
         children: [
@@ -798,7 +798,7 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920),
+            constraints: const BoxConstraints(maxWidth: 880),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: SizedBox(

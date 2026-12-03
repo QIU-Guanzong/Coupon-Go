@@ -866,94 +866,100 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ],
         ),
-        child: BottomNavigationBar(
-          currentIndex: _index,
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: Colors.white,
-          elevation: 0,
-          selectedItemColor: CgColors.primary,
-          unselectedItemColor: CgColors.textSecondary,
-          selectedFontSize: 12,
-          unselectedFontSize: 11,
-          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
-          onTap: (i) async {
-            if (i == 2) {
-              _openDiscovery();
-              return;
-            }
-            _selectCustomerTab(i);
-          },
-          items: [
-            BottomNavigationBarItem(
-              icon: const _NavVectorIcon(
-                  kind: _NavIconKind.home,
-                  color: CgColors.textSecondary,
-                  active: false),
-              activeIcon: const _NavVectorIcon(
-                  kind: _NavIconKind.home,
-                  color: CgColors.primary,
-                  active: true),
-              label: context.tr('主頁', 'Home'),
-            ),
-            BottomNavigationBarItem(
-              icon: const _NavVectorIcon(
-                  kind: _NavIconKind.heart,
-                  color: CgColors.textSecondary,
-                  active: false),
-              activeIcon: const _NavVectorIcon(
-                  kind: _NavIconKind.heart,
-                  color: CgColors.primary,
-                  active: true),
-              label: context.tr('收藏', 'Collect'),
-            ),
-            BottomNavigationBarItem(
-              icon: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: CgColors.primary,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: CgColors.primary.withValues(alpha: 0.28),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: BottomNavigationBar(
+              currentIndex: _index,
+              type: BottomNavigationBarType.fixed,
+              backgroundColor: Colors.white,
+              elevation: 0,
+              selectedItemColor: CgColors.primary,
+              unselectedItemColor: CgColors.textSecondary,
+              selectedFontSize: 12,
+              unselectedFontSize: 11,
+              selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
+              onTap: (i) async {
+                if (i == 2) {
+                  _openDiscovery();
+                  return;
+                }
+                _selectCustomerTab(i);
+              },
+              items: [
+                BottomNavigationBarItem(
+                  icon: const _NavVectorIcon(
+                      kind: _NavIconKind.home,
+                      color: CgColors.textSecondary,
+                      active: false),
+                  activeIcon: const _NavVectorIcon(
+                      kind: _NavIconKind.home,
+                      color: CgColors.primary,
+                      active: true),
+                  label: context.tr('主頁', 'Home'),
+                ),
+                BottomNavigationBarItem(
+                  icon: const _NavVectorIcon(
+                      kind: _NavIconKind.heart,
+                      color: CgColors.textSecondary,
+                      active: false),
+                  activeIcon: const _NavVectorIcon(
+                      kind: _NavIconKind.heart,
+                      color: CgColors.primary,
+                      active: true),
+                  label: context.tr('收藏', 'Collect'),
+                ),
+                BottomNavigationBarItem(
+                  icon: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: CgColors.primary,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: CgColors.primary.withValues(alpha: 0.28),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                  ],
+                    alignment: Alignment.center,
+                    child: const _NavVectorIcon(
+                      kind: _NavIconKind.discover,
+                      color: Colors.white,
+                      active: true,
+                      size: 19,
+                    ),
+                  ),
+                  label: context.tr('發現', 'Discover'),
                 ),
-                alignment: Alignment.center,
-                child: const _NavVectorIcon(
-                  kind: _NavIconKind.discover,
-                  color: Colors.white,
-                  active: true,
-                  size: 19,
+                BottomNavigationBarItem(
+                  icon: const _NavVectorIcon(
+                      kind: _NavIconKind.ticket,
+                      color: CgColors.textSecondary,
+                      active: false),
+                  activeIcon: const _NavVectorIcon(
+                      kind: _NavIconKind.ticket,
+                      color: CgColors.primary,
+                      active: true),
+                  label: context.tr('用券', 'Use coupons'),
                 ),
-              ),
-              label: context.tr('發現', 'Discover'),
+                BottomNavigationBarItem(
+                  icon: const _NavVectorIcon(
+                      kind: _NavIconKind.wallet,
+                      color: CgColors.textSecondary,
+                      active: false),
+                  activeIcon: const _NavVectorIcon(
+                      kind: _NavIconKind.wallet,
+                      color: CgColors.primary,
+                      active: true),
+                  label: context.tr('我的', 'Me'),
+                ),
+              ],
             ),
-            BottomNavigationBarItem(
-              icon: const _NavVectorIcon(
-                  kind: _NavIconKind.ticket,
-                  color: CgColors.textSecondary,
-                  active: false),
-              activeIcon: const _NavVectorIcon(
-                  kind: _NavIconKind.ticket,
-                  color: CgColors.primary,
-                  active: true),
-              label: context.tr('用券', 'Use coupons'),
-            ),
-            BottomNavigationBarItem(
-              icon: const _NavVectorIcon(
-                  kind: _NavIconKind.wallet,
-                  color: CgColors.textSecondary,
-                  active: false),
-              activeIcon: const _NavVectorIcon(
-                  kind: _NavIconKind.wallet,
-                  color: CgColors.primary,
-                  active: true),
-              label: context.tr('我的', 'Me'),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1439,17 +1445,122 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       );
     }
 
+    final wide = MediaQuery.sizeOf(context).width >= 620;
+    final topPad = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('收藏', 'Favorites'))),
+      backgroundColor: CgColors.pageBg,
       body: RefreshIndicator(
         onRefresh: _load,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
+            constraints: const BoxConstraints(maxWidth: 880),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+              padding: const EdgeInsets.only(bottom: 24),
               children: [
+                Container(
+                  margin: wide
+                      ? const EdgeInsets.fromLTRB(12, 10, 12, 0)
+                      : EdgeInsets.zero,
+                  padding: EdgeInsets.fromLTRB(
+                      16, (wide ? 14 : 12 + topPad), 16, 14),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFB31B1B), Color(0xFFD63228)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: wide
+                        ? BorderRadius.circular(20)
+                        : const BorderRadius.vertical(
+                            bottom: Radius.circular(20)),
+                    boxShadow: wide
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.08),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.favorite_rounded,
+                            color: Colors.white, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              context.tr('收藏', 'Favorites'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (!widget.guest)
+                              Text(
+                                context.tr(
+                                  '優惠券 ${_coupons.length} · 常去商戶 ${_shops.length}',
+                                  '${_coupons.length} coupons · ${_shops.length} stores',
+                                ),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => Navigator.of(context).pushNamed('/nearby'),
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                context.tr('附近好店', 'Nearby'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.chevron_right,
+                                  size: 15, color: Colors.white),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                 if (_hasError)
                   Card(
                     child: ListTile(
@@ -1652,6 +1763,23 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       ),
                     ),
                 ],
+                if (!widget.guest &&
+                    !_loading &&
+                    !_hasError &&
+                    _coupons.isEmpty &&
+                    _shops.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          Navigator.of(context).pushNamed('/packages'),
+                      icon: const Icon(Icons.local_offer_outlined, size: 17),
+                      label: Text(context.tr('去逛熱門優惠', 'Browse hot deals')),
+                    ),
+                  ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

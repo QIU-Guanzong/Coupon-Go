@@ -1626,7 +1626,7 @@ class _SearchScreenState extends State<SearchScreen> {
       )),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 860),
+          constraints: const BoxConstraints(maxWidth: 880),
           child: _query.isEmpty
               ? ListView(padding: const EdgeInsets.all(16), children: [
                   ListenableBuilder(
@@ -2093,7 +2093,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                   child: Center(
                     heightFactor: 1,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 820),
+                      constraints: const BoxConstraints(maxWidth: 880),
                       child: SizedBox(
                         width: double.infinity,
                         child: ElevatedButton(
@@ -2130,7 +2130,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
+          constraints: const BoxConstraints(maxWidth: 880),
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -2515,7 +2515,7 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 920),
+                constraints: const BoxConstraints(maxWidth: 880),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -3094,7 +3094,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
         body: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
+            constraints: const BoxConstraints(maxWidth: 880),
             child: TabBarView(children: [
               RefreshIndicator(
                 onRefresh: _loadShops,
@@ -3166,11 +3166,20 @@ class LimitedTimeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('限時','Limited Time'))),
-      body: Column(children: [
-        _LimitedBargainPreview(api: api),
-        _LimitedNotification(key: ValueKey(api.isLoggedIn), api: api),
-        Expanded(child: CouponResults(api: api, load: api.limitedTime, onOpenCoupon: onOpenCoupon)),
-      ]),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: Column(children: [
+            _LimitedBargainPreview(api: api),
+            _LimitedNotification(key: ValueKey(api.isLoggedIn), api: api),
+            Expanded(
+                child: CouponResults(
+                    api: api,
+                    load: api.limitedTime,
+                    onOpenCoupon: onOpenCoupon)),
+          ]),
+        ),
+      ),
     );
   }
 }

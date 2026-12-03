@@ -595,7 +595,9 @@ class _QBotScreenState extends State<QBotScreen> {
       }
       if (!mounted ||
           generation != _conversation ||
-          session != widget.api.sessionRevision) return;
+          session != widget.api.sessionRevision) {
+        return;
+      }
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     } catch (_) {
       if (mounted && generation == _conversation) {
@@ -676,7 +678,7 @@ class _QBotScreenState extends State<QBotScreen> {
       body: SafeArea(
           child: Center(
               child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
+                  constraints: const BoxConstraints(maxWidth: 880),
                   child: Column(children: [
                     Expanded(
                         child: ListView(

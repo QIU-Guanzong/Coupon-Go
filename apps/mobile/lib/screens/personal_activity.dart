@@ -161,18 +161,40 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
         if (rows.isEmpty) {
           return Center(child: Text(context.tr('暫時沒有瀏覽記錄。', 'No recently viewed items.')));
         }
-        return ListView.builder(
-          itemCount: rows.length,
-          itemBuilder: (_, index) {
-            final row = rows[index];
-            return ListTile(
-              leading: Icon(row.kind == VisitKind.coupon
-                  ? Icons.local_offer_outlined : Icons.storefront_outlined),
-              title: Text(row.name),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _opening ? null : () => _open(row),
-            );
-          },
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: rows.length,
+              itemBuilder: (_, index) {
+                final row = rows[index];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: CgColors.cardBorder),
+                  ),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0xFFFFF1F1),
+                      child: Icon(
+                        row.kind == VisitKind.coupon
+                            ? Icons.local_offer_outlined
+                            : Icons.storefront_outlined,
+                        color: CgColors.primary,
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(row.name,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _opening ? null : () => _open(row),
+                  ),
+                );
+              },
+            ),
+          ),
         );
       },
     ),
@@ -237,35 +259,110 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
                 ? Center(child: Text(context.tr('暫時沒有評價。', 'No reviews yet.')))
                 : RefreshIndicator(
                     onRefresh: _load,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.all(CgTheme.pageInset),
-                      itemCount: _reviews!.length,
-                      separatorBuilder: (_, __) => const Divider(),
-                      itemBuilder: (_, index) {
-                        final row = _reviews![index];
-                        final date = DateTime.tryParse('${row['created_at'] ?? ''}')?.toLocal();
-                        final score = row['overall'];
-                        final content = row['content'];
-                        final reply = row['reply_text'];
-                        return ListTile(
-                          title: Text(row['shop_name'] is String
-                              ? row['shop_name'] as String
-                              : context.tr('商店', 'Shop')),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (score is num && score >= 1 && score <= 5)
-                                Text(context.tr('$score / 5 分', '$score / 5')),
-                              if (date != null)
-                                Text(MaterialLocalizations.of(context).formatShortDate(date)),
-                              if (content is String && content.isNotEmpty) Text(content),
-                              if (reply is String && reply.isNotEmpty) Text(
-                                context.tr('商戶回覆：$reply', 'Merchant reply: $reply'),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 880),
+                        child: ListView.builder(
+                          padding: const EdgeInsets.all(CgTheme.pageInset),
+                          itemCount: _reviews!.length,
+                          itemBuilder: (_, index) {
+                            final row = _reviews![index];
+                            final date =
+                                DateTime.tryParse('${row['created_at'] ?? ''}')
+                                    ?.toLocal();
+                            final score = row['overall'];
+                            final content = row['content'];
+                            final reply = row['reply_text'];
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side:
+                                    const BorderSide(color: CgColors.cardBorder),
                               ),
-                            ],
-                          ),
-                        );
-                      },
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.storefront_outlined,
+                                            size: 18, color: CgColors.primary),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            row['shop_name'] is String
+                                                ? row['shop_name'] as String
+                                                : context.tr('商店', 'Shop'),
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 15),
+                                          ),
+                                        ),
+                                        if (score is num &&
+                                            score >= 1 &&
+                                            score <= 5)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF8E1),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              context.tr(
+                                                  '$score / 5 分', '$score / 5'),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12,
+                                                color: Color(0xFF8A5300),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    if (date != null) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        MaterialLocalizations.of(context)
+                                            .formatShortDate(date),
+                                        style: const TextStyle(
+                                            color: CgColors.textSecondary,
+                                            fontSize: 12),
+                                      ),
+                                    ],
+                                    if (content is String &&
+                                        content.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Text(content),
+                                    ],
+                                    if (reply is String &&
+                                        reply.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFAF6F5),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          context.tr('商戶回覆：$reply',
+                                              'Merchant reply: $reply'),
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ),
   );

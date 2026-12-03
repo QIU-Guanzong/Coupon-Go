@@ -257,7 +257,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       appBar: AppBar(title: Text(t('附近商戶', 'Nearby shops'))),
       body: Center(
           child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
+              constraints: const BoxConstraints(maxWidth: 880),
               child: Column(
                 children: [
                   Padding(

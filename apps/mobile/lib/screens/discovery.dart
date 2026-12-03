@@ -89,7 +89,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1080),
+              constraints: const BoxConstraints(maxWidth: 880),
               child: Wrap(
                 alignment: WrapAlignment.spaceEvenly,
                 spacing: 8,
@@ -132,7 +132,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1080),
+                constraints: const BoxConstraints(maxWidth: 880),
                 child: Row(
                   children: [
                     Expanded(
@@ -230,7 +230,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           Expanded(
               child: Center(
                   child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1080),
+                      constraints: const BoxConstraints(maxWidth: 880),
                       child: CouponResults(
                           key: ValueKey((area, category)),
                           api: widget.api,
@@ -361,22 +361,46 @@ class BranchResults extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('分店', 'Branches'))),
-        body: RequestView(
-            load: () =>
-                api.get('/get-nearest-branchs', query: {'shop_id': '$shopId'}),
-            content: (data) => ListView(children: [
-                  ListTile(title: Text(keyword)),
-                  if ((data['branches'] as List).isEmpty)
-                    Center(
-                        child: Text(context.tr('找不到分店', 'No branches found'))),
-                  for (final row in data['branches'])
-                    OfferBranchTile(
-                      api: api,
-                      branch: OfferBranch.fromJson(row),
-                      openShop: openShop,
-                      onOpenCoupon: onOpenCoupon,
-                    ),
-                ])),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: RequestView(
+                load: () => api
+                    .get('/get-nearest-branchs', query: {'shop_id': '$shopId'}),
+                content: (data) => ListView(
+                      padding: const EdgeInsets.all(14),
+                      children: [
+                        ListTile(
+                          title: Text(keyword,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                        if ((data['branches'] as List).isEmpty)
+                          Center(
+                              child: Text(
+                                  context.tr('找不到分店', 'No branches found'))),
+                        for (final row in data['branches'])
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: CgColors.cardBorder),
+                            ),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              child: OfferBranchTile(
+                                api: api,
+                                branch: OfferBranch.fromJson(row),
+                                openShop: openShop,
+                                onOpenCoupon: onOpenCoupon,
+                              ),
+                            ),
+                          ),
+                      ],
+                    )),
+          ),
+        ),
       );
 }
 
@@ -463,55 +487,135 @@ class BranchOffersScreen extends StatelessWidget {
             final packages = (details['packages'] as List? ?? const [])
                 .whereType<Map<String, dynamic>>()
                 .map(Package.fromJson).toList();
-            return ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                if (address.isNotEmpty || phone.isNotEmpty)
-                  ListTile(
-                    title: Text(address.isEmpty ? phone : address),
-                    subtitle: address.isNotEmpty && phone.isNotEmpty
-                        ? Text(phone) : null,
-                    trailing: map != null
-                        ? IconButton(
-                            tooltip: context.tr('地圖導航', 'Directions'),
-                            icon: const Icon(Icons.directions_outlined),
-                            onPressed: () => openShopMap(context, map),
-                          ) : null,
-                  ),
-                if (openShop != null)
-                  ListTile(
-                    leading: const Icon(Icons.storefront),
-                    title: Text(context.tr('商戶詳情及優惠', 'Merchant details and offers')),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: openShop,
-                  ),
-                if (coupons.isEmpty && packages.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Text(context.tr('此分店暫時沒有可用優惠。',
-                        'This branch has no available offers right now.')),
-                  ),
-                if (coupons.isNotEmpty)
-                  SectionHeader(title: context.tr('此分店優惠券', 'Coupons at this branch')),
-                for (final coupon in coupons)
-                  CouponCard(
-                    coupon: coupon,
-                    compact: true,
-                    branchName: branch.name,
-                    onTap: () => onOpenCoupon(coupon),
-                  ),
-                if (packages.isNotEmpty)
-                  SectionHeader(title: context.tr('此分店套餐', 'Packages at this branch')),
-                for (final package in packages)
-                  ListTile(
-                    title: Text(package.name),
-                    subtitle: Text(formatHkd(package.packagePrice)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => PackageDetailScreen(api: api, packageId: package.id),
-                    )),
-                  ),
-              ],
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 10),
+                  children: [
+                    if (address.isNotEmpty || phone.isNotEmpty)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: CgColors.cardBorder),
+                        ),
+                        child: ListTile(
+                          title: Text(address.isEmpty ? phone : address),
+                          subtitle: address.isNotEmpty && phone.isNotEmpty
+                              ? Text(phone)
+                              : null,
+                          trailing: map != null
+                              ? IconButton(
+                                  tooltip: context.tr('地圖導航', 'Directions'),
+                                  icon: const Icon(Icons.directions_outlined,
+                                      color: CgColors.primary),
+                                  onPressed: () => openShopMap(context, map),
+                                )
+                              : null,
+                        ),
+                      ),
+                    if (openShop != null)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: CgColors.cardBorder),
+                        ),
+                        child: ListTile(
+                          leading: const Icon(Icons.storefront,
+                              color: CgColors.primary),
+                          title: Text(
+                              context.tr('商戶詳情及優惠', 'Merchant details and offers'),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: openShop,
+                        ),
+                      ),
+                    if (coupons.isEmpty && packages.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
+                        child: Text(context.tr('此分店暫時沒有可用優惠。',
+                            'This branch has no available offers right now.')),
+                      ),
+                    if (coupons.isNotEmpty)
+                      SectionHeader(
+                          title:
+                              context.tr('此分店優惠券', 'Coupons at this branch')),
+                    for (final coupon in coupons)
+                      CouponCard(
+                        coupon: coupon,
+                        compact: true,
+                        branchName: branch.name,
+                        onTap: () => onOpenCoupon(coupon),
+                      ),
+                    if (packages.isNotEmpty)
+                      SectionHeader(
+                          title:
+                              context.tr('此分店套餐', 'Packages at this branch')),
+                    for (final package in packages)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: CgColors.cardBorder),
+                        ),
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) => PackageDetailScreen(
+                                      api: api, packageId: package.id))),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: SizedBox(
+                                    width: 64,
+                                    height: 58,
+                                    child: CatalogPhoto(url: package.image),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(package.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14.5)),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${formatHkd(package.packagePrice)}'
+                                        '${package.personCount > 0 ? ' · 人均 HK\$${(package.packagePrice / package.personCount).round()}/位' : ''}',
+                                        style: const TextStyle(
+                                          color: CgColors.primary,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right,
+                                    color: CgColors.textSecondary),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             );
           },
         ),

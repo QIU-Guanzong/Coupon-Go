@@ -314,7 +314,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     8, MediaQuery.paddingOf(context).top + 4, 8, 18),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 980),
+                    constraints: const BoxConstraints(maxWidth: 880),
                     child: Column(
                       children: [
                     Row(
@@ -548,7 +548,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
             SliverToBoxAdapter(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 980),
+                  constraints: const BoxConstraints(maxWidth: 880),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
                     child: Column(
@@ -714,7 +714,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
             else
               SliverLayoutBuilder(
                 builder: (context, constraints) {
-                  final hPad = ((constraints.crossAxisExtent - 980) / 2)
+                  final hPad = ((constraints.crossAxisExtent - 880) / 2)
                       .clamp(14.0, double.infinity);
                   final usable = constraints.crossAxisExtent - hPad * 2;
                   final cols = usable >= 700 ? 3 : 2;

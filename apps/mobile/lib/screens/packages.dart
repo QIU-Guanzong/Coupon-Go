@@ -424,7 +424,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                 child: Center(
                   heightFactor: 1,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1040),
+                    constraints: const BoxConstraints(maxWidth: 880),
                     child: Row(
                       children: [
                         Container(
@@ -511,7 +511,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                       onRefresh: _load,
                       child: Center(
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1040),
+                          constraints: const BoxConstraints(maxWidth: 880),
                           child: Column(
                             children: [
                               Padding(
@@ -1320,7 +1320,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860),
+            constraints: const BoxConstraints(maxWidth: 880),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2403,6 +2403,58 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
     }
   }
 
+  bool _canUseOrderVoucher(PackageOrder o) =>
+      o.paymentStatus == 'paid' &&
+      o.refundStatus == 'none' &&
+      !o.voucherRedeemed &&
+      o.walletStatus != 3;
+
+  Future<void> _useOrderVoucher(PackageOrder o) async {
+    final api = widget.api;
+    if (o.quantity == 1 && (o.walletItemId ?? 0) > 0 && !o.walletNeedsReview) {
+      final item = WalletItem.fromJson({
+        'id': o.walletItemId,
+        'coupon_name': o.packageName,
+        'shop_name': o.shopName,
+        'status': 1,
+      });
+      await openWalletCouponQr(context, api, item);
+      if (mounted) _load();
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (routeContext) => Scaffold(
+        appBar: AppBar(title: Text(routeContext.tr('訂單優惠券', 'Order vouchers'))),
+        body: WalletScreen(
+          api: api,
+          focusOrderId: o.id,
+          onShowQr: (item) => openWalletCouponQr(routeContext, api, item),
+        ),
+      ),
+    ));
+    if (mounted) _load();
+  }
+
+  Color _statusBg(PackageOrder o) {
+    if (o.refundStatus == 'refunded') return const Color(0xFFF2F2F2);
+    if (o.refundStatus == 'requested') return const Color(0xFFFFF4E0);
+    if (o.paymentStatus == 'paid' && o.walletStatus != 3) {
+      return const Color(0xFFE8F5E9);
+    }
+    if (o.paymentStatus == 'pending') return const Color(0xFFFFF4E0);
+    return const Color(0xFFF2F2F2);
+  }
+
+  Color _statusFg(PackageOrder o) {
+    if (o.refundStatus == 'refunded') return CgColors.textSecondary;
+    if (o.refundStatus == 'requested') return const Color(0xFF8A5300);
+    if (o.paymentStatus == 'paid' && o.walletStatus != 3) {
+      return CgColors.success;
+    }
+    if (o.paymentStatus == 'pending') return const Color(0xFF8A5300);
+    return CgColors.textSecondary;
+  }
+
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
@@ -2443,93 +2495,215 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                       }
                       return RefreshIndicator(
                         onRefresh: _load,
-                        child: ListView.builder(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: orders.length,
-                          itemBuilder: (_, i) {
-                            final o = orders[i];
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              child: InkWell(
-                                onTap: () => Navigator.of(context)
-                                    .push(MaterialPageRoute(
-                                        builder: (_) => OrderDetailScreen(
-                                            api: widget.api, orderId: o.id)))
-                                    .then((_) => _load()),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(o.packageName,
-                                                style: const TextStyle(
-                                                    fontWeight:
-                                                        FontWeight.bold)),
-                                          ),
-                                          Chip(label: Text(_statusLabel(context, o))),
-                                        ],
-                                      ),
-                                      Text(o.demoPayment
-                                          ? '${o.shopName} · ${formatHkd(o.amount)}'
-                                          : '${o.shopName} · ${o.paymentMethodText} · ${formatHkd(o.amount)}'),
-                                      if (o.refundStatus != 'none')
-                                        Text(
-                                            '${context.tr('退款狀態：${o.refundStatusText}', 'Refund: ${o.refundStatusEnglishText}')}'
-                                            '${o.refundAmount > 0 ? ' · ${formatHkd(o.refundAmount)}' : ''}',
-                                            style: const TextStyle(
-                                                color: CgColors.primary)),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 8,
-                                        children: [
-                                          if (o.canPay)
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(88, 44)),
-                                              onPressed: () => _pay(o),
-                                              child: Text(o.demoPayment
-                                                  ? context.tr('確認訂單', 'Confirm order')
-                                                  : context.tr('前往付款', 'Continue to checkout')),
-                                            ),
-                                          if (o.canPay)
-                                            OutlinedButton(
-                                              style: OutlinedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(88, 44)),
-                                              onPressed: () => _act(() =>
-                                                  widget.api
-                                                      .cancelOrder(o.id)),
-                                              child: const Text('取消訂單'),
-                                            ),
-                                          if (o.canRetry)
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(88, 44)),
-                                              onPressed: () => _retry(o),
-                                              child: const Text('重新支付'),
-                                            ),
-                                          if (o.canRefund)
-                                            OutlinedButton(
-                                              style: OutlinedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(88, 44)),
-                                              onPressed: () => _refund(o),
-                                              child: const Text('申請退款'),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 880),
+                            child: ListView.builder(
+                              padding: const EdgeInsets.all(12),
+                              itemCount: orders.length,
+                              itemBuilder: (_, i) {
+                                final o = orders[i];
+                                final canUse = _canUseOrderVoucher(o);
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  clipBehavior: Clip.antiAlias,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: const BorderSide(
+                                        color: CgColors.cardBorder),
                                   ),
-                                ),
-                              ),
-                            );
-                          },
+                                  child: InkWell(
+                                    onTap: () => Navigator.of(context)
+                                        .push(MaterialPageRoute(
+                                            builder: (_) => OrderDetailScreen(
+                                                api: widget.api,
+                                                orderId: o.id)))
+                                        .then((_) => _load()),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              const Icon(
+                                                  Icons.storefront_outlined,
+                                                  size: 16,
+                                                  color:
+                                                      CgColors.textSecondary),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  o.shopName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color:
+                                                        CgColors.textSecondary,
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: _statusBg(o),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                                child: Text(
+                                                  _statusLabel(context, o),
+                                                  style: TextStyle(
+                                                    color: _statusFg(o),
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  o.packageName,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 16,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                formatHkd(o.amount),
+                                                style: const TextStyle(
+                                                  color: CgColors.primary,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 16,
+                                                  fontFeatures: [
+                                                    FontFeature.tabularFigures()
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            o.demoPayment
+                                                ? '${o.shopName} · ${formatHkd(o.amount)}'
+                                                : '${o.shopName} · ${o.paymentMethodText} · ${formatHkd(o.amount)}',
+                                            style: const TextStyle(
+                                              color: CgColors.textSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                          if (o.refundStatus != 'none') ...[
+                                            const SizedBox(height: 4),
+                                            Text(
+                                                '${context.tr('退款狀態：${o.refundStatusText}', 'Refund: ${o.refundStatusEnglishText}')}'
+                                                '${o.refundAmount > 0 ? ' · ${formatHkd(o.refundAmount)}' : ''}',
+                                                style: const TextStyle(
+                                                    color: CgColors.primary,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 12.5)),
+                                          ],
+                                          if (canUse ||
+                                              o.canPay ||
+                                              o.canRetry ||
+                                              o.canRefund) ...[
+                                            const SizedBox(height: 10),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 8,
+                                              children: [
+                                                if (canUse)
+                                                  ElevatedButton.icon(
+                                                    style: ElevatedButton
+                                                        .styleFrom(
+                                                      minimumSize:
+                                                          const Size(96, 42),
+                                                      shape:
+                                                          RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(21),
+                                                      ),
+                                                    ),
+                                                    onPressed: () =>
+                                                        _useOrderVoucher(o),
+                                                    icon: const Icon(
+                                                        Icons.qr_code_2_rounded,
+                                                        size: 17),
+                                                    label: Text(context.tr(
+                                                        '去用券', 'Use voucher')),
+                                                  ),
+                                                if (o.canPay)
+                                                  ElevatedButton(
+                                                    style: ElevatedButton
+                                                        .styleFrom(
+                                                            minimumSize:
+                                                                const Size(
+                                                                    88, 44)),
+                                                    onPressed: () => _pay(o),
+                                                    child: Text(o.demoPayment
+                                                        ? context.tr('確認訂單',
+                                                            'Confirm order')
+                                                        : context.tr('前往付款',
+                                                            'Continue to checkout')),
+                                                  ),
+                                                if (o.canPay)
+                                                  OutlinedButton(
+                                                    style: OutlinedButton
+                                                        .styleFrom(
+                                                            minimumSize:
+                                                                const Size(
+                                                                    88, 44)),
+                                                    onPressed: () => _act(() =>
+                                                        widget.api
+                                                            .cancelOrder(o.id)),
+                                                    child: const Text('取消訂單'),
+                                                  ),
+                                                if (o.canRetry)
+                                                  ElevatedButton(
+                                                    style: ElevatedButton
+                                                        .styleFrom(
+                                                            minimumSize:
+                                                                const Size(
+                                                                    88, 44)),
+                                                    onPressed: () => _retry(o),
+                                                    child: const Text('重新支付'),
+                                                  ),
+                                                if (o.canRefund)
+                                                  OutlinedButton(
+                                                    style: OutlinedButton
+                                                        .styleFrom(
+                                                            minimumSize:
+                                                                const Size(
+                                                                    88, 42)),
+                                                    onPressed: () => _refund(o),
+                                                    child: const Text('申請退款'),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                       );
                     }),
@@ -2653,67 +2827,192 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
       );
     }
     final showRefundEta = o.refundStatus == 'refunded';
+    final canUseVoucher = o.paymentStatus == 'paid' &&
+        o.refundStatus == 'none' &&
+        !o.voucherRedeemed &&
+        o.walletStatus != 3;
+    Future<void> openVoucher() async {
+      final api = widget.api;
+      if (o.quantity == 1 && (o.walletItemId ?? 0) > 0 && !o.walletNeedsReview) {
+        final item = WalletItem.fromJson({
+          'id': o.walletItemId,
+          'coupon_name': o.packageName,
+          'shop_name': o.shopName,
+          'status': 1,
+        });
+        await openWalletCouponQr(context, api, item);
+        if (mounted) _load();
+        return;
+      }
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (routeContext) => Scaffold(
+          appBar:
+              AppBar(title: Text(routeContext.tr('訂單優惠券', 'Order vouchers'))),
+          body: WalletScreen(
+            api: api,
+            focusOrderId: o.id,
+            onShowQr: (item) => openWalletCouponQr(routeContext, api, item),
+          ),
+        ),
+      ));
+      if (mounted) _load();
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('訂單詳情')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(o.packageName,
-              style:
-                  const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text(o.shopName,
-              style: const TextStyle(color: CgColors.textSecondary)),
-          const SizedBox(height: 16),
-          _DetailRow(label: '訂單號', value: o.orderNoText),
-          if (!o.demoPayment)
-            _DetailRow(label: context.tr('付款方式', 'Payment method'), value: o.paymentMethodText),
-          _DetailRow(
-              label: o.demoPayment ? context.tr('確認時間', 'Confirmed at') : context.tr('付款時間', 'Payment time'),
-              value: o.paidAt != null
-                  ? formatDateTime(o.paidAt)
-                  : (o.paymentStatus == 'paid'
-                      ? formatDateTime(o.createdAt)
-                      : '—')),
-          _DetailRow(label: '下單時間', value: formatDateTime(o.createdAt)),
-          if (o.quantity > 1) _DetailRow(label: '數量', value: '${o.quantity} 份'),
-          _DetailRow(
-              label: '金額',
-              value: formatHkd(o.amount),
-              valueBold: true),
-          _DetailRow(label: o.demoPayment ? context.tr('確認狀態', 'Confirmation status') : context.tr('支付狀態', 'Payment status'),
-              value: context.tr(o.paymentStatusText, o.paymentStatusEnglishText)),
-          _DetailRow(label: context.tr('退款狀態', 'Refund status'),
-              value: context.tr(o.refundStatusText, o.refundStatusEnglishText)),
-          if (o.voucherStatusText.isNotEmpty)
-            _DetailRow(label: context.tr('套餐券', 'Package voucher'),
-                value: context.tr(o.voucherStatusText, o.voucherStatusEnglishText)),
-          if (o.latestRefundReason.isNotEmpty)
-            _DetailRow(label: context.tr('退款原因', 'Refund reason'),
-                value: o.latestRefundReason),
-          if (o.refundAmount > 0)
-            _DetailRow(label: '退款金額', value: formatHkd(o.refundAmount)),
-          if (showRefundEta)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(o.demoPayment
-                  ? context.tr('退款只更新訂單記錄，不會退回款項。', 'A refund only updates the order record; no money is returned.')
-                  : context.tr('退款已發起，入賬時間視付款機構而定。', 'The refund was initiated. Timing depends on the payment provider.'),
-                  style: const TextStyle(color: CgColors.textSecondary)),
-            ),
-          if (o.canRefund) ...[
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: OutlinedButton(
-                onPressed: _busy ? null : _refund,
-                child: Text(_busy ? context.tr('處理中…', 'Processing…') :
-                    context.tr('申請退款', 'Request a refund')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: CgColors.cardBorder),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(o.packageName,
+                          style: const TextStyle(
+                              fontSize: 20, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(o.shopName,
+                          style: const TextStyle(color: CgColors.textSecondary)),
+                      if (canUseVoucher) ...[
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(23),
+                              ),
+                            ),
+                            onPressed: openVoucher,
+                            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                            label: Text(
+                              context.tr('去用券', 'Use voucher'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 15),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ],
-        ],
+              const SizedBox(height: 12),
+              Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: CgColors.cardBorder),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                              child: _DetailRow(
+                                  label: '訂單號', value: o.orderNoText)),
+                          IconButton(
+                            tooltip: context.tr('複製訂單號', 'Copy order no.'),
+                            icon: const Icon(Icons.copy_rounded,
+                                size: 17, color: CgColors.textSecondary),
+                            onPressed: () {
+                              Clipboard.setData(
+                                  ClipboardData(text: o.orderNoText));
+                              showCgToast(
+                                  context,
+                                  context.tr(
+                                      '已複製訂單號', 'Order number copied'));
+                            },
+                          ),
+                        ],
+                      ),
+                      if (!o.demoPayment)
+                        _DetailRow(
+                            label: context.tr('付款方式', 'Payment method'),
+                            value: o.paymentMethodText),
+                      _DetailRow(
+                          label: o.demoPayment
+                              ? context.tr('確認時間', 'Confirmed at')
+                              : context.tr('付款時間', 'Payment time'),
+                          value: o.paidAt != null
+                              ? formatDateTime(o.paidAt)
+                              : (o.paymentStatus == 'paid'
+                                  ? formatDateTime(o.createdAt)
+                                  : '—')),
+                      _DetailRow(
+                          label: '下單時間', value: formatDateTime(o.createdAt)),
+                      if (o.quantity > 1)
+                        _DetailRow(label: '數量', value: '${o.quantity} 份'),
+                      _DetailRow(
+                          label: '金額',
+                          value: formatHkd(o.amount),
+                          valueBold: true),
+                      _DetailRow(
+                          label: o.demoPayment
+                              ? context.tr('確認狀態', 'Confirmation status')
+                              : context.tr('支付狀態', 'Payment status'),
+                          value: context.tr(o.paymentStatusText,
+                              o.paymentStatusEnglishText)),
+                      _DetailRow(
+                          label: context.tr('退款狀態', 'Refund status'),
+                          value: context.tr(
+                              o.refundStatusText, o.refundStatusEnglishText)),
+                      if (o.voucherStatusText.isNotEmpty)
+                        _DetailRow(
+                            label: context.tr('套餐券', 'Package voucher'),
+                            value: context.tr(o.voucherStatusText,
+                                o.voucherStatusEnglishText)),
+                      if (o.latestRefundReason.isNotEmpty)
+                        _DetailRow(
+                            label: context.tr('退款原因', 'Refund reason'),
+                            value: o.latestRefundReason),
+                      if (o.refundAmount > 0)
+                        _DetailRow(
+                            label: '退款金額', value: formatHkd(o.refundAmount)),
+                      if (showRefundEta)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(
+                              o.demoPayment
+                                  ? context.tr('退款只更新訂單記錄，不會退回款項。',
+                                      'A refund only updates the order record; no money is returned.')
+                                  : context.tr('退款已發起，入賬時間視付款機構而定。',
+                                      'The refund was initiated. Timing depends on the payment provider.'),
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (o.canRefund) ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: OutlinedButton(
+                    onPressed: _busy ? null : _refund,
+                    child: Text(_busy
+                        ? context.tr('處理中…', 'Processing…')
+                        : context.tr('申請退款', 'Request a refund')),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3081,18 +3380,23 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
             onPressed: _onBackPressed,
           ),
         ),
-        body: switch (_phase) {
-          _PollPhase.polling => _buildPolling(),
-          _PollPhase.paid => _buildPaid(),
-          _PollPhase.failed => _buildFailed(),
-          _PollPhase.timeout => _buildFailed(),
-          _PollPhase.closed => _buildClosed(),
-          _PollPhase.stillPending => _buildStillPending(),
-          _PollPhase.error => _ErrorView(
-              message: '網絡不穩定，請重試',
-              onRetry: _startPolling,
-            ),
-        },
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: switch (_phase) {
+              _PollPhase.polling => _buildPolling(),
+              _PollPhase.paid => _buildPaid(),
+              _PollPhase.failed => _buildFailed(),
+              _PollPhase.timeout => _buildFailed(),
+              _PollPhase.closed => _buildClosed(),
+              _PollPhase.stillPending => _buildStillPending(),
+              _PollPhase.error => _ErrorView(
+                  message: '網絡不穩定，請重試',
+                  onRetry: _startPolling,
+                ),
+            },
+          ),
+        ),
       ),
     );
   }

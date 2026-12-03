@@ -177,34 +177,77 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('寫評價', 'Write a review'))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(widget.item.couponName,
-              style:
-                  const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          Text(widget.item.shopName,
-              style: const TextStyle(color: CgColors.textSecondary)),
-          const SizedBox(height: 16),
-          _dimRow(context.tr('口味', 'Taste'), _taste, (v) => _taste = v),
-          _dimRow(context.tr('環境', 'Atmosphere'), _ambience, (v) => _ambience = v),
-          _dimRow(context.tr('服務', 'Service'), _service, (v) => _service = v),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _content,
-            maxLines: 4,
-            maxLength: 500,
-            decoration: InputDecoration(
-                hintText: context.tr('寫幾句到店體驗（選填）', 'Share a few words about your visit (optional)'),
-                border: const OutlineInputBorder()),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _tags,
-            decoration: InputDecoration(
-                hintText: context.tr('推薦菜 / 標籤（用逗號分隔）', 'Recommended dishes / tags (comma-separated)'),
-                border: const OutlineInputBorder()),
-          ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(widget.item.couponName,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(widget.item.shopName,
+                  style: const TextStyle(color: CgColors.textSecondary)),
+              const SizedBox(height: 10),
+              _dimRow(context.tr('口味', 'Taste'), _taste, (v) => _taste = v),
+              _dimRow(
+                  context.tr('環境', 'Atmosphere'), _ambience, (v) => _ambience = v),
+              _dimRow(
+                  context.tr('服務', 'Service'), _service, (v) => _service = v),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _content,
+                maxLines: 3,
+                maxLength: 500,
+                decoration: InputDecoration(
+                    hintText: context.tr('寫幾句到店體驗（選填）',
+                        'Share a few words about your visit (optional)'),
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _tags,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                    hintText: context.tr('推薦菜 / 標籤（用逗號分隔）',
+                        'Recommended dishes / tags (comma-separated)'),
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final tag in [
+                      context.tr('出餐快', 'Fast service'),
+                      context.tr('份量足', 'Generous portions'),
+                      context.tr('環境乾淨', 'Clean ambience'),
+                      context.tr('性價比高', 'Great value'),
+                      context.tr('服務貼心', 'Friendly staff'),
+                      context.tr('會再回購', 'Would return'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: FilterChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(tag, style: const TextStyle(fontSize: 12)),
+                          selected: _splitList(_tags.text).contains(tag),
+                          onSelected: (selected) {
+                            final current = _splitList(_tags.text);
+                            if (selected) {
+                              if (!current.contains(tag)) current.add(tag);
+                            } else {
+                              current.remove(tag);
+                            }
+                            _tags.text = current.join('，');
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
           const SizedBox(height: 12),
           // Gap 11: pick photos from the camera roll; they are uploaded
           // to POST /uploads/review-images on submit (no URL typing).
@@ -267,6 +310,8 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }
@@ -454,10 +499,13 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
     final distTotal = dist.values.fold<int>(0, (a, b) => a + b);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('${widget.shop.name} · 評價', '${widget.shop.name} · Reviews'))),
-      body: Column(
-        children: [
-          Card(
-            margin: const EdgeInsets.all(12),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: Column(
+            children: [
+              Card(
+                margin: const EdgeInsets.all(12),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: _loading && r == null
@@ -665,6 +713,8 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
                           ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }
