@@ -27,7 +27,8 @@ import 'stamp_cards.dart' show StampCardDetailScreen;
 /// Search and region offers lead into category browsing, bargains and packages.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.api, required this.onOpenCoupon,
-    required this.onOpenShop, required this.onOpenSearch, required this.onOpenLimited, required this.onNotifications});
+    required this.onOpenShop, required this.onOpenSearch, required this.onOpenLimited, required this.onNotifications,
+    this.scrollController});
 
   final ApiClient api;
   final void Function(Coupon) onOpenCoupon;
@@ -35,6 +36,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenSearch;
   final VoidCallback onOpenLimited;
   final VoidCallback onNotifications;
+  final ScrollController? scrollController;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -60,12 +62,49 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _qbotHintSeen = 'home_qbot_hint_seen_v1';
   final _qbotHint = GlobalKey<TooltipState>();
   Timer? _qbotHintTimer;
+  ScrollController? _ownedScrollController;
+  bool _showBackToTop = false;
+
+  ScrollController get _scrollController =>
+      widget.scrollController ?? (_ownedScrollController ??= ScrollController());
+
+  void _onScrollChanged() {
+    final visible = _scrollController.hasClients && _scrollController.offset > 520;
+    if (visible != _showBackToTop && mounted) {
+      setState(() => _showBackToTop = visible);
+    }
+  }
+
+  void _scrollToTop() {
+    if (!_scrollController.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(0);
+    } else {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScrollChanged);
     _load();
     WidgetsBinding.instance.addPostFrameCallback((_) => _showQbotHint());
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      (oldWidget.scrollController ?? _ownedScrollController)
+          ?.removeListener(_onScrollChanged);
+      _scrollController.addListener(_onScrollChanged);
+      _onScrollChanged();
+    }
   }
 
   Future<void> _showQbotHint() async {
@@ -95,6 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScrollChanged);
+    _ownedScrollController?.dispose();
     _qbotHintTimer?.cancel();
     super.dispose();
   }
@@ -615,10 +656,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: CustomScrollView(
-        slivers: [
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Stack(
+      children: [
+        RefreshIndicator(
+          onRefresh: _load,
+          child: CustomScrollView(
+            controller: _scrollController,
+            cacheExtent: 640,
+            slivers: [
           if (_loading) ...[
             SliverToBoxAdapter(child: wrapTopModule(buildTopNavBar())),
             SliverToBoxAdapter(
@@ -1359,6 +1405,70 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ],
       ),
+    ),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: IgnorePointer(
+            ignoring: !_showBackToTop,
+            child: AnimatedOpacity(
+              opacity: _showBackToTop ? 1.0 : 0.0,
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              child: AnimatedScale(
+                scale: _showBackToTop ? 1.0 : 0.88,
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: Semantics(
+                  button: true,
+                  label: context.tr('返回頂部', 'Back to top'),
+                  child: Tooltip(
+                    message: context.tr('返回頂部', 'Back to top'),
+                    child: Material(
+                      key: const ValueKey('home-back-to-top'),
+                      color: Colors.white,
+                      elevation: 3,
+                      shadowColor: Colors.black.withValues(alpha: 0.14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        side: const BorderSide(color: CgColors.warmBorder),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _scrollToTop,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.arrow_upward_rounded,
+                                  size: 17, color: CgColors.primary),
+                              const SizedBox(width: 4),
+                              Text(
+                                context.tr('頂部', 'Top'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: CgColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

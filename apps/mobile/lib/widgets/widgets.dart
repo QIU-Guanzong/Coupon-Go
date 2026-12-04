@@ -71,6 +71,8 @@ class CatalogPhoto extends StatelessWidget {
           width: double.infinity,
           height: height,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
           errorBuilder: (_, __, ___) => empty,
         ),
       );
@@ -88,6 +90,8 @@ class CatalogPhoto extends StatelessWidget {
           width: double.infinity,
           height: height,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (wasSynchronouslyLoaded || reduceMotion) {
               return frame != null ? child : empty;

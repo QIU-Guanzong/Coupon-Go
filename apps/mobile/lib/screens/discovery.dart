@@ -59,12 +59,14 @@ class DiscoveryScreen extends StatefulWidget {
       required this.onOpenSearch,
       required this.onOpenCoupon,
       this.onOpenLimited,
-      this.embedded = false});
+      this.embedded = false,
+      this.scrollController});
   final ApiClient api;
   final VoidCallback onOpenSearch;
   final VoidCallback? onOpenLimited;
   final ValueChanged<Coupon> onOpenCoupon;
   final bool embedded;
+  final ScrollController? scrollController;
   @override
   State<DiscoveryScreen> createState() => _DiscoveryScreenState();
 }
@@ -78,6 +80,56 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   String _sortBy = 'default';
   bool _freeOnly = false;
   bool _cashbackOnly = false;
+  ScrollController? _ownedScrollController;
+  bool _showBackToTop = false;
+
+  ScrollController get _scrollController =>
+      widget.scrollController ?? (_ownedScrollController ??= ScrollController());
+
+  void _onScrollChanged() {
+    final visible =
+        _scrollController.hasClients && _scrollController.offset > 520;
+    if (visible != _showBackToTop && mounted) {
+      setState(() => _showBackToTop = visible);
+    }
+  }
+
+  void _scrollToTop() {
+    if (!_scrollController.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(0);
+    } else {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScrollChanged);
+  }
+
+  @override
+  void didUpdateWidget(DiscoveryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      (oldWidget.scrollController ?? _ownedScrollController)
+          ?.removeListener(_onScrollChanged);
+      _scrollController.addListener(_onScrollChanged);
+      _onScrollChanged();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScrollChanged);
+    _ownedScrollController?.dispose();
+    super.dispose();
+  }
 
   void open(bool region) => setState(() {
         draftArea = area;
@@ -566,12 +618,15 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           ),
         ] else
           Expanded(
-              child: Center(
+              child: Stack(
+            children: [
+              Center(
                   child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 880),
                       child: CouponResults(
                           key: ValueKey((area, category)),
                           api: widget.api,
+                          scrollController: _scrollController,
                           availableNowOnly: _availableNowOnly,
                           mtrStation: _mtrStation,
                           sortBy: _sortBy,
@@ -586,7 +641,75 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                               }),
                           load: () => widget.api
                               .classification(categoryId: category, area: area),
-                          onOpenCoupon: widget.onOpenCoupon)))),
+                          onOpenCoupon: widget.onOpenCoupon))),
+              Positioned(
+                right: 16,
+                bottom: 16,
+                child: Builder(builder: (context) {
+                  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+                  return IgnorePointer(
+                    ignoring: !_showBackToTop,
+                    child: AnimatedOpacity(
+                      opacity: _showBackToTop ? 1.0 : 0.0,
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedScale(
+                        scale: _showBackToTop ? 1.0 : 0.88,
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        child: Semantics(
+                          button: true,
+                          label: t('返回頂部', 'Back to top'),
+                          child: Tooltip(
+                            message: t('返回頂部', 'Back to top'),
+                            child: Material(
+                              key: const ValueKey('discovery-back-to-top'),
+                              color: Colors.white,
+                              elevation: 3,
+                              shadowColor: Colors.black.withValues(alpha: 0.14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                side: const BorderSide(
+                                    color: CgColors.warmBorder),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: _scrollToTop,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 9),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.arrow_upward_rounded,
+                                          size: 17, color: CgColors.primary),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        t('頂部', 'Top'),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: CgColors.textPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          )),
       ]),
     );
   }
@@ -647,6 +770,7 @@ class CouponResults extends StatelessWidget {
     required this.api,
     required this.load,
     required this.onOpenCoupon,
+    this.scrollController,
     this.availableNowOnly = false,
     this.mtrStation,
     this.sortBy = 'default',
@@ -657,6 +781,7 @@ class CouponResults extends StatelessWidget {
   final ApiClient api;
   final Future<List<dynamic>> Function() load;
   final ValueChanged<Coupon> onOpenCoupon;
+  final ScrollController? scrollController;
   final bool availableNowOnly;
   final String? mtrStation;
   final String sortBy;
@@ -776,6 +901,8 @@ class CouponResults extends StatelessWidget {
               ((constraints.maxWidth - 16) / 230).floor().clamp(2, 5);
           final rowCount = (coupons.length + columns - 1) ~/ columns;
           return ListView.builder(
+            controller: scrollController,
+            cacheExtent: 640,
             padding: const EdgeInsets.all(12),
             itemCount: rowCount + 1,
             itemBuilder: (context, index) {

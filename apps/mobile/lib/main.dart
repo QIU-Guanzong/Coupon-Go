@@ -6,9 +6,10 @@ import 'screens/merchant_dashboard.dart';
 import 'screens/trial_banner.dart';
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, LicenseRegistry, LicenseEntryWithLineBreaks;
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, rootBundle;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey, rootBundle;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api_client.dart';
@@ -33,7 +34,24 @@ import 'share_links.dart';
 import 'theme.dart';
 import 'widgets/widgets.dart';
 
+/// Enables mouse-drag horizontal & vertical scrolling alongside touch and trackpad on desktop Web.
+class CgScrollBehavior extends MaterialScrollBehavior {
+  const CgScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
+}
+
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 250
+    ..maximumSizeBytes = 128 << 20;
   LicenseRegistry.addLicense(() async* {
     final license = await rootBundle.loadString('fonts/OFL.txt');
     yield LicenseEntryWithLineBreaks(['Coupon UI Fallback (Noto Sans HK)', 'Coupon UI Supplemental (Noto Sans SC)'], license);
@@ -177,6 +195,7 @@ class _CouponGoAppState extends State<CouponGoApp> {
                   onRoleChangeFailed: _trialRoleChangeFailed, onRoleChanged: _trialRoleChanged)])
           : (child ?? const SizedBox.shrink()),
       theme: CgTheme.light(merchant: _vendorMode),
+      scrollBehavior: const CgScrollBehavior(),
       home: HomeShell(
               api: _api,
               authed: _authed,
@@ -592,10 +611,15 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  final _homeScrollController = ScrollController();
+  final _discoveryScrollController = ScrollController();
+
   @override
   void dispose() {
     _clearTabHistory();
     widget.api.removeListener(_readRole);
+    _homeScrollController.dispose();
+    _discoveryScrollController.dispose();
     super.dispose();
   }
 
@@ -837,6 +861,7 @@ class _HomeShellState extends State<HomeShell> {
     final pages = <Widget>[
       HomeScreen(
         api: widget.api,
+        scrollController: _homeScrollController,
         onOpenCoupon: _openCoupon,
         onOpenShop: _openShop,
         onOpenSearch: _openSearch,
@@ -848,6 +873,7 @@ class _HomeShellState extends State<HomeShell> {
         active: _index == 1, guest: !widget.authed),
       DiscoveryScreen(
         api: widget.api,
+        scrollController: _discoveryScrollController,
         onOpenSearch: _openSearch,
         onOpenCoupon: _openCoupon,
         onOpenLimited: _openLimited,
@@ -887,8 +913,19 @@ class _HomeShellState extends State<HomeShell> {
             builder: (_) => QrShowScreen(api: widget.api, item: item))),
       ),
     ];
-    return Scaffold(
-      drawer: _drawer(),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.slash): () {
+          if (FocusManager.instance.primaryFocus?.context?.widget
+              is! EditableText) {
+            _openSearch();
+          }
+        },
+      },
+      child: Focus(
+        canRequestFocus: false,
+        child: Scaffold(
+          drawer: _drawer(),
       body: IndexedStack(index: _index, children: [for (var i = 0; i < pages.length; i++) _visited.contains(i) ? pages[i] : const SizedBox.shrink()]),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
@@ -1027,11 +1064,32 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     ),
+    ),
+    ),
     );
   }
 
   void _selectCustomerTab(int index) {
     if (!mounted) return;
+    if (index == _index) {
+      final controller = switch (index) {
+        0 => _homeScrollController,
+        2 => _discoveryScrollController,
+        _ => null,
+      };
+      if (controller != null && controller.hasClients && controller.offset > 0) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          controller.jumpTo(0);
+        } else {
+          controller.animateTo(
+            0,
+            duration: const Duration(milliseconds: 360),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      }
+      return;
+    }
     setState(() { _visited.add(index); _index = index; });
     _syncTabHistory();
   }
