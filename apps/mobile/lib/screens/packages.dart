@@ -912,6 +912,29 @@ class PackageCompareSheet extends StatelessWidget {
   double _pp(Package p) =>
       p.personCount > 0 ? p.packagePrice / p.personCount : p.packagePrice;
 
+  Future<void> _copyComparison(BuildContext context) async {
+    final t = context.tr;
+    final buffer = StringBuffer()
+      ..writeln(t('🍽️ 【Coupon GO! 套餐並排比價 PK】',
+          '🍽️ [Coupon GO! Package Comparison]'));
+    for (var i = 0; i < packages.length; i++) {
+      final p = packages[i];
+      final pp = _pp(p).round();
+      final saveText =
+          p.savePercent >= 1 ? ' · 省 ${p.savePercent.toStringAsFixed(0)}%' : '';
+      buffer.writeln(
+          '${i + 1}. ${p.name}（${p.shopName}）— ${formatHkd(p.packagePrice)}｜人均 HK\$$pp$saveText');
+    }
+    buffer.write('https://gavin.astock.top/coupongo/');
+    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    if (!context.mounted) return;
+    showCgToast(
+      context,
+      t('已複製套餐比價清單，貼到群組一齊揀！',
+          'Comparison copied! Share it with friends.'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final minPp = packages.map(_pp).reduce((a, b) => a < b ? a : b);
@@ -999,6 +1022,13 @@ class PackageCompareSheet extends StatelessWidget {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('package-compare-copy'),
+                      tooltip: context.tr('複製對比清單', 'Copy comparison'),
+                      onPressed: () => _copyComparison(context),
+                      icon: const Icon(Icons.copy_rounded,
+                          color: Colors.white, size: 20),
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
@@ -2733,16 +2763,65 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                formatHkd(p.packagePrice),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    formatHkd(p.packagePrice),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w900,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  if (p.saveAmount > 0)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFFF2DF),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                            color: const Color(0xFFEAD29A)),
+                                      ),
+                                      child: Text(
+                                        context.tr(
+                                            '立省 ${formatHkd(p.saveAmount)}',
+                                            'Save ${formatHkd(p.saveAmount)}'),
+                                        style: const TextStyle(
+                                          color: Color(0xFF7D4900),
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  if (cashbackEnabled && p.cashbackEligible)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE7F6EE),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        context.tr('賺返現', 'Cashback'),
+                                        style: const TextStyle(
+                                          color: Color(0xFF116435),
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                               if (perPerson != null)
                                 Text(

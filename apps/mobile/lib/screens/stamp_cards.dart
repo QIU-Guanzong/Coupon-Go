@@ -429,15 +429,24 @@ class _StampCardSummary extends StatelessWidget {
     final collected = (card['stamps_collected'] as num?)?.toInt() ?? 0;
     final daysLeft = (card['days_left'] as num?)?.toInt() ?? 0;
     final ratio = target > 0 ? (collected / target).clamp(0.0, 1.0) : 0.0;
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      elevation: 0,
-      color: Colors.white,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: Color(0xFFEDE2DF)),
-      ),
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+        child: CgHoverSurface(
+          borderRadius: BorderRadius.circular(20),
+          child: Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            color: Colors.white,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(
+                color: collected >= target
+                    ? const Color(0xFFB3E2C7)
+                    : const Color(0xFFEDE2DF),
+              ),
+            ),
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -534,47 +543,79 @@ class _StampCardSummary extends StatelessWidget {
               valueColor: const AlwaysStoppedAnimation<Color>(CgColors.primary),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (var i = 0; i < target; i++)
-                          _StampCircle(filled: i < collected, size: 29),
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (var i = 0; i < target; i++)
+                              _StampCircle(filled: i < collected, size: 29),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF7EC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFF2D7A4)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              context.tr('集齊 $target 個', '$target stamps'),
+                              style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: CgColors.textSecondary),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              '${card['reward_title'] ?? ''}',
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: CgColors.primary,
+                                  fontWeight: FontWeight.w800),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(height: 10),
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF7EC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFF2D7A4)),
+                      color: collected >= target
+                          ? const Color(0xFFE7F6EE)
+                          : const Color(0xFFFFF8F6),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          context.tr('集齊 $target 個', '$target stamps'),
-                          style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: CgColors.textSecondary),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          '${card['reward_title'] ?? ''}',
-                          style: const TextStyle(
-                              fontSize: 12.5,
-                              color: CgColors.primary,
-                              fontWeight: FontWeight.w800),
-                        ),
-                      ],
+                    child: Text(
+                      collected >= target
+                          ? context.tr('🎉 已集齊！立即換領獎賞',
+                              '🎉 Complete! Claim reward now')
+                          : context.tr(
+                              '還差 ${target - collected} 個印花即可免費換領',
+                              '${target - collected} more stamps to unlock reward',
+                            ),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: collected >= target
+                            ? const Color(0xFF116435)
+                            : CgColors.primary,
+                      ),
                     ),
                   ),
                 ],
@@ -583,6 +624,9 @@ class _StampCardSummary extends StatelessWidget {
           ],
         ),
       ),
+    ),
+    ),
+    ),
     );
   }
 }

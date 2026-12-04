@@ -290,15 +290,106 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                                 size: 18,
                                                 color: CgColors.orange),
                                             const SizedBox(width: 5),
-                                            Text(
+                                            Expanded(
+                                              child: Text(
+                                                  context.tr(
+                                                      '砍價套餐', 'Bargain offers'),
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 16)),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2.5),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFFFECEA),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
                                                 context.tr(
-                                                    '砍價套餐', 'Bargain offers'),
+                                                    '${_campaigns.length} 場熱搶',
+                                                    '${_campaigns.length} active'),
                                                 style: const TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 16)),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: CgColors.primary,
+                                                ),
+                                              ),
+                                            ),
                                           ],
                                         ),
-                                        const SizedBox(height: 4),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          key: const ValueKey(
+                                              'bargain-how-it-works'),
+                                          children: [
+                                            for (final (i, label) in [
+                                              (
+                                                0,
+                                                context.tr('① 選套餐開砍',
+                                                    '1. Pick deal')
+                                              ),
+                                              (
+                                                1,
+                                                context.tr('② 分享好友助砍',
+                                                    '2. Friends cut')
+                                              ),
+                                              (
+                                                2,
+                                                context.tr('③ 底價鎖定核銷',
+                                                    '3. Pay floor')
+                                              ),
+                                            ]) ...[
+                                              if (i > 0)
+                                                const Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                      horizontal: 3),
+                                                  child: Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 14,
+                                                    color:
+                                                        CgColors.textSecondary,
+                                                  ),
+                                                ),
+                                              Expanded(
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 5),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            10),
+                                                    border: Border.all(
+                                                        color: const Color(
+                                                            0xFFF3DCD4)),
+                                                  ),
+                                                  child: Text(
+                                                    label,
+                                                    textAlign: TextAlign.center,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color:
+                                                          CgColors.textPrimary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
                                         Text(
                                             _isolatedPublicSession
                                                 ? context.tr('數量有限，先到先得。',
@@ -402,69 +493,76 @@ class _BargainCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeLeft = campaign.timeLeft;
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
+    return RepaintBoundary(
+      child: CgHoverSurface(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFEDE2DF)),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CatalogPhoto(url: campaign.image),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 28,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.36),
-                          ],
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFEDE2DF)),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CatalogPhoto(url: campaign.image),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 28,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: 0.36),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      if (campaign.originalPrice > campaign.floorPrice)
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFD93440), Color(0xFFE85A24)],
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              context.tr(
+                                '最多省 ${formatHkd(campaign.originalPrice - campaign.floorPrice)}',
+                                'Up to ${formatHkd(campaign.originalPrice - campaign.floorPrice)} off',
+                              ),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  if (campaign.originalPrice > campaign.floorPrice)
-                    Positioned(
-                      left: 8,
-                      top: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFD93440), Color(0xFFE85A24)],
-                          ),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '可省 ${formatHkd(campaign.originalPrice - campaign.floorPrice)}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                ),
             Padding(
               padding: const EdgeInsets.fromLTRB(11, 9, 11, 0),
               child: Text(
@@ -558,6 +656,8 @@ class _BargainCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
+    ),
     );
   }
 }
