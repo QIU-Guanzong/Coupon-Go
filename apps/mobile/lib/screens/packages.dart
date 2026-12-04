@@ -82,6 +82,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
   late bool _noBookingOnly = widget.initialScene == 'no_booking';
   late bool _under150Pp = widget.initialScene == 'under_150_pp';
   late bool _refundableOnly = widget.initialScene == 'refundable';
+  bool _cashbackOnly = false;
   String _sortBy = 'recommended'; // recommended | per_person | save_pct
   final List<int> _compareIds = [];
   bool _autoCompareSeeded = false;
@@ -139,6 +140,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
       if (_noBookingOnly && p.needBooking) return false;
       if (_under150Pp && _perPerson(p) > 150) return false;
       if (_refundableOnly && p.isNonRefundable) return false;
+      if (_cashbackOnly && !p.cashbackEligible) return false;
       if (q.isNotEmpty) {
         final hay = '${p.name} ${p.shopName}'.toLowerCase();
         if (!hay.contains(q)) return false;
@@ -216,193 +218,238 @@ class _PackageListScreenState extends State<PackageListScreen> {
   Widget _buildPackageCard(Package p) {
     final inCompare = _compareIds.contains(p.id);
     final pp = _perPerson(p).round();
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      color: inCompare ? const Color(0xFFFFFAF9) : Colors.white,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
+    final totalStock = p.soldCount + p.stockLeft;
+    final heatRatio =
+        totalStock > 0 ? (p.soldCount / totalStock).clamp(0.05, 0.98) : 0.0;
+    return RepaintBoundary(
+      child: CgHoverSurface(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: inCompare ? CgColors.primary : const Color(0xFFEDE2DF),
-          width: inCompare ? 1.6 : 1,
-        ),
-      ),
-      child: InkWell(
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) =>
-                PackageDetailScreen(api: widget.api, packageId: p.id))),
-        child: Padding(
-          padding: const EdgeInsets.all(13),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(13),
-                child: SizedBox(
-                  width: 88,
-                  height: 84,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      p.images.isEmpty
-                          ? const ColoredBox(
-                              color: CgColors.statusAttentionBg,
-                              child: Icon(Icons.restaurant_menu_rounded,
-                                  color: CgColors.primary))
-                          : CatalogPhoto(url: p.images.first),
-                      Positioned(
-                        left: 5,
-                        bottom: 5,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.62),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '${p.personCount}人餐',
-                            style: const TextStyle(
-                              color: Color(0xFFFFE082),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: inCompare ? const Color(0xFFFFFAF9) : Colors.white,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: inCompare ? CgColors.primary : const Color(0xFFEDE2DF),
+              width: inCompare ? 1.6 : 1,
+            ),
+          ),
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) =>
+                    PackageDetailScreen(api: widget.api, packageId: p.id))),
+            child: Padding(
+              padding: const EdgeInsets.all(13),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(13),
+                    child: SizedBox(
+                      width: 88,
+                      height: 84,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          p.images.isEmpty
+                              ? const ColoredBox(
+                                  color: CgColors.statusAttentionBg,
+                                  child: Icon(Icons.restaurant_menu_rounded,
+                                      color: CgColors.primary))
+                              : CatalogPhoto(url: p.images.first),
+                          Positioned(
+                            left: 5,
+                            bottom: 5,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${p.personCount}人餐',
+                                style: const TextStyle(
+                                  color: Color(0xFFFFE082),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Row(
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Expanded(
-                          child: Text(p.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w800)),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: () => _toggleCompare(p),
-                          borderRadius: BorderRadius.circular(999),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(
-                              gradient: inCompare
-                                  ? const LinearGradient(
-                                      colors: [
-                                        Color(0xFFD93440),
-                                        Color(0xFFB3222D)
-                                      ],
-                                    )
-                                  : null,
-                              color: inCompare
-                                  ? null
-                                  : const Color(0xFFFFF4F2),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(p.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                            const SizedBox(width: 6),
+                            InkWell(
+                              onTap: () => _toggleCompare(p),
                               borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: inCompare
-                                    ? CgColors.primary
-                                    : const Color(0xFFF0C9C4),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  gradient: inCompare
+                                      ? const LinearGradient(
+                                          colors: [
+                                            Color(0xFFD93440),
+                                            Color(0xFFB3222D)
+                                          ],
+                                        )
+                                      : null,
+                                  color: inCompare
+                                      ? null
+                                      : const Color(0xFFFFF4F2),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: inCompare
+                                        ? CgColors.primary
+                                        : const Color(0xFFF0C9C4),
+                                  ),
+                                ),
+                                child: Text(
+                                  inCompare
+                                      ? context.tr('✓ 已選', '✓ Added')
+                                      : context.tr('+ 比價', '+ Compare'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: inCompare
+                                        ? Colors.white
+                                        : CgColors.primary,
+                                  ),
+                                ),
                               ),
                             ),
-                            child: Text(
-                              inCompare
-                                  ? context.tr('✓ 已選', '✓ Added')
-                                  : context.tr('+ 比價', '+ Compare'),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: inCompare
-                                    ? Colors.white
-                                    : CgColors.primary,
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${p.shopName} · ${p.personCount} 人用 · 人均 \$$pp/位',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: CgColors.textSecondary, fontSize: 12),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              formatHkd(p.packagePrice),
+                              style: const TextStyle(
+                                color: CgColors.primary,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${p.shopName} · ${p.personCount} 人用 · 人均 \$$pp/位',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: CgColors.textSecondary, fontSize: 12),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          formatHkd(p.packagePrice),
-                          style: const TextStyle(
-                            color: CgColors.primary,
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        Text(
-                          formatHkd(p.originalPrice),
-                          style: const TextStyle(
-                            decoration: TextDecoration.lineThrough,
-                            color: CgColors.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                        if (p.savePercent >= 1)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFECEA),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '省 ${p.savePercent.toStringAsFixed(0)}%',
+                            Text(
+                              formatHkd(p.originalPrice),
                               style: const TextStyle(
-                                  color: CgColors.primary,
+                                decoration: TextDecoration.lineThrough,
+                                color: CgColors.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                            if (p.savePercent >= 1)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFECEA),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '省 ${p.savePercent.toStringAsFixed(0)}%',
+                                  style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            if (cashbackEnabled && p.cashbackEligible)
+                              const EligibleCashbackBadge(),
+                            if (!p.needBooking)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE6F5EC),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  context.tr('免預約', 'Walk-in'),
+                                  style: const TextStyle(
+                                    color: Color(0xFF176836),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (p.soldCount > 0 || p.stockLeft > 0) ...[
+                          const SizedBox(height: 7),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: heatRatio,
+                                    minHeight: 3.5,
+                                    backgroundColor: const Color(0xFFF3E7E4),
+                                    valueColor:
+                                        const AlwaysStoppedAnimation<Color>(
+                                            Color(0xFFE85A24)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                p.soldCount > 0
+                                    ? context.tr('已售 ${p.soldCount}',
+                                        '${p.soldCount} sold')
+                                    : context.tr('剩 ${p.stockLeft} 份',
+                                        '${p.stockLeft} left'),
+                                style: const TextStyle(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        if (!p.needBooking)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE6F5EC),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              context.tr('免預約', 'Walk-in'),
-                              style: const TextStyle(
-                                color: Color(0xFF176836),
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w700,
+                                  color: CgColors.textSecondary,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
                               ),
-                            ),
+                            ],
                           ),
+                        ],
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -691,6 +738,13 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                       () => setState(() =>
                                           _refundableOnly = !_refundableOnly),
                                     ),
+                                    if (cashbackEnabled)
+                                      _scenePill(
+                                        context.tr('可賺返現', 'Cashback'),
+                                        _cashbackOnly,
+                                        () => setState(() =>
+                                            _cashbackOnly = !_cashbackOnly),
+                                      ),
                                     _scenePill(
                                       _sortBy == 'per_person'
                                           ? context.tr('↓ 人均最低', '↓ Lowest/pp')
@@ -711,6 +765,67 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                   ],
                                 ),
                               ),
+                              if (visible.isNotEmpty)
+                                Builder(builder: (context) {
+                                  final maxSave = visible.fold<double>(
+                                      0,
+                                      (best, p) => p.saveAmount > best
+                                          ? p.saveAmount
+                                          : best);
+                                  return Container(
+                                    key: const ValueKey('packages-savings-strip'),
+                                    margin: const EdgeInsets.fromLTRB(
+                                        12, 4, 12, 2),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFFBF2),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: const Color(0xFFEAD7AE)),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.savings_outlined,
+                                            size: 15, color: Color(0xFF9A640A)),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            maxSave > 0
+                                                ? context.tr(
+                                                    '找到 ${visible.length} 款堂食套餐 · 最高立省 ${formatHkd(maxSave)}',
+                                                    '${visible.length} packages · Save up to ${formatHkd(maxSave)}',
+                                                  )
+                                                : context.tr(
+                                                    '找到 ${visible.length} 款堂食套餐',
+                                                    '${visible.length} dine-in packages',
+                                                  ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF6B4700),
+                                            ),
+                                          ),
+                                        ),
+                                        if (_sortBy != 'save_pct')
+                                          InkWell(
+                                            onTap: () => setState(
+                                                () => _sortBy = 'save_pct'),
+                                            child: Text(
+                                              context.tr('省最多', 'Top save'),
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                                color: CgColors.primary,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                }),
                               Expanded(
                                 child: visible.isEmpty
                                     ? Center(
@@ -728,6 +843,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                                 _noBookingOnly = false;
                                                 _under150Pp = false;
                                                 _refundableOnly = false;
+                                                _cashbackOnly = false;
                                                 _searchCtrl.clear();
                                               }),
                                               child: Text(

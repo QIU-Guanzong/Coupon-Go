@@ -2449,6 +2449,105 @@ class _SearchScreenState extends State<SearchScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  Container(
+                    key: const ValueKey('search-scene-shortcuts'),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBF9),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: CgColors.warmBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.explore_rounded,
+                                size: 18, color: Color(0xFF9A640A)),
+                            const SizedBox(width: 6),
+                            Text(
+                              t('港鐵美食快速探索', 'Quick HK Dining Picks'),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        LayoutBuilder(builder: (context, constraints) {
+                          final halfWidth = (constraints.maxWidth - 8) / 2;
+                          final scenes = [
+                            (
+                              Icons.local_fire_department_rounded,
+                              t('銅鑼灣人氣火鍋', 'Causeway Bay Hotpot'),
+                              t('銅鑼灣', 'Causeway Bay'),
+                            ),
+                            (
+                              Icons.lunch_dining_rounded,
+                              t('中環抵食午市', 'Central Lunch Deals'),
+                              t('中環', 'Central'),
+                            ),
+                            (
+                              Icons.coffee_rounded,
+                              t('下午茶／咖啡優惠', 'Tea & Coffee Offers'),
+                              t('咖啡', 'Coffee'),
+                            ),
+                            (
+                              Icons.set_meal_rounded,
+                              t('人氣日料壽司', 'Popular Sushi'),
+                              t('壽司', 'Sushi'),
+                            ),
+                          ];
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final (icon, title, q) in scenes)
+                                SizedBox(
+                                  width: halfWidth,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => _useSearchText(q),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 9),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                            color: const Color(0xFFF0E4E1)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(icon,
+                                              size: 16,
+                                              color: CgColors.primary),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: CgColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
                 ])
               : RequestView(
                   key: ValueKey(_query),
@@ -3623,6 +3722,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+              _CouponEarningsEstimateBar(coupon: c),
               const SizedBox(height: 10),
               // 第 2 卡：適用分店與核心使用條件（保持緊湊在首屏折疊線之上）
               Card(
@@ -6646,6 +6747,87 @@ class _MustEatRankingSection extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CouponEarningsEstimateBar extends StatelessWidget {
+  const _CouponEarningsEstimateBar({required this.coupon});
+
+  final Coupon coupon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    final orig = coupon.comparableOriginalPrice;
+    final disc = coupon.discountPrice;
+    final headline = (orig != null && disc != null && orig > disc)
+        ? t('預計立省 ${formatHkd(orig - disc)}',
+            'Est. save ${formatHkd(orig - disc)}')
+        : (coupon.type == 'Cash' && coupon.cashAmount != null)
+            ? t('預計立省 ${formatHkd(coupon.cashAmount!)}',
+                'Est. save ${formatHkd(coupon.cashAmount!)}')
+            : t('享 ${coupon.amountText}', 'Enjoy ${coupon.amountTextEnglish}');
+    return Container(
+      key: const ValueKey('coupon-savings-estimate'),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFFFBF2), Color(0xFFF3FBF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE7DDD2)),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.savings_outlined,
+                  size: 16, color: Color(0xFF9A640A)),
+              const SizedBox(width: 5),
+              Text(
+                headline,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF5A3700),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            t('· 領券核銷賺 Q Point 積分', '· Earn Q Points on redeem'),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: CgColors.textSecondary,
+            ),
+          ),
+          if (cashbackEnabled && coupon.cashbackEligible)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE7F6EE),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFB3E2C7)),
+              ),
+              child: Text(
+                t('合資格回贈', 'Cashback eligible'),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF116435),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

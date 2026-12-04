@@ -31,6 +31,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
   String? _error;
   String _category = 'all';
   String _sort = 'recommended';
+  bool _affordableOnly = false;
   int _bannerPage = 0;
 
   static const _categories = [
@@ -294,6 +295,18 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
+    final affordableCount = _balance == null
+        ? 0
+        : _items
+            .where((item) =>
+                ((item['points_cost'] as num?)?.toInt() ?? 0) <= _balance!)
+            .length;
+    final visibleItems = (!_affordableOnly || _balance == null)
+        ? _items
+        : _items
+            .where((item) =>
+                ((item['points_cost'] as num?)?.toInt() ?? 0) <= _balance!)
+            .toList();
     return Scaffold(
       backgroundColor: CgColors.pageBg,
       body: RefreshIndicator(
@@ -668,40 +681,71 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     const SizedBox(height: 10),
                     SizedBox(
                       height: 36,
-                      child: ListView.separated(
+                      child: ListView(
                         scrollDirection: Axis.horizontal,
-                        itemCount: _sorts.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (_, idx) {
-                          final (key, zh, en) = _sorts[idx];
-                          final active = _sort == key;
-                          return ChoiceChip(
-                            label: Text(t(zh, en)),
-                            selected: active,
-                            showCheckmark: false,
-                            backgroundColor: Colors.white,
-                            selectedColor: CgColors.primary,
-                            shape: StadiumBorder(
-                              side: BorderSide(
-                                color: active
-                                    ? CgColors.primary
-                                    : const Color(0xFFEDE2DF),
+                        children: [
+                          if (_balance != null)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                key: const ValueKey('mall-affordable-only'),
+                                label: Text(t('我夠分換 ($affordableCount)',
+                                    'Can redeem ($affordableCount)')),
+                                selected: _affordableOnly,
+                                showCheckmark: false,
+                                backgroundColor: Colors.white,
+                                selectedColor: const Color(0xFF176836),
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: _affordableOnly
+                                        ? const Color(0xFF176836)
+                                        : const Color(0xFFB3E2C7),
+                                  ),
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _affordableOnly
+                                      ? Colors.white
+                                      : const Color(0xFF116435),
+                                ),
+                                onSelected: (_) => setState(
+                                    () => _affordableOnly = !_affordableOnly),
                               ),
                             ),
-                            labelStyle: TextStyle(
-                              fontSize: 12,
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
-                              color:
-                                  active ? Colors.white : CgColors.textPrimary,
+                          for (final (key, zh, en) in _sorts)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(t(zh, en)),
+                                selected: _sort == key,
+                                showCheckmark: false,
+                                backgroundColor: Colors.white,
+                                selectedColor: CgColors.primary,
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: _sort == key
+                                        ? CgColors.primary
+                                        : const Color(0xFFEDE2DF),
+                                  ),
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: _sort == key
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _sort == key
+                                      ? Colors.white
+                                      : CgColors.textPrimary,
+                                ),
+                                onSelected: (_) {
+                                  if (_sort == key) return;
+                                  setState(() => _sort = key);
+                                  _load();
+                                },
+                              ),
                             ),
-                            onSelected: (_) {
-                              if (_sort == key) return;
-                              setState(() => _sort = key);
-                              _load();
-                            },
-                          );
-                        },
+                        ],
                       ),
                     ),
                   ],
@@ -731,7 +775,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                   ),
                 ),
               )
-            else if (_items.isEmpty)
+            else if (visibleItems.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.all(36),
@@ -751,12 +795,23 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          t('暫時沒有符合條件的獎賞', 'No matching rewards'),
+                          _affordableOnly
+                              ? t('現有積分暫未解鎖心水獎賞，逛逛全部看看',
+                                  'More points needed for current rewards')
+                              : t('暫時沒有符合條件的獎賞', 'No matching rewards'),
                           style: const TextStyle(
                             color: CgColors.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (_affordableOnly) ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            onPressed: () =>
+                                setState(() => _affordableOnly = false),
+                            child: Text(t('查看全部獎賞', 'View all rewards')),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -773,8 +828,9 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                   final scale = (MediaQuery.textScalerOf(context).scale(14) /
                           14)
                       .clamp(1.0, 1.35);
+                  final baseText = _balance != null ? 124 : 98;
                   final cardExtent = (cardWidth * 0.72).ceilToDouble() +
-                      (98 * scale).ceilToDouble();
+                      (baseText * scale).ceilToDouble();
                   return SliverPadding(
                     padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24),
                     sliver: SliverGrid(
@@ -786,166 +842,225 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
-                          final item = _items[index];
+                          final item = visibleItems[index];
                           final badge = '${item['badge'] ?? ''}';
                           final cost =
                               (item['points_cost'] as num?)?.toInt() ?? 0;
-                          return Card(
-                            elevation: 0,
-                            color: Colors.white,
-                            clipBehavior: Clip.antiAlias,
-                            shape: RoundedRectangleBorder(
+                          final bal = _balance;
+                          final ready = bal != null && bal >= cost;
+                          return RepaintBoundary(
+                            child: CgHoverSurface(
                               borderRadius: BorderRadius.circular(16),
-                              side: const BorderSide(
-                                  color: Color(0xFFEDE2DF)),
-                            ),
-                            child: InkWell(
-                              onTap: () => _openItemSheet(item),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        CatalogPhoto(
-                                            url: '${item['image'] ?? ''}'),
-                                        Positioned(
-                                          left: 0,
-                                          right: 0,
-                                          bottom: 0,
-                                          height: 36,
-                                          child: IgnorePointer(
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  begin: Alignment.topCenter,
-                                                  end: Alignment.bottomCenter,
-                                                  colors: [
-                                                    Colors.transparent,
-                                                    Colors.black.withValues(
-                                                        alpha: 0.22),
-                                                  ],
+                              child: Card(
+                                margin: EdgeInsets.zero,
+                                elevation: 0,
+                                color: Colors.white,
+                                clipBehavior: Clip.antiAlias,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  side: BorderSide(
+                                      color: ready
+                                          ? const Color(0xFFBBE4CC)
+                                          : const Color(0xFFEDE2DF)),
+                                ),
+                                child: InkWell(
+                                  onTap: () => _openItemSheet(item),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            CatalogPhoto(
+                                                url: '${item['image'] ?? ''}'),
+                                            Positioned(
+                                              left: 0,
+                                              right: 0,
+                                              bottom: 0,
+                                              height: 36,
+                                              child: IgnorePointer(
+                                                child: DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    gradient: LinearGradient(
+                                                      begin:
+                                                          Alignment.topCenter,
+                                                      end: Alignment
+                                                          .bottomCenter,
+                                                      colors: [
+                                                        Colors.transparent,
+                                                        Colors.black.withValues(
+                                                            alpha: 0.22),
+                                                      ],
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        ),
-                                        if (badge.isNotEmpty)
-                                          Positioned(
-                                            top: 8,
-                                            right: 8,
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
+                                            if (badge.isNotEmpty)
+                                              Positioned(
+                                                top: 8,
+                                                right: 8,
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
                                                       horizontal: 8,
                                                       vertical: 3),
-                                              decoration: BoxDecoration(
-                                                gradient:
-                                                    const LinearGradient(
-                                                  colors: [
-                                                    Color(0xFFD93440),
-                                                    Color(0xFFB3222D)
-                                                  ],
+                                                  decoration: BoxDecoration(
+                                                    gradient:
+                                                        const LinearGradient(
+                                                      colors: [
+                                                        Color(0xFFD93440),
+                                                        Color(0xFFB3222D)
+                                                      ],
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            999),
+                                                  ),
+                                                  child: Text(
+                                                    badge,
+                                                    style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w700),
+                                                  ),
                                                 ),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: Text(
-                                                badge,
-                                                style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 10.5,
-                                                    fontWeight:
-                                                        FontWeight.w700),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        11, 9, 11, 11),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          t('${item['title'] ?? ''}',
-                                              '${item['title_en'] ?? item['title'] ?? ''}'),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: CgColors.textPrimary),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            const Icon(Icons.monetization_on,
-                                                size: 16,
-                                                color: Color(0xFFE5A910)),
-                                            const SizedBox(width: 4),
-                                            Expanded(
-                                              child: Text(
-                                                _fmtPts(cost),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: CgColors.primary,
-                                                  fontSize: 15.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  fontFeatures: [
-                                                    FontFeature.tabularFigures()
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                            if (_balance != null &&
-                                                _balance! >= cost)
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 7,
-                                                        vertical: 2),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFFE6F5EC),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          999),
-                                                ),
-                                                child: Text(
-                                                  t('可兌換', 'Ready'),
-                                                  style: const TextStyle(
-                                                      color: Color(0xFF176836),
-                                                      fontSize: 10.5,
-                                                      fontWeight:
-                                                          FontWeight.w700),
-                                                ),
-                                              )
-                                            else
-                                              Text(
-                                                t('剩 ${item['stock_left'] ?? 0}',
-                                                    '${item['stock_left'] ?? 0} left'),
-                                                style: const TextStyle(
-                                                    color:
-                                                        CgColors.textSecondary,
-                                                    fontSize: 10.5),
                                               ),
                                           ],
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            11, 9, 11, 10),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              t('${item['title'] ?? ''}',
+                                                  '${item['title_en'] ?? item['title'] ?? ''}'),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: CgColors.textPrimary),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                const Icon(
+                                                    Icons.monetization_on,
+                                                    size: 16,
+                                                    color: Color(0xFFE5A910)),
+                                                const SizedBox(width: 4),
+                                                Expanded(
+                                                  child: Text(
+                                                    _fmtPts(cost),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: CgColors.primary,
+                                                      fontSize: 15.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontFeatures: [
+                                                        FontFeature
+                                                            .tabularFigures()
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (ready)
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFFE6F5EC),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                    ),
+                                                    child: Text(
+                                                      t('✓ 積分足夠', '✓ Ready'),
+                                                      style: const TextStyle(
+                                                          color:
+                                                              Color(0xFF176836),
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w700),
+                                                    ),
+                                                  )
+                                                else
+                                                  Text(
+                                                    t('剩 ${item['stock_left'] ?? 0}',
+                                                        '${item['stock_left'] ?? 0} left'),
+                                                    style: const TextStyle(
+                                                        color: CgColors
+                                                            .textSecondary,
+                                                        fontSize: 10.5),
+                                                  ),
+                                              ],
+                                            ),
+                                            if (bal != null &&
+                                                !ready &&
+                                                cost > 0) ...[
+                                              const SizedBox(height: 5),
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                      child:
+                                                          LinearProgressIndicator(
+                                                        value: (bal / cost)
+                                                            .clamp(0.05, 0.98),
+                                                        minHeight: 3.5,
+                                                        backgroundColor:
+                                                            const Color(
+                                                                0xFFF3ECEA),
+                                                        valueColor:
+                                                            const AlwaysStoppedAnimation<
+                                                                Color>(
+                                                          Color(0xFFE5A910),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Text(
+                                                    t('差 ${_fmtPts(cost - bal)}',
+                                                        '-${_fmtPts(cost - bal)}'),
+                                                    style: const TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Color(0xFF8A5300),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           );
                         },
-                        childCount: _items.length,
+                        childCount: visibleItems.length,
                       ),
                     ),
                   );
