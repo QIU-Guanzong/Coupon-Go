@@ -3664,6 +3664,13 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                       PackageListScreen(api: widget.api))),
                         );
                       }
+                      final showSummary =
+                          tab == 0 && !widget.guest && orders.isNotEmpty;
+                      final usableCount =
+                          _orders.where(_canUseOrderVoucher).length;
+                      final pendingCount = _orders
+                          .where((o) => o.paymentStatus == 'pending')
+                          .length;
                       return RefreshIndicator(
                         onRefresh: _load,
                         child: Center(
@@ -3671,222 +3678,389 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                             constraints: const BoxConstraints(maxWidth: 880),
                             child: ListView.builder(
                               padding: const EdgeInsets.all(12),
-                              itemCount: orders.length,
+                              itemCount: orders.length + (showSummary ? 1 : 0),
                               itemBuilder: (_, i) {
-                                final o = orders[i];
-                                final canUse = _canUseOrderVoucher(o);
-                                return Card(
-                                  elevation: 0,
-                                  color: Colors.white,
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  clipBehavior: Clip.antiAlias,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                    side: const BorderSide(
-                                        color: Color(0xFFEDE2DF)),
-                                  ),
-                                  child: InkWell(
-                                    onTap: () => Navigator.of(context)
-                                        .push(MaterialPageRoute(
-                                            builder: (_) => OrderDetailScreen(
-                                                api: widget.api,
-                                                orderId: o.id)))
-                                        .then((_) => _load()),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(15),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Container(
-                                                width: 24,
-                                                height: 24,
-                                                decoration: BoxDecoration(
+                                if (showSummary && i == 0) {
+                                  return Container(
+                                    key: const ValueKey('orders-summary-strip'),
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF8E8),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: const Color(0xFFF0D9A7)),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.receipt_long_rounded,
+                                            size: 18, color: Color(0xFF8A5300)),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            context.tr(
+                                              '共 ${_orders.length} 筆訂單 · $usableCount 份待核銷',
+                                              '${_orders.length} orders · $usableCount ready to use',
+                                            ),
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF704200),
+                                            ),
+                                          ),
+                                        ),
+                                        if (pendingCount > 0) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF1D6),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
                                                   color:
-                                                      const Color(0xFFFFF2F0),
-                                                  borderRadius:
-                                                      BorderRadius.circular(7),
-                                                ),
-                                                child: const Icon(
-                                                    Icons.storefront_outlined,
-                                                    size: 14,
-                                                    color: CgColors.primary),
+                                                      const Color(0xFFF0C775)),
+                                            ),
+                                            child: Text(
+                                              context.tr(
+                                                '$pendingCount 筆待處理',
+                                                '$pendingCount pending',
                                               ),
-                                              const SizedBox(width: 7),
-                                              Expanded(
-                                                child: Text(
-                                                  o.shopName,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF8A5300),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  );
+                                }
+                                final o = orders[showSummary ? i - 1 : i];
+                                final canUse = _canUseOrderVoucher(o);
+                                return RepaintBoundary(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: CgHoverSurface(
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Card(
+                                        elevation: 0,
+                                        color: Colors.white,
+                                        margin: EdgeInsets.zero,
+                                        clipBehavior: Clip.antiAlias,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          side: const BorderSide(
+                                              color: Color(0xFFEDE2DF)),
+                                        ),
+                                        child: InkWell(
+                                          onTap: () => Navigator.of(context)
+                                              .push(MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      OrderDetailScreen(
+                                                          api: widget.api,
+                                                          orderId: o.id)))
+                                              .then((_) => _load()),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(15),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Container(
+                                                      width: 24,
+                                                      height: 24,
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                            0xFFFFF2F0),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(7),
+                                                      ),
+                                                      child: const Icon(
+                                                          Icons
+                                                              .storefront_outlined,
+                                                          size: 14,
+                                                          color:
+                                                              CgColors.primary),
+                                                    ),
+                                                    const SizedBox(width: 7),
+                                                    Expanded(
+                                                      child: Text(
+                                                        o.shopName,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          color: CgColors
+                                                              .textSecondary,
+                                                          fontSize: 12.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                        color: _statusBg(o),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(999),
+                                                      ),
+                                                      child: Text(
+                                                        _statusLabel(
+                                                            context, o),
+                                                        style: TextStyle(
+                                                          color: _statusFg(o),
+                                                          fontSize: 12,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 9),
+                                                Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        o.packageName,
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          fontSize: 16,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    Text(
+                                                      formatHkd(o.amount),
+                                                      style: const TextStyle(
+                                                        color: CgColors.primary,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 16,
+                                                        fontFeatures: [
+                                                          FontFeature
+                                                              .tabularFigures()
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  o.demoPayment
+                                                      ? '${o.shopName} · ${formatHkd(o.amount)}'
+                                                      : '${o.shopName} · ${o.paymentMethodText} · ${formatHkd(o.amount)}',
                                                   style: const TextStyle(
                                                     color:
                                                         CgColors.textSecondary,
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 4),
-                                                decoration: BoxDecoration(
-                                                  color: _statusBg(o),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          999),
-                                                ),
-                                                child: Text(
-                                                  _statusLabel(context, o),
-                                                  style: TextStyle(
-                                                    color: _statusFg(o),
                                                     fontSize: 12,
-                                                    fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 9),
-                                          Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  o.packageName,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 16,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 10),
-                                              Text(
-                                                formatHkd(o.amount),
-                                                style: const TextStyle(
-                                                  color: CgColors.primary,
-                                                  fontWeight: FontWeight.w800,
-                                                  fontSize: 16,
-                                                  fontFeatures: [
-                                                    FontFeature.tabularFigures()
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            o.demoPayment
-                                                ? '${o.shopName} · ${formatHkd(o.amount)}'
-                                                : '${o.shopName} · ${o.paymentMethodText} · ${formatHkd(o.amount)}',
-                                            style: const TextStyle(
-                                              color: CgColors.textSecondary,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                          if (o.refundStatus != 'none') ...[
-                                            const SizedBox(height: 4),
-                                            Text(
-                                                '${context.tr('退款狀態：${o.refundStatusText}', 'Refund: ${o.refundStatusEnglishText}')}'
-                                                '${o.refundAmount > 0 ? ' · ${formatHkd(o.refundAmount)}' : ''}',
-                                                style: const TextStyle(
-                                                    color: CgColors.primary,
-                                                    fontWeight: FontWeight.w600,
-                                                    fontSize: 12.5)),
-                                          ],
-                                          if (canUse ||
-                                              o.canPay ||
-                                              o.canRetry ||
-                                              o.canRefund) ...[
-                                            const SizedBox(height: 10),
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 8,
-                                              children: [
-                                                if (canUse)
-                                                  ElevatedButton.icon(
-                                                    style: ElevatedButton
-                                                        .styleFrom(
-                                                      elevation: 0,
-                                                      minimumSize:
-                                                          const Size(96, 40),
-                                                      shape:
-                                                          const StadiumBorder(),
+                                                if (o.orderNoText
+                                                    .isNotEmpty) ...[
+                                                  const SizedBox(height: 6),
+                                                  InkWell(
+                                                    key: ValueKey(
+                                                        'order-copy-${o.id}'),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    onTap: () {
+                                                      Clipboard.setData(
+                                                          ClipboardData(
+                                                              text: o
+                                                                  .orderNoText));
+                                                      showCgToast(
+                                                        context,
+                                                        context.tr(
+                                                          '已複製訂單號：${o.orderNoText}',
+                                                          'Copied order: ${o.orderNoText}',
+                                                        ),
+                                                      );
+                                                    },
+                                                    child: Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 3),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                            0xFFFAF6F5),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                        border: Border.all(
+                                                            color: const Color(
+                                                                0xFFEDE2DF)),
+                                                      ),
+                                                      child: Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          const Icon(
+                                                              Icons
+                                                                  .copy_rounded,
+                                                              size: 12,
+                                                              color: CgColors
+                                                                  .textSecondary),
+                                                          const SizedBox(
+                                                              width: 4),
+                                                          Text(
+                                                            o.orderNoText,
+                                                            style:
+                                                                const TextStyle(
+                                                              fontSize: 11,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                              color: CgColors
+                                                                  .textSecondary,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
                                                     ),
-                                                    onPressed: () =>
-                                                        _useOrderVoucher(o),
-                                                    icon: const Icon(
-                                                        Icons.qr_code_2_rounded,
-                                                        size: 17),
-                                                    label: Text(context.tr(
-                                                        '去用券', 'Use voucher')),
                                                   ),
-                                                if (o.canPay)
-                                                  ElevatedButton(
-                                                    style: ElevatedButton
-                                                        .styleFrom(
+                                                ],
+                                                if (o.refundStatus !=
+                                                    'none') ...[
+                                                  const SizedBox(height: 4),
+                                                  Text(
+                                                      '${context.tr('退款狀態：${o.refundStatusText}', 'Refund: ${o.refundStatusEnglishText}')}'
+                                                      '${o.refundAmount > 0 ? ' · ${formatHkd(o.refundAmount)}' : ''}',
+                                                      style: const TextStyle(
+                                                          color:
+                                                              CgColors.primary,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          fontSize: 12.5)),
+                                                ],
+                                                if (canUse ||
+                                                    o.canPay ||
+                                                    o.canRetry ||
+                                                    o.canRefund) ...[
+                                                  const SizedBox(height: 10),
+                                                  Wrap(
+                                                    spacing: 8,
+                                                    runSpacing: 8,
+                                                    children: [
+                                                      if (canUse)
+                                                        ElevatedButton.icon(
+                                                          style: ElevatedButton
+                                                              .styleFrom(
                                                             elevation: 0,
                                                             minimumSize:
                                                                 const Size(
-                                                                    88, 42),
+                                                                    96, 40),
                                                             shape:
-                                                                const StadiumBorder()),
-                                                    onPressed: () => _pay(o),
-                                                    child: Text(o.demoPayment
-                                                        ? context.tr('確認訂單',
-                                                            'Confirm order')
-                                                        : context.tr('前往付款',
-                                                            'Continue to checkout')),
+                                                                const StadiumBorder(),
+                                                          ),
+                                                          onPressed: () =>
+                                                              _useOrderVoucher(
+                                                                  o),
+                                                          icon: const Icon(
+                                                              Icons
+                                                                  .qr_code_2_rounded,
+                                                              size: 17),
+                                                          label: Text(
+                                                              context.tr('去用券',
+                                                                  'Use voucher')),
+                                                        ),
+                                                      if (o.canPay)
+                                                        ElevatedButton(
+                                                          style: ElevatedButton
+                                                              .styleFrom(
+                                                                  elevation: 0,
+                                                                  minimumSize:
+                                                                      const Size(
+                                                                          88,
+                                                                          42),
+                                                                  shape:
+                                                                      const StadiumBorder()),
+                                                          onPressed: () =>
+                                                              _pay(o),
+                                                          child: Text(o
+                                                                  .demoPayment
+                                                              ? context.tr(
+                                                                  '確認訂單',
+                                                                  'Confirm order')
+                                                              : context.tr(
+                                                                  '前往付款',
+                                                                  'Continue to checkout')),
+                                                        ),
+                                                      if (o.canPay)
+                                                        OutlinedButton(
+                                                          style: OutlinedButton
+                                                              .styleFrom(
+                                                                  minimumSize:
+                                                                      const Size(
+                                                                          88,
+                                                                          42),
+                                                                  shape:
+                                                                      const StadiumBorder()),
+                                                          onPressed: () => _act(
+                                                              () => widget.api
+                                                                  .cancelOrder(
+                                                                      o.id)),
+                                                          child: const Text(
+                                                              '取消訂單'),
+                                                        ),
+                                                      if (o.canRetry)
+                                                        ElevatedButton(
+                                                          style: ElevatedButton
+                                                              .styleFrom(
+                                                                  elevation: 0,
+                                                                  minimumSize:
+                                                                      const Size(
+                                                                          88,
+                                                                          42),
+                                                                  shape:
+                                                                      const StadiumBorder()),
+                                                          onPressed: () =>
+                                                              _retry(o),
+                                                          child: const Text(
+                                                              '重新支付'),
+                                                        ),
+                                                      if (o.canRefund)
+                                                        OutlinedButton(
+                                                          style: OutlinedButton
+                                                              .styleFrom(
+                                                                  minimumSize:
+                                                                      const Size(
+                                                                          88,
+                                                                          40),
+                                                                  shape:
+                                                                      const StadiumBorder()),
+                                                          onPressed: () =>
+                                                              _refund(o),
+                                                          child: const Text(
+                                                              '申請退款'),
+                                                        ),
+                                                    ],
                                                   ),
-                                                if (o.canPay)
-                                                  OutlinedButton(
-                                                    style: OutlinedButton
-                                                        .styleFrom(
-                                                            minimumSize:
-                                                                const Size(
-                                                                    88, 42),
-                                                            shape:
-                                                                const StadiumBorder()),
-                                                    onPressed: () => _act(() =>
-                                                        widget.api
-                                                            .cancelOrder(o.id)),
-                                                    child: const Text('取消訂單'),
-                                                  ),
-                                                if (o.canRetry)
-                                                  ElevatedButton(
-                                                    style: ElevatedButton
-                                                        .styleFrom(
-                                                            elevation: 0,
-                                                            minimumSize:
-                                                                const Size(
-                                                                    88, 42),
-                                                            shape:
-                                                                const StadiumBorder()),
-                                                    onPressed: () => _retry(o),
-                                                    child: const Text('重新支付'),
-                                                  ),
-                                                if (o.canRefund)
-                                                  OutlinedButton(
-                                                    style: OutlinedButton
-                                                        .styleFrom(
-                                                            minimumSize:
-                                                                const Size(
-                                                                    88, 40),
-                                                            shape:
-                                                                const StadiumBorder()),
-                                                    onPressed: () => _refund(o),
-                                                    child: const Text('申請退款'),
-                                                  ),
+                                                ],
                                               ],
                                             ),
-                                          ],
-                                        ],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),

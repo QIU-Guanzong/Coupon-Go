@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -4722,6 +4723,46 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                                 Expanded(
                                     child: Text(shop.address,
                                         style: const TextStyle(fontSize: 13))),
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  key: const ValueKey('shop-copy-address'),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    Clipboard.setData(
+                                        ClipboardData(text: shop.address));
+                                    showCgToast(
+                                      context,
+                                      context.tr('已複製地址', 'Address copied'),
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFAF6F5),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                          color: const Color(0xFFEDE2DF)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.copy_rounded,
+                                            size: 12,
+                                            color: CgColors.textSecondary),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          context.tr('複製', 'Copy'),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: CgColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ],
@@ -6901,12 +6942,14 @@ class _CouponEarningsEstimateBar extends StatelessWidget {
               const Icon(Icons.savings_outlined,
                   size: 16, color: Color(0xFF9A640A)),
               const SizedBox(width: 5),
-              Text(
-                headline,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF5A3700),
+              Flexible(
+                child: Text(
+                  headline,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF5A3700),
+                  ),
                 ),
               ),
             ],

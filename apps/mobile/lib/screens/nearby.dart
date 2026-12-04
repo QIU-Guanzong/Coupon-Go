@@ -49,6 +49,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
   _NearbySort _sort = _NearbySort.distance;
   int? _categoryId;
   bool _offersOnly = false;
+  bool _walkableOnly = false;
 
   @override
   void initState() {
@@ -224,15 +225,32 @@ class _NearbyScreenState extends State<NearbyScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              _offersOnly
-                  ? t('此範圍內暫無可用優惠', 'No available offers in this area')
-                  : t('此範圍內暫無商戶', 'No shops in this area'),
+              _walkableOnly
+                  ? t('步行 10 分鐘內暫無商戶', 'No shops within a 10-min walk')
+                  : _offersOnly
+                      ? t('此範圍內暫無可用優惠', 'No available offers in this area')
+                      : t('此範圍內暫無商戶', 'No shops in this area'),
               style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   color: CgColors.textSecondary),
             ),
             const SizedBox(height: 14),
+            if (_walkableOnly)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(160, 42),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(21))),
+                  onPressed: () => setState(() {
+                    _walkableOnly = false;
+                    _selectedLocation = null;
+                  }),
+                  child: Text(t('顯示全部距離', 'Show all distances')),
+                ),
+              ),
             if (_radiusKm < 10)
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -316,7 +334,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
     final shops = _shops
         .where((shop) =>
             (filter == null || shop.categoryId == filter) &&
-            (!_offersOnly || shop.hasCoupon || shop.hasPackage))
+            (!_offersOnly || shop.hasCoupon || shop.hasPackage) &&
+            (!_walkableOnly ||
+                (shop.distanceKm != null && shop.distanceKm! <= 0.85)))
         .toList();
     final selectedShop =
         shops.where((shop) => shop.nearbyKey == _selectedLocation).firstOrNull;
@@ -400,48 +420,73 @@ class _NearbyScreenState extends State<NearbyScreen> {
                         ),
                         SizedBox(
                           height: 42,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            itemCount: _presets.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: 8),
-                            itemBuilder: (_, index) {
-                              final entry = _presets.entries.elementAt(index);
-                              final isSel = anchor == entry.key;
-                              return ChoiceChip(
-                                showCheckmark: false,
-                                selectedColor: CgColors.primary,
-                                backgroundColor: const Color(0xFFF8F5F4),
-                                side: BorderSide(
-                                  color: isSel
-                                      ? CgColors.primary
-                                      : const Color(0xFFE6DBD8),
-                                ),
-                                labelStyle: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: isSel
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: isSel
-                                      ? Colors.white
-                                      : CgColors.textPrimary,
-                                ),
-                                label: Text(entry.key),
-                                selected: isSel,
-                                onSelected: (selected) {
-                                  if (!selected) return;
-                                  setState(() {
-                                    _lat = entry.value.$1;
-                                    _lng = entry.value.$2;
-                                    _anchorRegion = entry.key;
-                                    _anchorRevision++;
-                                    _selectedLocation = null;
-                                  });
-                                  _load();
+                          child: Stack(
+                            children: [
+                              ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding:
+                                    const EdgeInsets.fromLTRB(14, 0, 26, 0),
+                                itemCount: _presets.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (_, index) {
+                                  final entry = _presets.entries.elementAt(index);
+                                  final isSel = anchor == entry.key;
+                                  return ChoiceChip(
+                                    showCheckmark: false,
+                                    selectedColor: CgColors.primary,
+                                    backgroundColor: const Color(0xFFF8F5F4),
+                                    side: BorderSide(
+                                      color: isSel
+                                          ? CgColors.primary
+                                          : const Color(0xFFE6DBD8),
+                                    ),
+                                    labelStyle: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: isSel
+                                          ? FontWeight.w700
+                                          : FontWeight.w600,
+                                      color: isSel
+                                          ? Colors.white
+                                          : CgColors.textPrimary,
+                                    ),
+                                    label: Text(entry.key),
+                                    selected: isSel,
+                                    onSelected: (selected) {
+                                      if (!selected) return;
+                                      setState(() {
+                                        _lat = entry.value.$1;
+                                        _lng = entry.value.$2;
+                                        _anchorRegion = entry.key;
+                                        _anchorRevision++;
+                                        _selectedLocation = null;
+                                      });
+                                      _load();
+                                    },
+                                  );
                                 },
-                              );
-                            },
+                              ),
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: 22,
+                                child: IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.centerLeft,
+                                        end: Alignment.centerRight,
+                                        colors: [
+                                          Colors.white.withValues(alpha: 0),
+                                          Colors.white,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -555,6 +600,34 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                 onSelected: (selected) {
                                   setState(() {
                                     _offersOnly = selected;
+                                    _selectedLocation = null;
+                                  });
+                                },
+                              ),
+                              FilterChip(
+                                key: const ValueKey('nearby-walkable-chip'),
+                                visualDensity: VisualDensity.compact,
+                                selectedColor: const Color(0xFFE7F6EE),
+                                checkmarkColor: const Color(0xFF176836),
+                                side: BorderSide(
+                                  color: _walkableOnly
+                                      ? const Color(0xFF176836)
+                                      : const Color(0xFFE6DBD8),
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: _walkableOnly
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: _walkableOnly
+                                      ? const Color(0xFF176836)
+                                      : CgColors.textPrimary,
+                                ),
+                                label: Text(t('步行 10 分鐘內', 'Within 10 min walk')),
+                                selected: _walkableOnly,
+                                onSelected: (selected) {
+                                  setState(() {
+                                    _walkableOnly = selected;
                                     _selectedLocation = null;
                                   });
                                 },

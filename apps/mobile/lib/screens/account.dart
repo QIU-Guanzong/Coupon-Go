@@ -3196,6 +3196,10 @@ class _QrShowScreenState extends State<QrShowScreen> {
     }
     final progress =
         _totalSeconds == 0 ? 0.0 : _secondsLeft / _totalSeconds;
+    final expiringSoon =
+        _payload != null && _secondsLeft > 0 && _secondsLeft <= 15;
+    final timerColor =
+        expiringSoon ? const Color(0xFFD97706) : CgColors.primary;
     return Scaffold(
       backgroundColor: CgColors.primary,
       appBar: AppBar(title: Text(context.tr('出示優惠券', 'Show coupon'))),
@@ -3384,7 +3388,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
                         ],
                         const SizedBox(height: 12),
                         // Show a countdown only after the server reports the actual expiry.
-                        if (_payload != null)
+                        if (_payload != null) ...[
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -3395,20 +3399,43 @@ class _QrShowScreenState extends State<QrShowScreen> {
                                   value: progress,
                                   strokeWidth: 3.5,
                                   backgroundColor: const Color(0xFFE8E8E8),
-                                  color: CgColors.primary,
+                                  color: timerColor,
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Text(_countdown,
-                                  style: const TextStyle(
-                                      color: CgColors.primary,
+                                  style: TextStyle(
+                                      color: timerColor,
                                       fontSize: 20,
                                       fontWeight: FontWeight.w800,
-                                      fontFeatures: [
+                                      fontFeatures: const [
                                         FontFeature.tabularFigures()
                                       ])),
                             ],
                           ),
+                          if (expiringSoon) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              key: const ValueKey('qr-refreshing-soon'),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF4DC),
+                                borderRadius: BorderRadius.circular(999),
+                                border:
+                                    Border.all(color: const Color(0xFFF0C775)),
+                              ),
+                              child: Text(
+                                context.tr('即將自動換新碼', 'Refreshing soon'),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF915900),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                         const SizedBox(height: 10),
                         Text(
                             context.tr('請讓店員掃描 QR 碼以使用優惠券',
@@ -3416,6 +3443,42 @@ class _QrShowScreenState extends State<QrShowScreen> {
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                                 color: CgColors.textSecondary, fontSize: 13)),
+                        if (_payload != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            key: const ValueKey('qr-reward-hint'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE7F6EE),
+                              borderRadius: BorderRadius.circular(10),
+                              border:
+                                  Border.all(color: const Color(0xFFA9DBB9)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.stars_rounded,
+                                    size: 16, color: Color(0xFF176836)),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    context.tr(
+                                      '核銷即賺 Q Point 積分與商戶印花',
+                                      'Earn Q Points & stamps upon redemption',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF176836),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         Container(
                           width: double.infinity,
@@ -3760,6 +3823,7 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   List<AppNotification> _items = [];
+  String _filter = 'all';
 
   @override
   void initState() {
@@ -3780,20 +3844,53 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  List<AppNotification> get _visibleItems => switch (_filter) {
+        'unread' => _items.where((n) => !n.isRead).toList(),
+        'deals' => _items
+            .where((n) =>
+                n.type == 'order' ||
+                n.targetCouponId != null ||
+                n.targetShopId != null)
+            .toList(),
+        'rewards' => _items
+            .where((n) => n.type == 'stamp' || n.type == 'review')
+            .toList(),
+        _ => _items,
+      };
+
   @override
   Widget build(BuildContext context) {
+    final unreadCount = _items.where((n) => !n.isRead).length;
+    final visible = _visibleItems;
     return Scaffold(
+      backgroundColor: CgColors.pageBg,
       appBar: AppBar(
-        title: const Text('通知'),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(context.tr('通知', 'Notifications'),
+            style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           if (!widget.guest) TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
               builder: (_) => ShopInvitationsScreen(api: widget.api))),
             child: const Text('店員邀請', style: TextStyle(color: Colors.white))),
-          if (!widget.guest) TextButton(
+          if (!widget.guest && unreadCount > 0) TextButton(
             onPressed: () async {
               await widget.api.markAllNotificationsRead();
-              _load();
+              await _load();
+              if (context.mounted) {
+                showCgToast(
+                  context,
+                  context.tr('已將全部通知標示為已讀', 'All notifications marked as read'),
+                );
+              }
             },
             child: const Text('全部標示已讀',
                 style: TextStyle(color: Colors.white)),
@@ -3821,118 +3918,273 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           : Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 880),
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: _items.length,
-                  itemBuilder: (_, i) {
-                    final n = _items[i];
-                    final icon = switch (n.type) {
-                      'order' => Icons.receipt_long_rounded,
-                      'stamp' => Icons.pets_rounded,
-                      'review' => Icons.star_rounded,
-                      'shop_member_invitation' => Icons.badge_outlined,
-                      _ => Icons.notifications_active_outlined,
-                    };
-                    return Card(
-                      margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
-                          color: n.isRead
-                              ? CgColors.cardBorder
-                              : CgColors.primary.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            left: BorderSide(
-                              width: 4,
-                              color: n.isRead
-                                  ? Colors.transparent
-                                  : CgColors.primary,
-                            ),
-                          ),
-                        ),
-                        child: ListTile(
-                          leading: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: n.isRead
-                                  ? const Color(0xFFF5F1F0)
-                                  : const Color(0xFFFFF0EE),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              icon,
-                              size: 20,
-                              color: n.isRead
-                                  ? CgColors.textSecondary
-                                  : CgColors.primary,
-                            ),
-                          ),
-                          title: Text(n.title,
-                              style: TextStyle(
-                                  fontWeight: n.isRead
-                                      ? FontWeight.w600
-                                      : FontWeight.w800)),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Text(n.body),
-                          ),
-                          trailing: n.isRead
-                              ? (n.targetShopId != null ||
-                                      n.targetCouponId != null
-                                  ? const Icon(Icons.chevron_right,
-                                      color: CgColors.textSecondary)
-                                  : null)
-                              : const Icon(Icons.circle,
-                                  size: 10, color: CgColors.primary),
-                          onTap: () async {
-                            final session = widget.api.sessionRevision;
-                            if (!n.isRead) {
-                              await widget.api.markNotificationRead(n.id);
-                              _load();
-                            }
-                            if (!context.mounted ||
-                                session != widget.api.sessionRevision) {
-                              return;
-                            }
-                            if (n.type == 'shop_member_invitation') {
-                              await Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                      builder: (_) => ShopInvitationsScreen(
-                                          api: widget.api)));
-                              if (mounted &&
-                                  session == widget.api.sessionRevision) {
-                                _load();
-                              }
-                            } else if (n.type == 'stamp') {
-                              Navigator.of(context).pushNamed('/stamps');
-                            } else if (n.targetShopId case final sid?) {
-                              await Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ShopDetailScreen(
-                                    api: widget.api,
-                                    shop: Shop.fromJson({'id': sid}),
-                                    onOpenCoupon: (c) =>
-                                        Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => CouponDetailScreen(
-                                            api: widget.api, coupon: c),
+                child: Column(
+                  children: [
+                    if (!widget.guest)
+                      Container(
+                        key: const ValueKey('notifications-filter-bar'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final (id, label) in [
+                                (
+                                  'all',
+                                  context.tr('全部 (${_items.length})',
+                                      'All (${_items.length})')
+                                ),
+                                (
+                                  'unread',
+                                  context.tr('未讀 ($unreadCount)',
+                                      'Unread ($unreadCount)')
+                                ),
+                                (
+                                  'deals',
+                                  context.tr('訂單 / 優惠', 'Orders & Deals')
+                                ),
+                                (
+                                  'rewards',
+                                  context.tr('印花 / 評價', 'Stamps & Reviews')
+                                ),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: Material(
+                                    color: _filter == id
+                                        ? CgColors.primary
+                                        : Colors.white,
+                                    shape: StadiumBorder(
+                                      side: BorderSide(
+                                        color: _filter == id
+                                            ? CgColors.primary
+                                            : CgColors.warmBorder,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      onTap: () => setState(() => _filter = id),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 13, vertical: 7),
+                                        child: Text(
+                                          label,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: _filter == id
+                                                ? Colors.white
+                                                : CgColors.textPrimary,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              );
-                            }
-                          },
+                            ],
+                          ),
                         ),
                       ),
-                    );
-                  },
+                    Expanded(
+                      child: visible.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    context.tr('此分類暫無通知',
+                                        'No notifications in this filter.'),
+                                    style: const TextStyle(
+                                        color: CgColors.textSecondary),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextButton(
+                                    onPressed: () =>
+                                        setState(() => _filter = 'all'),
+                                    child: Text(context.tr('顯示全部', 'Show all')),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: _load,
+                              child: ListView.builder(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                                itemCount: visible.length,
+                                itemBuilder: (_, i) {
+                                  final n = visible[i];
+                                  final icon = switch (n.type) {
+                                    'order' => Icons.receipt_long_rounded,
+                                    'stamp' => Icons.pets_rounded,
+                                    'review' => Icons.star_rounded,
+                                    'shop_member_invitation' =>
+                                      Icons.badge_outlined,
+                                    _ => Icons.notifications_active_outlined,
+                                  };
+                                  final actionable = n.type == 'order' ||
+                                      n.type == 'stamp' ||
+                                      n.type == 'shop_member_invitation' ||
+                                      n.targetShopId != null ||
+                                      n.targetCouponId != null;
+                                  return RepaintBoundary(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: CgHoverSurface(
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: Card(
+                                          margin: EdgeInsets.zero,
+                                          elevation: 0,
+                                          color: Colors.white,
+                                          clipBehavior: Clip.antiAlias,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            side: BorderSide(
+                                              color: n.isRead
+                                                  ? const Color(0xFFEDE2DF)
+                                                  : CgColors.primary
+                                                      .withValues(alpha: 0.38),
+                                            ),
+                                          ),
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              border: Border(
+                                                left: BorderSide(
+                                                  width: 4,
+                                                  color: n.isRead
+                                                      ? Colors.transparent
+                                                      : CgColors.primary,
+                                                ),
+                                              ),
+                                            ),
+                                            child: ListTile(
+                                              leading: Container(
+                                                width: 40,
+                                                height: 40,
+                                                decoration: BoxDecoration(
+                                                  color: n.isRead
+                                                      ? const Color(0xFFF5F1F0)
+                                                      : const Color(0xFFFFF0EE),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: Icon(
+                                                  icon,
+                                                  size: 20,
+                                                  color: n.isRead
+                                                      ? CgColors.textSecondary
+                                                      : CgColors.primary,
+                                                ),
+                                              ),
+                                              title: Text(n.title,
+                                                  style: TextStyle(
+                                                      fontWeight: n.isRead
+                                                          ? FontWeight.w600
+                                                          : FontWeight.w800)),
+                                              subtitle: Padding(
+                                                padding: const EdgeInsets.only(
+                                                    top: 3),
+                                                child: Text(n.body),
+                                              ),
+                                              trailing: n.isRead
+                                                  ? (actionable
+                                                      ? const Icon(
+                                                          Icons.chevron_right,
+                                                          color: CgColors
+                                                              .textSecondary)
+                                                      : null)
+                                                  : const Icon(Icons.circle,
+                                                      size: 10,
+                                                      color: CgColors.primary),
+                                              onTap: () async {
+                                                final session = widget
+                                                    .api.sessionRevision;
+                                                if (!n.isRead) {
+                                                  await widget.api
+                                                      .markNotificationRead(
+                                                          n.id);
+                                                  _load();
+                                                }
+                                                if (!context.mounted ||
+                                                    session !=
+                                                        widget.api
+                                                            .sessionRevision) {
+                                                  return;
+                                                }
+                                                if (n.type ==
+                                                    'shop_member_invitation') {
+                                                  await Navigator.of(context)
+                                                      .push(MaterialPageRoute(
+                                                          builder: (_) =>
+                                                              ShopInvitationsScreen(
+                                                                  api: widget
+                                                                      .api)));
+                                                  if (mounted &&
+                                                      session ==
+                                                          widget.api
+                                                              .sessionRevision) {
+                                                    _load();
+                                                  }
+                                                } else if (n.type == 'stamp') {
+                                                  Navigator.of(context)
+                                                      .pushNamed('/stamps');
+                                                } else if (n.type == 'order') {
+                                                  Navigator.of(context)
+                                                      .pushNamed('/orders');
+                                                } else if (n.targetCouponId
+                                                    case final cid?) {
+                                                  await Navigator.of(context)
+                                                      .push(
+                                                    MaterialPageRoute<void>(
+                                                      builder: (_) =>
+                                                          CouponDetailScreen(
+                                                        api: widget.api,
+                                                        coupon: Coupon.fromJson(
+                                                            {'id': cid}),
+                                                        loadPublicDetails: true,
+                                                      ),
+                                                    ),
+                                                  );
+                                                } else if (n.targetShopId
+                                                    case final sid?) {
+                                                  await Navigator.of(context)
+                                                      .push(
+                                                    MaterialPageRoute<void>(
+                                                      builder: (_) =>
+                                                          ShopDetailScreen(
+                                                        api: widget.api,
+                                                        shop: Shop.fromJson(
+                                                            {'id': sid}),
+                                                        onOpenCoupon: (c) =>
+                                                            Navigator.of(
+                                                                    context)
+                                                                .push(
+                                                          MaterialPageRoute<
+                                                              void>(
+                                                            builder: (_) =>
+                                                                CouponDetailScreen(
+                                                                    api: widget
+                                                                        .api,
+                                                                    coupon: c),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                    ),
+                  ],
                 ),
               ),
             ),
