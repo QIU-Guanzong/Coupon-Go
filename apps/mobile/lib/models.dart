@@ -1120,3 +1120,52 @@ String formatDateTime(DateTime? d) {
       '${l.hour.toString().padLeft(2, '0')}:'
       '${l.minute.toString().padLeft(2, '0')}';
 }
+
+const kHotMtrStations = <String>[
+  '銅鑼灣',
+  '中環',
+  '灣仔',
+  '尖沙咀',
+  '旺角',
+  '觀塘',
+];
+
+/// Returns true when the coupon has no restricted time slots or current HK
+/// time (`UTC+8`) falls inside at least one of its `HH:MM–HH:MM` slots.
+bool isCouponAvailableNowHk(Coupon coupon, [DateTime? nowUtc]) {
+  if (coupon.timeSlots.isEmpty) return true;
+  final hk = (nowUtc ?? DateTime.now().toUtc()).add(const Duration(hours: 8));
+  final nowMinutes = hk.hour * 60 + hk.minute;
+  final rangeRe = RegExp(r'(\d{1,2}):(\d{2})\s*[-–—~]\s*(\d{1,2}):(\d{2})');
+  var parsedAny = false;
+  for (final slot in coupon.timeSlots) {
+    final m = rangeRe.firstMatch(slot);
+    if (m == null) continue;
+    parsedAny = true;
+    final startMin = int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
+    final endMin = int.parse(m.group(3)!) * 60 + int.parse(m.group(4)!);
+    if (startMin <= endMin) {
+      if (nowMinutes >= startMin && nowMinutes <= endMin) return true;
+    } else {
+      // Overnight range such as 20:00-02:00.
+      if (nowMinutes >= startMin || nowMinutes <= endMin) return true;
+    }
+  }
+  return !parsedAny;
+}
+
+/// True if the coupon mentions the given HK MTR district/station in its shop,
+/// area, title, or branch metadata.
+bool matchesMtrStation(Coupon coupon, String station) {
+  final target = station.trim();
+  if (target.isEmpty) return true;
+  if (coupon.shopName.contains(target) ||
+      coupon.areaName.contains(target) ||
+      coupon.name.contains(target)) {
+    return true;
+  }
+  for (final b in coupon.branches) {
+    if (b.name.contains(target) || b.address.contains(target)) return true;
+  }
+  return false;
+}

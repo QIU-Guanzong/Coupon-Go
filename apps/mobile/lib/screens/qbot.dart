@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../api_client.dart';
 import '../discovery_location.dart';
@@ -234,6 +235,371 @@ class _QBotScreenState extends State<QBotScreen> {
   bool _failedComparison = false;
   bool _allowedForThisVisit = false;
   int _conversation = 0;
+  String? _ctxDistrict;
+  int? _ctxPeople;
+  String? _ctxBudget;
+  String? _ctxCuisine;
+  String? _ctxSlot;
+
+  static const _plannerDistricts = [
+    ('銅鑼灣', 'Causeway Bay'),
+    ('中環', 'Central'),
+    ('尖沙咀', 'Tsim Sha Tsui'),
+    ('旺角', 'Mong Kok'),
+    ('灣仔', 'Wan Chai'),
+    ('觀塘', 'Kwun Tong'),
+  ];
+
+  static const _plannerSlots = [
+    ('午市', 'Lunch'),
+    ('下午茶', 'Tea time'),
+    ('晚市', 'Dinner'),
+    ('宵夜', 'Late night'),
+  ];
+
+  List<QBotOffer> get _latestOffers {
+    final seen = <String>{};
+    final collected = <QBotOffer>[];
+    for (final m in _messages.reversed) {
+      for (final o in m.$4) {
+        final key = '${o.kind}:${o.id}:${o.name}';
+        if (seen.add(key)) {
+          collected.add(o);
+          if (collected.length >= 6) return collected;
+        }
+      }
+    }
+    return collected;
+  }
+
+  Future<void> _runPlannerQuery() async {
+    if (_sending) return;
+    final t = context.tr;
+    final parts = <String>[
+      if (_ctxDistrict != null) _ctxDistrict!,
+      if (_ctxSlot != null) _ctxSlot!,
+      if (_ctxPeople != null) t('$_ctxPeople 位', '$_ctxPeople people'),
+      if (_ctxBudget != null)
+        t('預算 HK\$$_ctxBudget 以內', 'within HK\$$_ctxBudget'),
+      if (_ctxCuisine != null && _packagePreferences.containsKey(_ctxCuisine))
+        t(_packagePreferences[_ctxCuisine]!.$1,
+            _packagePreferences[_ctxCuisine]!.$2),
+    ];
+    if (parts.isEmpty) return;
+    _shoppingContext = {
+      if (_ctxDistrict != null) 'district': _ctxDistrict,
+      if (_ctxPeople != null) 'people': _ctxPeople,
+      if (_ctxBudget != null) 'per_person': _ctxBudget,
+      if (_ctxCuisine != null) 'preference': _ctxCuisine,
+      if (_ctxSlot != null) 'slot': _ctxSlot,
+      if (_ctxPeople != null || _ctxBudget != null || _ctxCuisine != null)
+        'package': true,
+    };
+    final query = t('${parts.join(" · ")} 有咩精選優惠？',
+        'Deals for ${parts.join(" · ")}?');
+    await _ask(
+      query,
+      localLookup: true,
+      preference: _ctxCuisine,
+      lookupQuestion: query,
+    );
+  }
+
+  Future<void> _pickPlannerOption<T>({
+    required String title,
+    required List<(T?, String, String)> options,
+    required T? current,
+    required void Function(T?) onSelected,
+  }) async {
+    if (_sending) return;
+    final picked = await showModalBottomSheet<({bool clear, T? value})>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (value, zh, en) in options)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => Navigator.pop(
+                        sheet,
+                        (clear: value == null, value: value),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 13, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: current == value
+                              ? CgColors.primary.withValues(alpha: 0.1)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: current == value
+                                ? CgColors.primary
+                                : CgColors.warmBorder,
+                          ),
+                        ),
+                        child: Text(
+                          sheet.tr(zh, en),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: current == value
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: current == value
+                                ? CgColors.primary
+                                : CgColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => onSelected(picked.clear ? null : picked.value));
+    if (!picked.clear) {
+      await _runPlannerQuery();
+    }
+  }
+
+  Widget _plannerCapsule({
+    required Key capsuleKey,
+    required IconData icon,
+    required String label,
+    required bool active,
+    required VoidCallback? onTap,
+  }) {
+    return InkWell(
+      key: capsuleKey,
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? CgColors.primary : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: active ? CgColors.primary : const Color(0xFFEBD7D3),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon,
+                size: 14, color: active ? Colors.white : CgColors.primary),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: active ? Colors.white : CgColors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 14,
+              color: active ? Colors.white70 : CgColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _plannerCapsulesBar() {
+    final t = context.tr;
+    final hasAny = _ctxDistrict != null ||
+        _ctxPeople != null ||
+        _ctxBudget != null ||
+        _ctxCuisine != null ||
+        _ctxSlot != null;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      decoration: const BoxDecoration(
+        color: Color(0xFFFFFBFA),
+        border: Border(bottom: BorderSide(color: Color(0xFFF0E3E0))),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            _plannerCapsule(
+              capsuleKey: const ValueKey('qbot-pill-district'),
+              icon: Icons.place_outlined,
+              label: _ctxDistrict ?? t('地區', 'Area'),
+              active: _ctxDistrict != null,
+              onTap: _sending
+                  ? null
+                  : () => _pickPlannerOption<String>(
+                        title: t('選擇常逛商圈', 'Choose district'),
+                        current: _ctxDistrict,
+                        options: [
+                          (null, '不限地區', 'Any area'),
+                          for (final d in _plannerDistricts) (d.$1, d.$1, d.$2),
+                        ],
+                        onSelected: (v) => _ctxDistrict = v,
+                      ),
+            ),
+            const SizedBox(width: 6),
+            _plannerCapsule(
+              capsuleKey: const ValueKey('qbot-pill-people'),
+              icon: Icons.people_outline_rounded,
+              label: _ctxPeople != null
+                  ? t('$_ctxPeople 位', '${_ctxPeople}p')
+                  : t('人數', 'Party'),
+              active: _ctxPeople != null,
+              onTap: _sending
+                  ? null
+                  : () => _pickPlannerOption<int>(
+                        title: t('用餐人數', 'Party size'),
+                        current: _ctxPeople,
+                        options: [
+                          (null, '不限', 'Any'),
+                          (1, '1 位獨享', '1 person'),
+                          (2, '2 位雙人', '2 people'),
+                          (4, '4 位聚會', '4 people'),
+                          (6, '6 位以上', '6+ people'),
+                        ],
+                        onSelected: (v) => _ctxPeople = v,
+                      ),
+            ),
+            const SizedBox(width: 6),
+            _plannerCapsule(
+              capsuleKey: const ValueKey('qbot-pill-budget'),
+              icon: Icons.payments_outlined,
+              label: _ctxBudget != null
+                  ? '≤HK\$$_ctxBudget'
+                  : t('預算', 'Budget'),
+              active: _ctxBudget != null,
+              onTap: _sending
+                  ? null
+                  : () => _pickPlannerOption<String>(
+                        title: t('人均預算上限', 'Per-person budget'),
+                        current: _ctxBudget,
+                        options: [
+                          (null, '不限預算', 'Any budget'),
+                          ('100', 'HK\$100 內', 'Under HK\$100'),
+                          ('200', 'HK\$200 內', 'Under HK\$200'),
+                          ('350', 'HK\$350 內', 'Under HK\$350'),
+                          ('500', 'HK\$500 內', 'Under HK\$500'),
+                        ],
+                        onSelected: (v) => _ctxBudget = v,
+                      ),
+            ),
+            const SizedBox(width: 6),
+            _plannerCapsule(
+              capsuleKey: const ValueKey('qbot-pill-cuisine'),
+              icon: Icons.restaurant_outlined,
+              label: _ctxCuisine != null &&
+                      _packagePreferences.containsKey(_ctxCuisine)
+                  ? t(_packagePreferences[_ctxCuisine]!.$1,
+                      _packagePreferences[_ctxCuisine]!.$2)
+                  : t('口味', 'Cuisine'),
+              active: _ctxCuisine != null,
+              onTap: _sending
+                  ? null
+                  : () => _pickPlannerOption<String>(
+                        title: t('菜式口味', 'Cuisine preference'),
+                        current: _ctxCuisine,
+                        options: [
+                          (null, '不限口味', 'Any cuisine'),
+                          for (final entry in _packagePreferences.entries)
+                            (entry.key, entry.value.$1, entry.value.$2),
+                        ],
+                        onSelected: (v) => _ctxCuisine = v,
+                      ),
+            ),
+            const SizedBox(width: 6),
+            _plannerCapsule(
+              capsuleKey: const ValueKey('qbot-pill-slot'),
+              icon: Icons.schedule_rounded,
+              label: _ctxSlot ?? t('時段', 'Time'),
+              active: _ctxSlot != null,
+              onTap: _sending
+                  ? null
+                  : () => _pickPlannerOption<String>(
+                        title: t('用餐時段', 'Dining time'),
+                        current: _ctxSlot,
+                        options: [
+                          (null, '隨時', 'Anytime'),
+                          for (final s in _plannerSlots) (s.$1, s.$1, s.$2),
+                        ],
+                        onSelected: (v) => _ctxSlot = v,
+                      ),
+            ),
+            if (hasAny) ...[
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _sending
+                    ? null
+                    : () => setState(() {
+                          _ctxDistrict = null;
+                          _ctxPeople = null;
+                          _ctxBudget = null;
+                          _ctxCuisine = null;
+                          _ctxSlot = null;
+                        }),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  child: Text(
+                    t('重設', 'Reset'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: CgColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDiningPollSheet([List<QBotOffer>? initialOffers]) async {
+    final offers =
+        (initialOffers != null && initialOffers.length >= 2)
+            ? initialOffers
+            : _latestOffers;
+    if (offers.length < 2) {
+      showCgToast(
+          context,
+          context.tr('請先請 Q仔推薦最少 2 個選項，再生成約飯投票卡',
+              'Ask Q仔 for at least 2 options first.'));
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _DiningPollSheet(offers: offers),
+    );
+  }
 
   @override
   void dispose() {
@@ -815,6 +1181,14 @@ class _QBotScreenState extends State<QBotScreen> {
           ],
         ),
         actions: [
+          if (_latestOffers.length >= 2)
+            IconButton(
+              key: const ValueKey('qbot-dining-poll'),
+              tooltip: t('約飯 PK 投票卡', 'WhatsApp dining poll'),
+              icon: const Icon(Icons.how_to_vote_outlined),
+              color: Colors.white,
+              onPressed: () => _openDiningPollSheet(),
+            ),
           IconButton(
               tooltip: t('清除對話', 'Clear chat'),
               icon: const Icon(Icons.delete_outline),
@@ -826,6 +1200,11 @@ class _QBotScreenState extends State<QBotScreen> {
                         _conversation++;
                         _messages.clear();
                         _openingOffer = null;
+                        _ctxDistrict = null;
+                        _ctxPeople = null;
+                        _ctxBudget = null;
+                        _ctxCuisine = null;
+                        _ctxSlot = null;
                         _sending = false;
                         _failed = false;
                         _failedComparison = false;
@@ -847,6 +1226,7 @@ class _QBotScreenState extends State<QBotScreen> {
               child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 880),
                   child: Column(children: [
+                    _plannerCapsulesBar(),
                     Expanded(
                         child: ListView(
                             controller: _scroll,
@@ -1073,6 +1453,53 @@ class _QBotScreenState extends State<QBotScreen> {
                                           ),
                                         for (final offer in m.$4)
                                           _offerTile(offer),
+                                        if (m.$1 != 'user' && m.$4.length >= 2)
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 10),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              onTap: () =>
+                                                  _openDiningPollSheet(m.$4),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 11,
+                                                        vertical: 8),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFFFF8EE),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFEBD29A)),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.how_to_vote_outlined,
+                                                      size: 16,
+                                                      color: Color(0xFF9A640A),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      t('生成 WhatsApp 約飯 PK 投票卡',
+                                                          'Create WhatsApp dining poll'),
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color:
+                                                            Color(0xFF8A5300),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         for (final shop in m.$5)
                                           Padding(
                                             padding:
@@ -1260,6 +1687,284 @@ class _QBotScreenState extends State<QBotScreen> {
                       ]),
                     ),
                   ])))),
+    );
+  }
+}
+
+class _DiningPollSheet extends StatefulWidget {
+  const _DiningPollSheet({required this.offers});
+  final List<QBotOffer> offers;
+
+  @override
+  State<_DiningPollSheet> createState() => _DiningPollSheetState();
+}
+
+class _DiningPollSheetState extends State<_DiningPollSheet> {
+  late final Set<int> _selectedIndices = {
+    0,
+    if (widget.offers.length > 1) 1,
+  };
+  final Map<int, int> _votes = {};
+  String _meetupSlot = '今晚 19:00';
+
+  static const _meetupOptions = [
+    ('今晚 19:00', 'Tonight 19:00'),
+    ('明日 12:30 午市', 'Tomorrow 12:30 Lunch'),
+    ('週五 19:30', 'Friday 19:30'),
+  ];
+
+  String _formatOfferLine(int rank, QBotOffer o) {
+    final priceLabel = o.price != null
+        ? 'HK\$${o.price!.toStringAsFixed(0)}'
+        : (o.perPerson != null
+            ? '人均 HK\$${o.perPerson!.toStringAsFixed(0)}'
+            : '');
+    final details = [
+      if (o.shop.isNotEmpty) o.shop,
+      if (priceLabel.isNotEmpty) priceLabel,
+    ].join(' · ');
+    return details.isNotEmpty
+        ? '$rank️⃣ ${o.name}（$details）'
+        : '$rank️⃣ ${o.name}';
+  }
+
+  Future<void> _copyPoll() async {
+    final chosen = _selectedIndices.toList()..sort();
+    if (chosen.length < 2) {
+      showCgToast(
+          context, context.tr('請最少揀選 2 間心水餐廳', 'Pick at least 2 options'));
+      return;
+    }
+    final t = context.tr;
+    final buffer = StringBuffer()
+      ..writeln(t('🍽️ 【Coupon GO! 約飯 PK 投票】$_meetupSlot',
+          '🍽️ [Coupon GO! Dining Poll] $_meetupSlot'))
+      ..writeln(t('唔洗再諗食咩，揀定直接領券出發：',
+          'Pick a spot and claim the deal together:'));
+    for (var i = 0; i < chosen.length; i++) {
+      buffer.writeln(_formatOfferLine(i + 1, widget.offers[chosen[i]]));
+    }
+    buffer
+      ..writeln(t('👉 回覆 1 / 2${chosen.length > 2 ? ' / 3' : ''} 即投票！',
+          '👉 Reply 1 / 2${chosen.length > 2 ? ' / 3' : ''} to vote!'))
+      ..write('https://gavin.astock.top/coupongo/');
+    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    showCgToast(
+      context,
+      t('已複製 WhatsApp 約飯 PK 投票卡，貼到群組即投！',
+          'WhatsApp dining poll copied! Paste into your group chat.'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    final totalVotes = _votes.values.fold<int>(0, (sum, v) => sum + v);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+            18, 6, 18, 18 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.how_to_vote_rounded,
+                      color: CgColors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      t('約飯 PK 投票卡', 'WhatsApp Dining PK Poll'),
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  Text(
+                    t('揀 2–3 間', 'Pick 2–3'),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: CgColors.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (zh, en) in _meetupOptions)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => setState(() => _meetupSlot = zh),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 11, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _meetupSlot == zh
+                                  ? CgColors.primary.withValues(alpha: 0.1)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: _meetupSlot == zh
+                                    ? CgColors.primary
+                                    : CgColors.warmBorder,
+                              ),
+                            ),
+                            child: Text(
+                              t(zh, en),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: _meetupSlot == zh
+                                    ? CgColors.primary
+                                    : CgColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < widget.offers.length; i++) ...[
+                Builder(builder: (context) {
+                  final o = widget.offers[i];
+                  final picked = _selectedIndices.contains(i);
+                  final count = _votes[i] ?? 0;
+                  final share = totalVotes > 0 ? count / totalVotes : 0.0;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: picked ? const Color(0xFFFFF8F6) : Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: picked ? CgColors.primary : CgColors.warmBorder,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            InkWell(
+                              onTap: () => setState(() {
+                                if (picked) {
+                                  _selectedIndices.remove(i);
+                                } else if (_selectedIndices.length < 3) {
+                                  _selectedIndices.add(i);
+                                } else {
+                                  showCgToast(
+                                      context,
+                                      t('最多同時對比 3 間餐廳',
+                                          'Compare up to 3 options'));
+                                }
+                              }),
+                              child: Icon(
+                                picked
+                                    ? Icons.check_box_rounded
+                                    : Icons.check_box_outline_blank_rounded,
+                                color: picked
+                                    ? CgColors.primary
+                                    : CgColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    o.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  if (o.shop.isNotEmpty ||
+                                      o.price != null ||
+                                      o.perPerson != null)
+                                    Text(
+                                      [
+                                        if (o.shop.isNotEmpty) o.shop,
+                                        if (o.price != null)
+                                          'HK\$${o.price!.toStringAsFixed(0)}'
+                                        else if (o.perPerson != null)
+                                          '人均 HK\$${o.perPerson!.toStringAsFixed(0)}',
+                                      ].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: CgColors.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => setState(() {
+                                _selectedIndices.add(i);
+                                _votes[i] = count + 1;
+                              }),
+                              child: Text(
+                                count > 0 ? '+1 ($count)' : t('投一票', 'Vote'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (totalVotes > 0) ...[
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: share,
+                              minHeight: 5,
+                              backgroundColor: const Color(0xFFF3ECEA),
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                  CgColors.primary),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+              ],
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  key: const ValueKey('qbot-copy-poll'),
+                  style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(160, 48)),
+                  onPressed: _copyPoll,
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(t('複製 WhatsApp 投票邀請',
+                      'Copy WhatsApp poll invite')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

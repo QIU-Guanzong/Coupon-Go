@@ -106,7 +106,90 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
   late DateTime _validTo;
   String? _salePriceError;
   String? _dateError;
+  final _smartPrompt = TextEditingController();
+  bool _showSmartFill = false;
   static const _hkOffset = Duration(hours: 8);
+
+  void _applySmartDraft(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty || _controlsLocked || _editing) return;
+    final zhMatch = RegExp(
+            r'(?:滿|满)\s*(\d+(?:\.\d{1,2})?)\s*(?:減|减|扣)\s*(\d+(?:\.\d{1,2})?)')
+        .firstMatch(text);
+    final priceMatch = RegExp(
+            r'(?:原價|門售價)\s*(?:HK\$|\$)?\s*(\d+(?:\.\d{1,2})?).*?(?:優惠價|特價|現價|賣)\s*(?:HK\$|\$)?\s*(\d+(?:\.\d{1,2})?)')
+        .firstMatch(text);
+    final discMatch = RegExp(r'(\d+(?:\.\d+)?)\s*折').firstMatch(text);
+    final giftMatch = RegExp(r'(?:免費)?(?:贈送|送)\s*([^\s，,。]+)').firstMatch(text);
+    final stockMatch = RegExp(r'(?:限發|限量|發放)\s*(\d+)\s*張').firstMatch(text);
+    final limitMatch =
+        RegExp(r'(?:每人)?限(?:領|用)\s*(\d+)\s*張').firstMatch(text);
+
+    setState(() {
+      _amountError = null;
+      _typeChanged = null;
+      _dirty = true;
+
+      if (zhMatch != null) {
+        final spend = zhMatch.group(1)!;
+        final off = zhMatch.group(2)!;
+        _type = 'Cash';
+        _minSpend.text = spend;
+        _cash.text = off;
+        _name.text = '消費滿 HK\$$spend 減 HK\$$off 優惠券';
+        _nameEn.text = 'Spend HK\$$spend Save HK\$$off Voucher';
+      } else if (priceMatch != null) {
+        final reg = priceMatch.group(1)!;
+        final disc = priceMatch.group(2)!;
+        _type = 'Price';
+        _regularPrice.text = reg;
+        _discountPrice.text = disc;
+        final prefix = text.split(RegExp(r'原價|門售價')).first.trim();
+        final titleHead =
+            prefix.isNotEmpty && prefix.length <= 14 ? prefix : '精選堂食特價套餐';
+        _name.text = '$titleHead HK\$$disc';
+        _nameEn.text = 'Special Set HK\$$disc (Reg. HK\$$reg)';
+      } else if (discMatch != null) {
+        final rawPct = double.tryParse(discMatch.group(1)!) ?? 80;
+        final pct = rawPct < 10 ? (rawPct * 10).round() : rawPct.round();
+        final clamped = pct.clamp(5, 99);
+        _type = 'Discount';
+        _percentage.text = '$clamped';
+        _name.text = '全單 ${discMatch.group(1)!} 折優惠券';
+        _nameEn.text = '${100 - clamped}% Off Dining Voucher';
+      } else if (giftMatch != null) {
+        final item = giftMatch.group(1)!;
+        _type = 'Gift';
+        _gift.text = item;
+        _name.text = '免費贈送 $item 優惠券';
+        _nameEn.text = 'Complimentary $item Voucher';
+      } else {
+        _name.text = text.length > 24 ? text.substring(0, 24) : text;
+      }
+
+      if (stockMatch != null) _total.text = stockMatch.group(1)!;
+      if (limitMatch != null) _perUserLimit.text = limitMatch.group(1)!;
+
+      final termHints = <String>[
+        if (text.contains('午市')) '適用平日午市時段',
+        if (text.contains('下午茶')) '限 14:30–17:00 下午茶時段使用',
+        if (text.contains('晚市')) '適用晚市堂食時段',
+        if (text.contains('堂食')) '僅限堂食使用',
+        if (text.contains('免預約')) '免預約即領即用',
+        if (text.contains('免加一')) '免收加一服務費',
+      ];
+      if (termHints.isNotEmpty) {
+        _terms.text = '${termHints.join('；')}。';
+      }
+      _showSmartFill = false;
+    });
+    FocusScope.of(context).unfocus();
+    showCgToast(
+      context,
+      context.tr('已自動填妥優惠券草稿，核對金額與分店即可發佈！',
+          'Smart draft filled. Review details and submit!'),
+    );
+  }
 
   DateTime _nowUtc() => (widget.now?.call() ?? DateTime.now()).toUtc();
 
@@ -359,6 +442,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
       _total,
       _minSpend,
       _terms,
+      _smartPrompt,
     ]) {
       controller.dispose();
     }
@@ -723,6 +807,143 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                     child: ListView(
                       padding: const EdgeInsets.all(CgTheme.pageInset),
                       children: [
+                        if (!_editing) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: CgTheme.space12),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFFFFBF4), Color(0xFFFFF3EE)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: CgColors.warmBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                InkWell(
+                                  key: const ValueKey('vendor-smart-fill-toggle'),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => setState(
+                                      () => _showSmartFill = !_showSmartFill),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.auto_fix_high_rounded,
+                                          size: 18, color: CgColors.primary),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          context.tr(
+                                              '30 秒智能發券助手 · 一句話自動填表',
+                                              '30-second smart coupon draft'),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            color: CgColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        _showSmartFill
+                                            ? context.tr('收起', 'Hide')
+                                            : context.tr('展開試用', 'Try it'),
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: CgColors.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_showSmartFill) ...[
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    key: const ValueKey(
+                                        'vendor-smart-fill-input'),
+                                    controller: _smartPrompt,
+                                    enabled: !_controlsLocked,
+                                    minLines: 2,
+                                    maxLines: 3,
+                                    decoration: InputDecoration(
+                                      hintText: context.tr(
+                                          '例如：平日午市滿 150 減 30，堂食免預約，限發 80 張',
+                                          'e.g. Spend 150 save 30 lunch dine-in, stock 80'),
+                                      filled: true,
+                                      fillColor: Colors.white,
+                                      isDense: true,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onSubmitted: _applySmartDraft,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final preset in const [
+                                        '平日午市滿 150 減 30，堂食免預約，限發 80 張',
+                                        '雙人堂食餐原價 298 特價 198，免加一，限發 50 張',
+                                        '下午茶全單 75 折，堂食可用，限領 2 張',
+                                      ])
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          onTap: _controlsLocked
+                                              ? null
+                                              : () {
+                                                  _smartPrompt.text = preset;
+                                                  _applySmartDraft(preset);
+                                                },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 9, vertical: 5),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                  color: CgColors.warmBorder),
+                                            ),
+                                            child: Text(
+                                              preset,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: CgColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: FilledButton.icon(
+                                      key: const ValueKey(
+                                          'vendor-smart-fill-apply'),
+                                      onPressed: _controlsLocked
+                                          ? null
+                                          : () => _applySmartDraft(
+                                              _smartPrompt.text),
+                                      icon: const Icon(Icons.bolt_rounded,
+                                          size: 16),
+                                      label: Text(context.tr(
+                                          '一鍵填入表單', 'Auto-fill form')),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                         Text(context.tr('券基本資料', 'Coupon details'),
                             style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: CgTheme.space12),

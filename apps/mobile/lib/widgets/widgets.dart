@@ -927,3 +927,108 @@ void showCgToast(BuildContext context, String message) {
     SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
   );
 }
+
+/// Horizontal MTR station & live HK availability filter bar shared across Home and Discovery.
+class MtrAvailableNowBar extends StatelessWidget {
+  const MtrAvailableNowBar({
+    super.key,
+    required this.availableNowOnly,
+    required this.onToggleAvailableNow,
+    required this.selectedStation,
+    required this.onSelectStation,
+    this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 0),
+  });
+
+  final bool availableNowOnly;
+  final ValueChanged<bool> onToggleAvailableNow;
+  final String? selectedStation;
+  final ValueChanged<String?> onSelectStation;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: SizedBox(
+        height: 34,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _QuickFilterPill(
+              icon: Icons.schedule_rounded,
+              label: context.tr('現在可用', 'Available now'),
+              active: availableNowOnly,
+              activeBg: const Color(0xFFE5F4E9),
+              activeBorder: const Color(0xFFA9DBB9),
+              activeFg: const Color(0xFF176836),
+              onTap: () => onToggleAvailableNow(!availableNowOnly),
+            ),
+            const SizedBox(width: 8),
+            for (final station in kHotMtrStations) ...[
+              _QuickFilterPill(
+                icon: Icons.directions_subway_rounded,
+                label: station,
+                active: selectedStation == station,
+                onTap: () =>
+                    onSelectStation(selectedStation == station ? null : station),
+              ),
+              const SizedBox(width: 7),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickFilterPill extends StatelessWidget {
+  const _QuickFilterPill({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.activeBg = const Color(0xFFFFECEA),
+    this.activeBorder = CgColors.primary,
+    this.activeFg = CgColors.primary,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final Color activeBg;
+  final Color activeBorder;
+  final Color activeFg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? activeBg : Colors.white,
+      shape: StadiumBorder(
+        side: BorderSide(color: active ? activeBorder : CgColors.warmBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: active ? activeFg : CgColors.textSecondary),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  color: active ? activeFg : CgColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

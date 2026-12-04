@@ -45,6 +45,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<BargainCampaign> _campaigns = [];
   List<Coupon> _areaCoupons = [];
   String _area = '全部地區';
+  String? _mtrStation;
+  bool _availableNowOnly = false;
   bool _loading = true;
   bool _error = false;
   bool _packagesPending = false;
@@ -260,11 +262,19 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final categories = (_home?['categories'] as List?) ?? [];
-    final areaCoupons = _area == '全部地區'
+    final rawAreaCoupons = _area == '全部地區'
         ? ((_home?['popular_coupons'] as List?) ?? [])
             .map((row) => Coupon.fromJson(row))
             .toList()
         : _areaCoupons;
+    final areaCoupons = rawAreaCoupons
+        .where((c) => !_availableNowOnly || isCouponAvailableNowHk(c))
+        .where((c) => _mtrStation == null || matchesMtrStation(c, _mtrStation!))
+        .toList();
+    final lunchPassCoupons = rawAreaCoupons
+        .where((c) => !c.isPaid && c.remaining > 0)
+        .take(3)
+        .toList();
     // 进行中的砍价活动（未售罄），最多 6 张；无活动时整块不显示。
     final activeCampaigns =
         _campaigns.where((c) => c.status == 'active' && !c.isSoldOut).take(6).toList();
@@ -933,6 +943,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       }).toList(),
                     ),
                   ),
+                  MtrAvailableNowBar(
+                    availableNowOnly: _availableNowOnly,
+                    onToggleAvailableNow: (v) =>
+                        setState(() => _availableNowOnly = v),
+                    selectedStation: _mtrStation,
+                    onSelectStation: (s) => setState(() => _mtrStation = s),
+                  ),
                   SectionHeader(
                       title: _area == '全部地區'
                           ? context.tr('熱門優惠', 'Popular offers')
@@ -955,13 +972,29 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           Text(_areaError
                               ? context.tr('未能載入所選地區的優惠。', 'Could not load offers for this region.')
-                              : context.tr('暫時沒有優惠。', 'No offers right now.')),
-                          TextButton(
-                            onPressed: _area == '全部地區' ? _load : _loadAreaCoupons,
-                            child: Text(_areaError
-                                ? context.tr('重試', 'Retry')
-                                : context.tr('重新整理', 'Refresh')),
-                          ),
+                              : (rawAreaCoupons.isNotEmpty &&
+                                      (_availableNowOnly || _mtrStation != null))
+                                  ? context.tr('此站點或時段暫無可領優惠。',
+                                      'No offers match this MTR station or time right now.')
+                                  : context.tr('暫時沒有優惠。', 'No offers right now.')),
+                          if (!_areaError &&
+                              rawAreaCoupons.isNotEmpty &&
+                              (_availableNowOnly || _mtrStation != null))
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _availableNowOnly = false;
+                                _mtrStation = null;
+                              }),
+                              child: Text(context.tr('重設篩選', 'Reset filters')),
+                            )
+                          else
+                            TextButton(
+                              onPressed:
+                                  _area == '全部地區' ? _load : _loadAreaCoupons,
+                              child: Text(_areaError
+                                  ? context.tr('重試', 'Retry')
+                                  : context.tr('重新整理', 'Refresh')),
+                            ),
                         ],
                       ),
                     )
@@ -1003,6 +1036,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       );
                     }),
+                  if (!_areaPending && lunchPassCoupons.length >= 2)
+                    _LunchPassBanner(
+                      api: widget.api,
+                      coupons: lunchPassCoupons,
+                      onOpenCoupon: widget.onOpenCoupon,
+                    ),
                   // Category labels come from the catalogue. Each remains a
                   // direct link to the existing category screen.
                   if (categories.isNotEmpty)
@@ -4554,6 +4593,21 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                         ),
                       ),
                     ],
+                    // 本店最抵結帳試算器
+                    if (shopPackages.isNotEmpty || coupons.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      _ShopSavingsCalculator(
+                        coupons: coupons,
+                        packages: shopPackages,
+                        onOpenCoupon: widget.onOpenCoupon,
+                        onOpenPackage: (pkg) => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                PackageDetailScreen(api: api, packageId: pkg.id),
+                          ),
+                        ),
+                      ),
+                    ],
                     // 內嵌本店堂食套餐專區
                     if (shopPackages.isNotEmpty) ...[
                       const SizedBox(height: 16),
@@ -4988,12 +5042,48 @@ class _CategoryScreenState extends State<CategoryScreen> {
   }
 }
 
-/// Limited-time list page with countdown banner.
-class LimitedTimeScreen extends StatelessWidget {
-  const LimitedTimeScreen({super.key, required this.api, required this.onOpenCoupon});
+/// Limited-time list page with off-peak flash waves and countdown banner.
+class LimitedTimeScreen extends StatefulWidget {
+  const LimitedTimeScreen(
+      {super.key, required this.api, required this.onOpenCoupon});
 
   final ApiClient api;
   final void Function(Coupon) onOpenCoupon;
+
+  @override
+  State<LimitedTimeScreen> createState() => _LimitedTimeScreenState();
+}
+
+class _LimitedTimeScreenState extends State<LimitedTimeScreen> {
+  String _waveTab = 'all';
+
+  Future<List<dynamic>> _loadFilteredLimited() async {
+    final rows = await widget.api.limitedTime();
+    if (_waveTab == 'all') return rows;
+    return rows.where((raw) {
+      if (raw is! Map<String, dynamic>) return true;
+      final c = Coupon.fromJson(raw);
+      final hay = '${c.name} ${c.timeSlots.join(' ')}';
+      if (_waveTab == 'offpeak') {
+        return hay.contains('下午茶') ||
+            hay.contains('閒時') ||
+            hay.contains('14:') ||
+            hay.contains('15:') ||
+            hay.contains('16:') ||
+            c.timeSlots.isNotEmpty;
+      }
+      if (_waveTab == 'late') {
+        return hay.contains('尾市') ||
+            hay.contains('晚市') ||
+            hay.contains('夜') ||
+            hay.contains('20:') ||
+            hay.contains('21:') ||
+            c.daysLeft <= 7 ||
+            (c.remaining > 0 && c.remaining <= 8);
+      }
+      return true;
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -5025,15 +5115,226 @@ class LimitedTimeScreen extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
           child: Column(children: [
-            _LimitedBargainPreview(api: api),
-            _LimitedNotification(key: ValueKey(api.isLoggedIn), api: api),
+            _OffPeakFlashHeader(
+              selectedTab: _waveTab,
+              onSelectTab: (t) => setState(() => _waveTab = t),
+            ),
+            _LimitedBargainPreview(api: widget.api),
+            _LimitedNotification(
+                key: ValueKey(widget.api.isLoggedIn), api: widget.api),
             Expanded(
                 child: CouponResults(
-                    api: api,
-                    load: api.limitedTime,
-                    onOpenCoupon: onOpenCoupon)),
+                    key: ValueKey(_waveTab),
+                    api: widget.api,
+                    load: _loadFilteredLimited,
+                    onOpenCoupon: widget.onOpenCoupon)),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+class _OffPeakFlashHeader extends StatefulWidget {
+  const _OffPeakFlashHeader({
+    required this.selectedTab,
+    required this.onSelectTab,
+  });
+
+  final String selectedTab;
+  final ValueChanged<String> onSelectTab;
+
+  @override
+  State<_OffPeakFlashHeader> createState() => _OffPeakFlashHeaderState();
+}
+
+class _OffPeakFlashHeaderState extends State<_OffPeakFlashHeader> {
+  Timer? _tick;
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = MediaQuery.disableAnimationsOf(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      _syncTick();
+    } else if (_tick == null && !_reduceMotion) {
+      _syncTick();
+    }
+  }
+
+  void _syncTick() {
+    _tick?.cancel();
+    _tick = null;
+    if (_reduceMotion) return;
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hk = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final activeIdx = hk.hour < 14
+        ? 0
+        : hk.hour < 18
+            ? 1
+            : 2;
+    final waves = [
+      ('11:00', context.tr('午市快閃', 'Lunch Flash')),
+      ('14:30', context.tr('下午茶閒時', 'Off-peak Tea')),
+      ('20:30', context.tr('尾市盲袋搶', 'Late Rescue')),
+    ];
+    final nextCutoffHour = activeIdx == 0
+        ? 14
+        : activeIdx == 1
+            ? 18
+            : 23;
+    final targetEnd =
+        DateTime.utc(hk.year, hk.month, hk.day, nextCutoffHour, 59);
+    final left = targetEnd.difference(hk);
+    final countdown = left.isNegative ? '00:15:00' : formatCountdown(left);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF2B1715), Color(0xFF6B1A1D)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.local_fire_department_rounded,
+                  size: 16, color: Color(0xFFFFD54F)),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  context.tr('香港分時段閃電搶 · 閒時低至 5 折',
+                      'HK Off-Peak Flash Drops · Up to 50% off'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.30),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0x66FFD54F)),
+                ),
+                child: Text(
+                  countdown,
+                  style: const TextStyle(
+                    color: Color(0xFFFFE082),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var i = 0; i < waves.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: i == activeIdx
+                          ? const Color(0xFFF6E3B4)
+                          : Colors.white.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          waves[i].$1,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: i == activeIdx
+                                ? const Color(0xFF6B1014)
+                                : const Color(0xFFFFE082),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        Text(
+                          waves[i].$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: i == activeIdx
+                                ? const Color(0xFF2B1715)
+                                : Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final (key, label) in [
+                ('all', context.tr('全部限時', 'All flash')),
+                ('offpeak', context.tr('閒時特惠', 'Off-peak')),
+                ('late', context.tr('尾市搶購', 'Late deals')),
+              ])
+                ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  label: Text(label),
+                  selected: widget.selectedTab == key,
+                  selectedColor: const Color(0xFFFFE082),
+                  backgroundColor: Colors.white.withValues(alpha: 0.14),
+                  side: BorderSide(
+                    color: widget.selectedTab == key
+                        ? const Color(0xFFFFE082)
+                        : Colors.white.withValues(alpha: 0.25),
+                  ),
+                  labelStyle: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: widget.selectedTab == key
+                        ? const Color(0xFF4A2000)
+                        : Colors.white,
+                  ),
+                  onSelected: (_) => widget.onSelectTab(key),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -5233,6 +5534,538 @@ class _LimitedNotificationState extends State<_LimitedNotification> {
           value: enabled,
           onChanged: busy ? null : change,
         ),
+      ),
+    );
+  }
+}
+
+/// Feature 2A: Curated multi-coupon bundle pass on HomeScreen.
+class _LunchPassBanner extends StatefulWidget {
+  const _LunchPassBanner({
+    required this.api,
+    required this.coupons,
+    required this.onOpenCoupon,
+  });
+
+  final ApiClient api;
+  final List<Coupon> coupons;
+  final ValueChanged<Coupon> onOpenCoupon;
+
+  @override
+  State<_LunchPassBanner> createState() => _LunchPassBannerState();
+}
+
+class _LunchPassBannerState extends State<_LunchPassBanner> {
+  bool _claiming = false;
+
+  Future<void> _openBundleSheet() async {
+    final t = context.tr;
+    final bundle = widget.coupons.take(3).toList();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0D4D0),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(Icons.layers_rounded,
+                        color: CgColors.primary, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        t('商圈多券組合包（${bundle.length} 張免費券）',
+                            'District Multi-Coupon Pass (${bundle.length} free)'),
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  t('一次領齊商圈精選堂食現金/折扣券，到店任選使用。',
+                      'Collect curated district vouchers into your Q Wallet in one tap.'),
+                  style: const TextStyle(
+                      fontSize: 12.5, color: CgColors.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                for (final c in bundle)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBF9),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: CgColors.warmBorder),
+                    ),
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        widget.onOpenCoupon(c);
+                      },
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFECEA),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              context.tr(c.amountText, c.amountTextEnglish),
+                              style: const TextStyle(
+                                color: CgColors.primary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(c.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5)),
+                                if (c.shopName.isNotEmpty)
+                                  Text(c.shopName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: CgColors.textSecondary)),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded,
+                              size: 18, color: CgColors.textSecondary),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: CgColors.primary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 48),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: _claiming
+                      ? null
+                      : () async {
+                          if (!widget.api.isLoggedIn) {
+                            Navigator.pop(ctx);
+                            if (await guestLoginPrompt(context) &&
+                                mounted) {
+                              await Navigator.of(context).pushNamed('/login');
+                            }
+                            return;
+                          }
+                          setSheet(() => _claiming = true);
+                          var ok = 0;
+                          final claimedIds = <int>[];
+                          for (final c in bundle) {
+                            try {
+                              await widget.api.claimCoupon(c.id);
+                              ok++;
+                              claimedIds.add(c.id);
+                            } catch (_) {
+                              // Skip already-claimed or per-user limit reached.
+                            }
+                          }
+                          if (!mounted || !ctx.mounted) return;
+                          setSheet(() => _claiming = false);
+                          Navigator.pop(ctx);
+                          if (ok > 0) {
+                            showCgToast(
+                              context,
+                              t('已成功打包領取 $ok 張優惠券',
+                                  'Collected $ok coupon(s) to Q Wallet'),
+                            );
+                            if (claimedIds.isNotEmpty) {
+                              unawaited(openClaimedCouponWallet(
+                                context,
+                                widget.api,
+                                couponId: claimedIds.first,
+                              ));
+                            }
+                          } else {
+                            showCgToast(
+                              context,
+                              t('這些券你已領過或暫不可領',
+                                  'Already claimed or unavailable right now'),
+                            );
+                          }
+                        },
+                  child: Text(
+                    _claiming
+                        ? t('正在打包領取…', 'Collecting…')
+                        : t('一鍵免費全領 (${bundle.length} 張)',
+                            'Collect all ${bundle.length} free'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    final bundle = widget.coupons.take(3).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFFF4F0), Color(0xFFFFFBF8)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFF2D2CA)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+                ),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.layers_rounded,
+                  color: Color(0xFFFFE082), size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t('商圈多券組合包 · ${bundle.length} 張聯領',
+                        'District Pass · ${bundle.length}-voucher bundle'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    bundle.map((c) => context.tr(c.amountText, c.amountTextEnglish)).join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12, color: CgColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: CgColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                minimumSize: const Size(88, 38),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: _openBundleSheet,
+              child: Text(
+                t('一鍵全領', 'Bundle'),
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Feature 2B: Best-deal checkout savings calculator inside ShopDetailScreen.
+class _ShopSavingsCalculator extends StatefulWidget {
+  const _ShopSavingsCalculator({
+    required this.coupons,
+    required this.packages,
+    required this.onOpenCoupon,
+    required this.onOpenPackage,
+  });
+
+  final List<Coupon> coupons;
+  final List<Package> packages;
+  final ValueChanged<Coupon> onOpenCoupon;
+  final ValueChanged<Package> onOpenPackage;
+
+  @override
+  State<_ShopSavingsCalculator> createState() => _ShopSavingsCalculatorState();
+}
+
+class _ShopSavingsCalculatorState extends State<_ShopSavingsCalculator> {
+  double _spend = 200;
+  int _party = 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    Coupon? bestCoupon;
+    double bestCouponSave = 0;
+    for (final c in widget.coupons) {
+      if (c.remaining <= 0) continue;
+      if (_spend < c.minSpend) continue;
+      double save = 0;
+      if (c.type == 'Cash' && c.cashAmount != null) {
+        save = c.cashAmount!;
+      } else if (c.type == 'Discount' && c.percentage != null) {
+        save = _spend * (100 - c.percentage!) / 100.0;
+      } else if (c.type == 'Price' &&
+          c.regularPrice != null &&
+          c.discountPrice != null) {
+        save = c.regularPrice! - c.discountPrice!;
+      }
+      if (save > bestCouponSave) {
+        bestCouponSave = save;
+        bestCoupon = c;
+      }
+    }
+
+    Package? bestPkg;
+    double bestPkgSave = 0;
+    for (final p in widget.packages) {
+      if (p.stockLeft <= 0) continue;
+      if (p.personCount <= _party + 1 && p.saveAmount > bestPkgSave) {
+        bestPkgSave = p.saveAmount;
+        bestPkg = p;
+      }
+    }
+    if (bestPkg == null) {
+      for (final p in widget.packages) {
+        if (p.stockLeft > 0 && p.saveAmount > bestPkgSave) {
+          bestPkgSave = p.saveAmount;
+          bestPkg = p;
+        }
+      }
+    }
+
+    final bestPackage = bestPkg;
+    final bestCpn = bestCoupon;
+    final pickPackage = bestPackage != null && bestPkgSave >= bestCouponSave;
+    final bestSavings = pickPackage ? bestPkgSave : bestCouponSave;
+    final hasWinner = pickPackage || bestCpn != null;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFFF6F3), Color(0xFFFFFFFF)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFF0D4CD)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.calculate_rounded,
+                  size: 18, color: CgColors.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  t('本店最抵結帳試算器', 'Best-Deal Checkout Calculator'),
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (bestSavings > 0)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5F4E9),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    t('可省 ${formatHkd(bestSavings)}',
+                        'Save ${formatHkd(bestSavings)}'),
+                    style: const TextStyle(
+                      color: Color(0xFF176836),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(t('預計消費：', 'Est. spend:'),
+                  style: const TextStyle(
+                      fontSize: 12, color: CgColors.textSecondary)),
+              for (final amt in const [100.0, 200.0, 350.0, 500.0])
+                ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  label: Text('\$${amt.round()}'),
+                  selected: _spend == amt,
+                  selectedColor: CgColors.primary,
+                  labelStyle: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: _spend == amt ? Colors.white : CgColors.textPrimary,
+                  ),
+                  onSelected: (_) => setState(() => _spend = amt),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(t('用餐人數：', 'Party:'),
+                  style: const TextStyle(
+                      fontSize: 12, color: CgColors.textSecondary)),
+              for (final n in const [1, 2, 4])
+                ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  label: Text(t('$n 人', '${n}p')),
+                  selected: _party == n,
+                  selectedColor: const Color(0xFF3A2B29),
+                  labelStyle: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: _party == n ? Colors.white : CgColors.textPrimary,
+                  ),
+                  onSelected: (_) => setState(() => _party = n),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: CgColors.warmBorder),
+            ),
+            child: hasWinner
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              pickPackage
+                                  ? t('最抵推薦套餐：${bestPackage.name}',
+                                      'Best package: ${bestPackage.name}')
+                                  : t('最抵推薦優惠券：${bestCpn!.name}',
+                                      'Best coupon: ${bestCpn.name}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 13),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              pickPackage
+                                  ? t('套餐價 ${formatHkd(bestPackage.packagePrice)} · 較門市立省 ${formatHkd(bestPkgSave)}',
+                                      '${formatHkd(bestPackage.packagePrice)} · saves ${formatHkd(bestPkgSave)}')
+                                  : t('預計折後省 ${formatHkd(bestCouponSave)}（門檻 ${formatHkd(bestCpn!.minSpend)}）',
+                                      'Est. savings ${formatHkd(bestCouponSave)}'),
+                              style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: CgColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: CgColors.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          minimumSize: const Size(84, 38),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () {
+                          if (pickPackage) {
+                            widget.onOpenPackage(bestPackage);
+                          } else if (bestCpn != null) {
+                            widget.onOpenCoupon(bestCpn);
+                          }
+                        },
+                        child: Text(
+                          pickPackage
+                              ? t('看套餐', 'Package')
+                              : t('去領券', 'Claim'),
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    t('提高預算金額（例如 HK\$200 以上）可解鎖滿減券優惠',
+                        'Increase estimated spend to unlock min-spend voucher savings'),
+                    style: const TextStyle(
+                        fontSize: 12, color: CgColors.textSecondary),
+                  ),
+          ),
+        ],
       ),
     );
   }

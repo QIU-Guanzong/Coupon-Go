@@ -72,6 +72,8 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   String? area, draftArea;
   int? category, draftCategory;
   bool? regionPanel;
+  String? _mtrStation;
+  bool _availableNowOnly = false;
 
   void open(bool region) => setState(() {
         draftArea = area;
@@ -239,6 +241,25 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             ),
           ),
         ),
+        if (regionPanel == null)
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFFFFBFA),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: MtrAvailableNowBar(
+                  availableNowOnly: _availableNowOnly,
+                  onToggleAvailableNow: (v) =>
+                      setState(() => _availableNowOnly = v),
+                  selectedStation: _mtrStation,
+                  onSelectStation: (s) => setState(() => _mtrStation = s),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                ),
+              ),
+            ),
+          ),
         if (regionPanel == null && (area != null || category != null))
           Container(
             width: double.infinity,
@@ -402,6 +423,12 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                       child: CouponResults(
                           key: ValueKey((area, category)),
                           api: widget.api,
+                          availableNowOnly: _availableNowOnly,
+                          mtrStation: _mtrStation,
+                          onResetQuickFilters: () => setState(() {
+                                _availableNowOnly = false;
+                                _mtrStation = null;
+                              }),
                           load: () => widget.api
                               .classification(categoryId: category, area: area),
                           onOpenCoupon: widget.onOpenCoupon)))),
@@ -460,19 +487,35 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
 }
 
 class CouponResults extends StatelessWidget {
-  const CouponResults(
-      {super.key,
-      required this.api,
-      required this.load,
-      required this.onOpenCoupon});
+  const CouponResults({
+    super.key,
+    required this.api,
+    required this.load,
+    required this.onOpenCoupon,
+    this.availableNowOnly = false,
+    this.mtrStation,
+    this.onResetQuickFilters,
+  });
   final ApiClient api;
   final Future<List<dynamic>> Function() load;
   final ValueChanged<Coupon> onOpenCoupon;
+  final bool availableNowOnly;
+  final String? mtrStation;
+  final VoidCallback? onResetQuickFilters;
   @override
   Widget build(BuildContext context) => RequestView(
       load: load,
-      content: (rows) {
-        if (rows.isEmpty) {
+      content: (rawRows) {
+        final coupons = rawRows
+            .whereType<Map<String, dynamic>>()
+            .map(Coupon.fromJson)
+            .where((c) => !availableNowOnly || isCouponAvailableNowHk(c))
+            .where((c) =>
+                mtrStation == null || matchesMtrStation(c, mtrStation!))
+            .toList();
+        if (coupons.isEmpty) {
+          final filteredEmpty =
+              rawRows.isNotEmpty && (availableNowOnly || mtrStation != null);
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -491,20 +534,32 @@ class CouponResults extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    context.tr('找不到優惠券！', 'Coupon Not Found!'),
+                    filteredEmpty
+                        ? context.tr('此站點或時段暫無可用優惠',
+                            'No matching offers at this station or time')
+                        : context.tr('找不到優惠券！', 'Coupon Not Found!'),
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: CgColors.textSecondary,
                     ),
                   ),
+                  if (filteredEmpty && onResetQuickFilters != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(120, 40)),
+                      onPressed: onResetQuickFilters,
+                      child: Text(context.tr('重設條件', 'Reset filters')),
+                    ),
+                  ],
                 ],
               ),
             ),
           );
         }
         Widget card(int index) {
-          final coupon = Coupon.fromJson(rows[index]);
+          final coupon = coupons[index];
           return FavoriteControl(
             key: ValueKey(coupon.id),
             api: api,
@@ -526,7 +581,7 @@ class CouponResults extends StatelessWidget {
               ((constraints.maxWidth - 16) / 230).floor().clamp(2, 5);
           return ListView.builder(
             padding: const EdgeInsets.all(12),
-            itemCount: (rows.length + columns - 1) ~/ columns,
+            itemCount: (coupons.length + columns - 1) ~/ columns,
             itemBuilder: (context, row) {
               final first = row * columns;
               return Padding(
@@ -538,7 +593,7 @@ class CouponResults extends StatelessWidget {
                         for (var i = 0; i < columns; i++) ...[
                           if (i > 0) const SizedBox(width: 10),
                           Expanded(
-                              child: first + i < rows.length
+                              child: first + i < coupons.length
                                   ? card(first + i)
                                   : const SizedBox()),
                         ],

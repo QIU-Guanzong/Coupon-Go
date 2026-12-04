@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/merchant_layout.dart';
 import '../widgets/merchant_trend.dart';
 import 'merchant_payout.dart';
+import 'vendor_coupon_form.dart' show IssueCouponScreen;
 import 'vendor_coupon_workspace.dart' show VendorCouponDetail;
 import 'vendor_packages.dart' show VendorPackagesScreen;
 
@@ -215,7 +216,17 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
                 if (shops.isEmpty)
                   Text(context.tr('暫無可查看的店舖。', 'No shops to show.'))
                 else
-                  _OperatingResults(report: report),
+                  _OperatingResults(
+                    report: report,
+                    onCreateDraft: (draft) => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => IssueCouponScreen(
+                          api: widget.api,
+                          copyCoupon: draft,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ],
           ),
@@ -934,8 +945,9 @@ class _ReportState extends StatelessWidget {
 }
 
 class _OperatingResults extends StatelessWidget {
-  const _OperatingResults({required this.report});
+  const _OperatingResults({required this.report, this.onCreateDraft});
   final Map report;
+  final void Function(Map<String, dynamic>)? onCreateDraft;
   @override
   Widget build(BuildContext context) {
     final totals = _map(report['totals']);
@@ -1021,8 +1033,164 @@ class _OperatingResults extends StatelessWidget {
             value: (totals['redeemed_orders'] as num? ?? 0) > 0
                 ? _money(totals['avg_order_value'])
                 : '—'),
+        if (onCreateDraft != null)
+          _MerchantActionableInsightsCard(
+            claims: claims.toInt(),
+            redemptions: redemptions.toInt(),
+            totals: totals,
+            onCreateDraft: onCreateDraft!,
+          ),
       ],
     ]);
+  }
+}
+
+class _MerchantActionableInsightsCard extends StatelessWidget {
+  const _MerchantActionableInsightsCard({
+    required this.claims,
+    required this.redemptions,
+    required this.totals,
+    required this.onCreateDraft,
+  });
+
+  final int claims;
+  final int redemptions;
+  final Map totals;
+  final void Function(Map<String, dynamic>) onCreateDraft;
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = claims > 0 ? redemptions / claims : 0.0;
+    final redeemedOrders = (totals['redeemed_orders'] as num?)?.toInt() ?? 0;
+    final avgOrder = totals['avg_order_value'];
+    late final String insightLead;
+    late final String actionLabel;
+    late final Map<String, dynamic> draft;
+
+    if (claims > 0 && rate < 0.35) {
+      insightLead = context.tr(
+        '本期領券核銷率為 ${(rate * 100).toStringAsFixed(1)}%，建議增設 14:30–17:00 閒時閃購券提升到店核銷轉化。',
+        'Claim-to-redemption rate is ${(rate * 100).toStringAsFixed(1)}%. Add an off-peak flash deal to boost visits.',
+      );
+      actionLabel = context.tr('一鍵開立閒時 75 折閃購券', 'Draft 25% off flash voucher');
+      draft = const {
+        'coupon_name': '閒時 75 折快閃堂食券',
+        'name_en': 'Off-Peak 25% Off Flash Coupon',
+        'coupon_type': 'Discount',
+        'percentage': 75,
+        'min_spend': 0,
+        'per_user_limit': 1,
+        'refund_policy': 'anytime',
+        'additional_terms': '限 14:30–17:00 下午茶及 20:30 後尾市堂食使用，免預約。',
+      };
+    } else if (claims < 10) {
+      insightLead = context.tr(
+        '本期累計領券 $claims 張，建議上架門檻親民的迎新滿減券吸納附近港鐵站新客。',
+        '$claims claims recorded in this period. Launch a welcome cash voucher for nearby commuters.',
+      );
+      actionLabel = context.tr('一鍵開立滿 HK\$120 減 HK\$25 迎新券',
+          'Draft Spend HK\$120 Save HK\$25');
+      draft = const {
+        'coupon_name': '迎新滿 HK\$120 減 HK\$25',
+        'name_en': 'Welcome Spend HK\$120 Save HK\$25',
+        'coupon_type': 'Cash',
+        'cash_amount': 25,
+        'min_spend': 120,
+        'per_user_limit': 1,
+        'refund_policy': 'anytime',
+        'additional_terms': '堂食消費滿 HK\$120 立減 HK\$25，免預約即領即用。',
+      };
+    } else {
+      insightLead = context.tr(
+        '本期核銷率達 ${(rate * 100).toStringAsFixed(1)}%，表現理想！可趁熱推出雙人套餐券拉升整桌客單。',
+        'Strong ${(rate * 100).toStringAsFixed(1)}% redemption rate. Launch a 2-person set to grow ticket size.',
+      );
+      actionLabel =
+          context.tr('一鍵複製雙人分享套餐券', 'Draft 2-person shareable deal');
+      draft = const {
+        'coupon_name': '人氣雙人堂食分享套餐券',
+        'name_en': 'Signature 2-Person Dine-In Deal',
+        'coupon_type': 'Price',
+        'regular_price': 298,
+        'discount_price': 198,
+        'min_spend': 0,
+        'per_user_limit': 2,
+        'refund_policy': 'anytime',
+        'additional_terms': '適用平日午市及晚市堂食，免收加一服務費。',
+      };
+    }
+
+    final basketNote = redeemedOrders > 0 && avgOrder is num
+        ? context.tr(
+            '平均核銷訂單 ${_money(avgOrder)}，可於核銷後推薦飲品/甜品續攤券提高復購。',
+            'Average redeemed order is ${_money(avgOrder)}. Pair with beverage add-ons for repeat visits.',
+          )
+        : context.tr(
+            '顧客核銷後將觸發 10 秒評價與續攤推薦卡，有助提升店舖評分曝光。',
+            'Post-redemption receipt encourages quick 10-second reviews to boost shop ranking.',
+          );
+
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBF4),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFEAD29A)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.tips_and_updates_outlined,
+                  size: 17, color: Color(0xFF9A640A)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  context.tr('經營行動建議', 'Actionable insights'),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: _ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(insightLead,
+              style: const TextStyle(fontSize: 12.5, height: 1.45, color: _ink)),
+          const SizedBox(height: 4),
+          Text(basketNote,
+              style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: CgColors.textSecondary)),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              key: const ValueKey('merchant-insight-draft-action'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 42),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+              onPressed: () => onCreateDraft(draft),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.bolt_rounded, size: 16),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text(actionLabel)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

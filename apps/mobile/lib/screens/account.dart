@@ -3170,6 +3170,35 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
   late int _status = widget.initialStatus;
   late bool _reviewed = widget.item.reviewed;
   late int? _receiptId = widget.redemptionId;
+  List<Coupon> _followUpOffers = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.initiallyRevoked && widget.initialStatus == 2) {
+      unawaited(_loadFollowUpOffers());
+    }
+  }
+
+  Future<void> _loadFollowUpOffers() async {
+    try {
+      final data = await widget.api.home();
+      if (!mounted) return;
+      final popular = (data['popular_coupons'] as List?) ?? const [];
+      final candidates = <Coupon>[
+        for (final raw in popular.whereType<Map<String, dynamic>>())
+          Coupon.fromJson(raw),
+      ].where((c) => c.id != widget.item.couponId).toList();
+      candidates.sort((a, b) {
+        final aDiff = a.shopId != widget.item.shopId ? 0 : 1;
+        final bDiff = b.shopId != widget.item.shopId ? 0 : 1;
+        return aDiff.compareTo(bDiff);
+      });
+      if (candidates.isNotEmpty) {
+        setState(() => _followUpOffers = candidates.take(2).toList());
+      }
+    } catch (_) {}
+  }
 
   @override
   Future<void> syncWallet() async {
@@ -3189,6 +3218,7 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
     final title = _revoked ? '商家已撤銷核銷' : '核銷成功';
     final used = !_revoked && _status == 2;
     final verified = used && _receiptId != null;
+    final paid = widget.item.orderPaidAmount;
     return Scaffold(
       appBar: AppBar(title: const Text('核銷結果')),
       body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
@@ -3206,6 +3236,71 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
               padding: EdgeInsets.only(top: 8),
               child: VerifiedUseBadge(),
             ),
+            if (used)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(top: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFFAF4), Color(0xFFFDF0EA)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: CgColors.warmBorder),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: CgColors.primary.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.receipt_long_rounded,
+                          color: CgColors.primary, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _reviewed
+                                ? context.tr('核銷收據已歸檔 · 感謝評價',
+                                    'Receipt saved · Thanks for reviewing')
+                                : context.tr('已享核銷優惠 · 10 秒評價賺積分',
+                                    'Savings unlocked · Quick review for Q Points'),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              color: CgColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            [
+                              if (_receiptId != null)
+                                context.tr('核銷單號 #$_receiptId', 'Receipt #$_receiptId'),
+                              if (paid != null && paid > 0)
+                                context.tr('實付 HK\$${paid.toStringAsFixed(0)}',
+                                    'Paid HK\$${paid.toStringAsFixed(0)}'),
+                              if (!_reviewed)
+                                context.tr('完成簡評即可累積積分', 'Rate to earn Q Points'),
+                            ].join(' · '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: CgColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (_revoked) Padding(padding: const EdgeInsets.only(top: 12),
               child: Text(switch (_status) {
                 1 => '優惠券已退回錢包，可重新出示。',
@@ -3234,6 +3329,115 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
                   ? context.tr('返回優惠券', 'Back to coupon')
                   : context.tr('返回錢包', 'Back to wallet')),
             ),
+            if (used && _followUpOffers.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    const Icon(Icons.local_cafe_rounded,
+                        size: 16, color: CgColors.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      context.tr('飯後續攤 · 附近精選優惠', 'Next stop · Nearby offers'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: CgColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final offer in _followUpOffers)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: CgColors.warmBorder),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CouponDetailScreen(
+                            api: widget.api,
+                            coupon: offer,
+                          ),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 52,
+                                height: 52,
+                                child: CatalogPhoto(
+                                  url: offer.image,
+                                  apiBaseUrl: widget.api.baseUrl,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    offer.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    [
+                                      offer.shopName,
+                                      if (offer.areaName.isNotEmpty) offer.areaName,
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: CgColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: CgColors.primary.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                offer.amountText,
+                                style: const TextStyle(
+                                  color: CgColors.primary,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ]),
         ),
       )),
