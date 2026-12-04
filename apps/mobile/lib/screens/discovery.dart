@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../api_client.dart';
+import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -74,6 +75,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   bool? regionPanel;
   String? _mtrStation;
   bool _availableNowOnly = false;
+  String _sortBy = 'default';
+  bool _freeOnly = false;
+  bool _cashbackOnly = false;
 
   void open(bool region) => setState(() {
         draftArea = area;
@@ -260,6 +264,144 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               ),
             ),
           ),
+        if (regionPanel == null)
+          Container(
+            key: const ValueKey('discovery-sort-bar'),
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Color(0xFFFFFBFA),
+              border: Border(bottom: BorderSide(color: Color(0xFFF1E6E3))),
+            ),
+            padding: const EdgeInsets.fromLTRB(0, 6, 0, 8),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      for (final (key, zh, en) in const [
+                        ('default', '綜合推薦', 'Top picks'),
+                        ('best_value', '最抵折扣', 'Best deal'),
+                        ('no_min_spend', '免低消', 'No min spend'),
+                        ('low_stock', '即將搶完', 'Low stock'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => setState(() => _sortBy = key),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: _sortBy == key
+                                    ? const Color(0xFF3A2B29)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _sortBy == key
+                                      ? const Color(0xFF3A2B29)
+                                      : CgColors.warmBorder,
+                                ),
+                              ),
+                              child: Text(
+                                t(zh, en),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _sortBy == key
+                                      ? Colors.white
+                                      : CgColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () =>
+                              setState(() => _freeOnly = !_freeOnly),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _freeOnly
+                                  ? const Color(0xFFFFF1F1)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _freeOnly
+                                    ? CgColors.primary
+                                    : CgColors.warmBorder,
+                              ),
+                            ),
+                            child: Text(
+                              t('免費領取', 'Free only'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _freeOnly
+                                    ? CgColors.primary
+                                    : CgColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (cashbackEnabled)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () =>
+                              setState(() => _cashbackOnly = !_cashbackOnly),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _cashbackOnly
+                                  ? const Color(0xFFE7F6EE)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _cashbackOnly
+                                    ? const Color(0xFF178046)
+                                    : CgColors.warmBorder,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.savings_outlined,
+                                  size: 13,
+                                  color: _cashbackOnly
+                                      ? const Color(0xFF116435)
+                                      : CgColors.textSecondary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  t('可賺返現', 'Cashback'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: _cashbackOnly
+                                        ? const Color(0xFF116435)
+                                        : CgColors.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (regionPanel == null && (area != null || category != null))
           Container(
             width: double.infinity,
@@ -425,9 +567,15 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                           api: widget.api,
                           availableNowOnly: _availableNowOnly,
                           mtrStation: _mtrStation,
+                          sortBy: _sortBy,
+                          freeOnly: _freeOnly,
+                          cashbackOnly: _cashbackOnly,
                           onResetQuickFilters: () => setState(() {
                                 _availableNowOnly = false;
                                 _mtrStation = null;
+                                _sortBy = 'default';
+                                _freeOnly = false;
+                                _cashbackOnly = false;
                               }),
                           load: () => widget.api
                               .classification(categoryId: category, area: area),
@@ -494,6 +642,9 @@ class CouponResults extends StatelessWidget {
     required this.onOpenCoupon,
     this.availableNowOnly = false,
     this.mtrStation,
+    this.sortBy = 'default',
+    this.freeOnly = false,
+    this.cashbackOnly = false,
     this.onResetQuickFilters,
   });
   final ApiClient api;
@@ -501,7 +652,28 @@ class CouponResults extends StatelessWidget {
   final ValueChanged<Coupon> onOpenCoupon;
   final bool availableNowOnly;
   final String? mtrStation;
+  final String sortBy;
+  final bool freeOnly;
+  final bool cashbackOnly;
   final VoidCallback? onResetQuickFilters;
+
+  static double _dealScore(Coupon c) {
+    if (c.comparableOriginalPrice != null &&
+        c.discountPrice != null &&
+        c.comparableOriginalPrice! > 0) {
+      return ((c.comparableOriginalPrice! - c.discountPrice!) /
+              c.comparableOriginalPrice!) *
+          100.0;
+    }
+    if (c.type == 'Discount' && c.percentage != null) {
+      return (100.0 - c.percentage!).clamp(0, 99);
+    }
+    if (c.type == 'Cash' && c.cashAmount != null) {
+      return c.cashAmount!;
+    }
+    return 0;
+  }
+
   @override
   Widget build(BuildContext context) => RequestView(
       load: load,
@@ -512,10 +684,26 @@ class CouponResults extends StatelessWidget {
             .where((c) => !availableNowOnly || isCouponAvailableNowHk(c))
             .where((c) =>
                 mtrStation == null || matchesMtrStation(c, mtrStation!))
+            .where((c) => !freeOnly || !c.isPaid)
+            .where((c) => !cashbackOnly || c.cashbackEligible)
             .toList();
+        if (sortBy == 'best_value') {
+          coupons.sort((a, b) => _dealScore(b).compareTo(_dealScore(a)));
+        } else if (sortBy == 'no_min_spend') {
+          coupons.sort((a, b) => a.minSpend.compareTo(b.minSpend));
+        } else if (sortBy == 'low_stock') {
+          coupons.sort((a, b) {
+            final ar = a.remaining > 0 ? a.remaining : 999999;
+            final br = b.remaining > 0 ? b.remaining : 999999;
+            return ar.compareTo(br);
+          });
+        }
         if (coupons.isEmpty) {
-          final filteredEmpty =
-              rawRows.isNotEmpty && (availableNowOnly || mtrStation != null);
+          final filteredEmpty = rawRows.isNotEmpty &&
+              (availableNowOnly ||
+                  mtrStation != null ||
+                  freeOnly ||
+                  cashbackOnly);
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -579,10 +767,28 @@ class CouponResults extends StatelessWidget {
         return LayoutBuilder(builder: (context, constraints) {
           final columns =
               ((constraints.maxWidth - 16) / 230).floor().clamp(2, 5);
+          final rowCount = (coupons.length + columns - 1) ~/ columns;
           return ListView.builder(
             padding: const EdgeInsets.all(12),
-            itemCount: (coupons.length + columns - 1) ~/ columns,
-            itemBuilder: (context, row) {
+            itemCount: rowCount + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text(
+                    context.tr(
+                      '找到 ${coupons.length} 張精選優惠',
+                      '${coupons.length} curated deals found',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: CgColors.textSecondary,
+                    ),
+                  ),
+                );
+              }
+              final row = index - 1;
               final first = row * columns;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),

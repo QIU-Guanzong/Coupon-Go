@@ -152,6 +152,9 @@ class EligibleCashbackBadge extends StatelessWidget {
   Widget build(BuildContext context) => _OfferBadge(
     label: context.tr('合資格回贈', 'Cashback eligible'),
     icon: Icons.savings_outlined,
+    backgroundColor: const Color(0xFFE7F6EE),
+    foregroundColor: const Color(0xFF116435),
+    borderColor: const Color(0xFFB3E2C7),
   );
 }
 
@@ -166,26 +169,37 @@ class VerifiedUseBadge extends StatelessWidget {
 }
 
 class _OfferBadge extends StatelessWidget {
-  const _OfferBadge({required this.label, required this.icon});
+  const _OfferBadge({
+    required this.label,
+    required this.icon,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.borderColor,
+  });
 
   final String label;
   final IconData icon;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final fg = foregroundColor ?? colors.onSecondaryContainer;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.secondaryContainer,
+        color: backgroundColor ?? colors.secondaryContainer,
         borderRadius: BorderRadius.circular(6),
+        border: borderColor == null ? null : Border.all(color: borderColor!, width: 0.8),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 14, color: colors.onSecondaryContainer),
+          Icon(icon, size: 14, color: fg),
           const SizedBox(width: 4),
           Flexible(child: Text(label, style: TextStyle(
-            color: colors.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w600,
+            color: fg, fontSize: 12, fontWeight: FontWeight.w600,
           ))),
         ]),
       ),
@@ -533,6 +547,39 @@ class CouponCard extends StatelessWidget {
                               bottom: 7,
                               child: lowStockBadge,
                             ),
+                          if (coupon.comparableOriginalPrice != null &&
+                              coupon.discountPrice != null &&
+                              coupon.comparableOriginalPrice! >
+                                  coupon.discountPrice!)
+                            Positioned(
+                              right: 8,
+                              bottom: 7,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2.5),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFFE59E),
+                                      Color(0xFFF3BA38)
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Text(
+                                  context.tr(
+                                    '省 ${formatHkd(coupon.comparableOriginalPrice! - coupon.discountPrice!)}',
+                                    'Save ${formatHkd(coupon.comparableOriginalPrice! - coupon.discountPrice!)}',
+                                  ),
+                                  style: const TextStyle(
+                                    color: Color(0xFF4F2B00),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
+                            ),
                           if (onFavorite != null)
                             Positioned(
                               right: 6,
@@ -560,6 +607,53 @@ class CouponCard extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(11, 9, 11, 0),
                         child: summary,
                       ),
+                      if (coupon.total > 0 &&
+                          coupon.remaining > 0 &&
+                          coupon.remaining < coupon.total)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(11, 8, 11, 0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: LinearProgressIndicator(
+                                        value: ((coupon.total -
+                                                    coupon.remaining) /
+                                                coupon.total)
+                                            .clamp(0.02, 0.99),
+                                        minHeight: 4,
+                                        backgroundColor:
+                                            const Color(0xFFF3E7E4),
+                                        valueColor:
+                                            const AlwaysStoppedAnimation<Color>(
+                                                Color(0xFFD9352E)),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    context.tr(
+                                      '已搶 ${(((coupon.total - coupon.remaining) / coupon.total) * 100).round().clamp(1, 99)}%',
+                                      '${(((coupon.total - coupon.remaining) / coupon.total) * 100).round().clamp(1, 99)}% claimed',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: CgColors.primary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
                         child: Container(

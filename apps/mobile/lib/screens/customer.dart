@@ -19,6 +19,7 @@ import '../widgets/shop_discovery_card.dart';
 import '../widgets/favorite_control.dart';
 import 'account.dart' show openClaimedCouponWallet, openWalletCouponQr;
 import 'bargain.dart';
+import 'cashback.dart' show CashbackScreen;
 import 'packages.dart';
 import 'reviews_admin.dart';
 import 'stamp_cards.dart' show StampCardDetailScreen;
@@ -54,6 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int _homeLoad = 0;
   int _areaLoad = 0;
   int? _pointsBalance;
+  double? _cashbackWithdrawable;
+  double? _cashbackPending;
   static const _qbotHintSeen = 'home_qbot_hint_seen_v1';
   final _qbotHint = GlobalKey<TooltipState>();
   Timer? _qbotHintTimer;
@@ -121,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(_loadCampaigns(api, load));
       unawaited(_loadAreaCoupons());
       unawaited(_loadPointsBalance(api, load));
+      if (cashbackEnabled) unawaited(_loadCashbackSummary(api, load));
       if (location != null) unawaited(_refreshDistances(api, load, location));
     } catch (_) {
       if (!_isCurrentHomeLoad(api, load)) return;
@@ -207,6 +211,24 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _loadCashbackSummary(ApiClient api, int load) async {
+    if (!api.isLoggedIn) return;
+    try {
+      final data = await api.cashback();
+      final withdrawable = (data['withdrawable_balance'] as num?)?.toDouble();
+      final pending = ((data['pending_balance'] as num?)?.toDouble() ?? 0) +
+          ((data['tracked_balance'] as num?)?.toDouble() ?? 0);
+      if (_isCurrentHomeLoad(api, load) && withdrawable != null) {
+        setState(() {
+          _cashbackWithdrawable = withdrawable;
+          _cashbackPending = pending;
+        });
+      }
+    } catch (_) {
+      // Optional cashback summary must never block home screen.
+    }
+  }
+
   Future<void> _loadAreaCoupons() async {
     final api = widget.api;
     final homeLoad = _homeLoad;
@@ -278,6 +300,16 @@ class _HomeScreenState extends State<HomeScreen> {
     // 进行中的砍价活动（未售罄），最多 6 张；无活动时整块不显示。
     final activeCampaigns =
         _campaigns.where((c) => c.status == 'active' && !c.isSoldOut).take(6).toList();
+    final mustEatShops = ((_home?['popular_merchants'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(Shop.fromJson)
+        .toList()
+      ..sort((a, b) {
+        final rCmp = (b.rating ?? 0).compareTo(a.rating ?? 0);
+        if (rCmp != 0) return rCmp;
+        return b.reviewCount.compareTo(a.reviewCount);
+      });
+    final topMustEatShops = mustEatShops.take(6).toList();
     final topInset = MediaQuery.paddingOf(context).top;
     final unread = (_home?['unread_notifications'] as int?) ?? 0;
     final wideScreen = MediaQuery.sizeOf(context).width >= 600;
@@ -921,6 +953,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
+                  _HomeSavingsVaultStrip(
+                    pointsBalance: _pointsBalance,
+                    cashbackWithdrawable: _cashbackWithdrawable,
+                    cashbackPending: _cashbackPending,
+                    onOpenMall: () =>
+                        Navigator.of(context).pushNamed('/points-mall'),
+                    onOpenSecondary: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => cashbackEnabled
+                            ? CashbackScreen(api: widget.api)
+                            : StampCardDetailScreen(
+                                api: widget.api, campaignId: 1),
+                      ),
+                    ),
+                    onOpenStamps: () =>
+                        Navigator.of(context).pushNamed('/stamps'),
+                  ),
                   // 定位城市 / 区域芯片
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -1041,6 +1090,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       api: widget.api,
                       coupons: lunchPassCoupons,
                       onOpenCoupon: widget.onOpenCoupon,
+                    ),
+                  if (topMustEatShops.isNotEmpty)
+                    _MustEatRankingSection(
+                      shops: topMustEatShops,
+                      onOpenShop: widget.onOpenShop,
+                      onViewNearby: () =>
+                          Navigator.of(context).pushNamed('/nearby'),
                     ),
                   // Category labels come from the catalogue. Each remains a
                   // direct link to the existing category screen.
@@ -1854,64 +1910,151 @@ class _PackageHomeCard extends StatelessWidget {
     final perPerson = package.personCount > 0 && package.packagePrice > 0
         ? (package.packagePrice / package.personCount).round()
         : null;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CatalogPhoto(url: package.image),
-                  if (perPerson != null)
-                    Positioned(
-                      left: 8,
-                      bottom: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.72),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          context.tr('人均 \$$perPerson/位', '\$$perPerson/pp'),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: [FontFeature.tabularFigures()],
+    final saveBadge = package.savePercent >= 5
+        ? context.tr('慳 ${package.savePercent.round()}%',
+            'Save ${package.savePercent.round()}%')
+        : (package.saveAmount > 0
+            ? context.tr('省 ${formatHkd(package.saveAmount)}',
+                'Save ${formatHkd(package.saveAmount)}')
+            : null);
+    final totalStock = package.soldCount + package.stockLeft;
+    final heatRatio = totalStock > 0
+        ? (package.soldCount / totalStock).clamp(0.05, 0.98)
+        : 0.0;
+    return RepaintBoundary(
+      child: CgHoverSurface(
+        borderRadius: BorderRadius.circular(16),
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: CgColors.warmBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CatalogPhoto(url: package.image),
+                      if (saveBadge != null)
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFD63228), Color(0xFFB31B1B)],
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              saveBadge,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                         ),
+                      if (perPerson != null)
+                        Positioned(
+                          left: 8,
+                          bottom: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              context.tr('人均 \$$perPerson/位', '\$$perPerson/pp'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      OfferCardSummary(
+                        title: package.name,
+                        price: formatHkd(package.packagePrice),
+                        cashbackEligible: package.cashbackEligible,
+                        originalPrice: package.originalPrice >
+                                    package.packagePrice &&
+                                package.originalPrice.isFinite
+                            ? package.originalPrice
+                            : null,
+                        location: branch.isEmpty ? package.shopName : branch,
+                        condition: package.isNonRefundable
+                            ? context.tr('不設退款', 'Non-refundable')
+                            : package.needBooking
+                                ? context.tr('需提前預約', 'Booking required')
+                                : package.timeSlots.firstOrNull ??
+                                    context.tr('${package.personCount} 人用',
+                                        'Serves ${package.personCount}'),
                       ),
-                    ),
-                ],
-              ),
+                      if (package.soldCount > 0 || package.stockLeft > 0) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: heatRatio,
+                                  minHeight: 4,
+                                  backgroundColor: const Color(0xFFF3E7E4),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                          Color(0xFFE85A24)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              package.soldCount > 0
+                                  ? context.tr('已售 ${package.soldCount}',
+                                      '${package.soldCount} sold')
+                                  : context.tr('剩 ${package.stockLeft} 份',
+                                      '${package.stockLeft} left'),
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: CgColors.textSecondary,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: OfferCardSummary(
-                title: package.name,
-                price: formatHkd(package.packagePrice),
-                cashbackEligible: package.cashbackEligible,
-                originalPrice: package.originalPrice > package.packagePrice &&
-                        package.originalPrice.isFinite
-                    ? package.originalPrice : null,
-                location: branch.isEmpty ? package.shopName : branch,
-                condition: package.isNonRefundable
-                    ? context.tr('不設退款', 'Non-refundable')
-                    : package.needBooking
-                        ? context.tr('需提前預約', 'Booking required')
-                        : package.timeSlots.firstOrNull ??
-                            context.tr('${package.personCount} 人用',
-                                'Serves ${package.personCount}'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -6067,6 +6210,442 @@ class _ShopSavingsCalculatorState extends State<_ShopSavingsCalculator> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _HomeSavingsVaultStrip extends StatelessWidget {
+  const _HomeSavingsVaultStrip({
+    required this.pointsBalance,
+    required this.cashbackWithdrawable,
+    required this.cashbackPending,
+    required this.onOpenMall,
+    required this.onOpenSecondary,
+    required this.onOpenStamps,
+  });
+
+  final int? pointsBalance;
+  final double? cashbackWithdrawable;
+  final double? cashbackPending;
+  final VoidCallback onOpenMall;
+  final VoidCallback onOpenSecondary;
+  final VoidCallback onOpenStamps;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    final ptsRatio =
+        pointsBalance != null ? (pointsBalance! / 500).clamp(0.08, 1.0) : 0.3;
+    final cashRatio = cashbackWithdrawable != null
+        ? (cashbackWithdrawable! / 50.0).clamp(0.06, 1.0)
+        : 0.25;
+    return Padding(
+      key: const ValueKey('home-savings-vault'),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: onOpenMall,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFFBF2), Color(0xFFFFF3DF)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFEAD7AE)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.monetization_on_rounded,
+                            size: 16, color: Color(0xFFD99000)),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            pointsBalance != null
+                                ? t('$pointsBalance 積分', '$pointsBalance pts')
+                                : t('Q Point 賞金', 'Q Point Rewards'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF5A3700),
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 16, color: Color(0xFF8A5300)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: ptsRatio,
+                        minHeight: 4,
+                        backgroundColor: const Color(0xFFF3E4C2),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFFE5A910)),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      t('領券核銷儲分換好禮', 'Earn & redeem rewards'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF8A5300)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkWell(
+              onTap: cashbackEnabled ? onOpenSecondary : onOpenStamps,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFF2FBF6), Color(0xFFE7F6EE)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFBBE4CC)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          cashbackEnabled
+                              ? Icons.savings_rounded
+                              : Icons.pets_rounded,
+                          size: 16,
+                          color: Color(0xFF126A3A),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            cashbackEnabled
+                                ? (cashbackWithdrawable != null
+                                    ? t(
+                                        '返現 ${formatHkd(cashbackWithdrawable!)}',
+                                        'Cashback ${formatHkd(cashbackWithdrawable!)}',
+                                      )
+                                    : t('消費賺現金返現', 'Earn Cashback'))
+                                : t('集印花賞好禮', 'Stamp Cards'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF104F2C),
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 16, color: Color(0xFF126A3A)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: cashbackEnabled ? cashRatio : 0.4,
+                        minHeight: 4,
+                        backgroundColor: const Color(0xFFCDEBD9),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFF178046)),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      cashbackEnabled
+                          ? ((cashbackPending ?? 0) > 0
+                              ? t('待解鎖 ${formatHkd(cashbackPending!)}',
+                                  '${formatHkd(cashbackPending!)} pending')
+                              : t('滿 HK\$50 隨時提現', 'Withdraw from HK\$50'))
+                          : t('儲滿印花免費換領', 'Collect stamps to claim'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF176836)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MustEatRankingSection extends StatelessWidget {
+  const _MustEatRankingSection({
+    required this.shops,
+    required this.onOpenShop,
+    required this.onViewNearby,
+  });
+
+  final List<Shop> shops;
+  final void Function(Shop) onOpenShop;
+  final VoidCallback onViewNearby;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    return Column(
+      key: const ValueKey('home-must-eat-ranking'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF2DF),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.workspace_premium_rounded,
+                    size: 16, color: Color(0xFFB36B00)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  t('香港高分必吃榜', 'Hong Kong Must-Eat'),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              TextButton(
+                onPressed: onViewNearby,
+                child: Text(t('附近更多 >', 'More nearby >')),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 222,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: shops.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, index) {
+              final shop = shops[index];
+              final medalColors = switch (index) {
+                0 => const [Color(0xFFF6C445), Color(0xFFD48806)],
+                1 => const [Color(0xFFD9DEE4), Color(0xFF8C97A4)],
+                2 => const [Color(0xFFE3A675), Color(0xFFB35C22)],
+                _ => const [Color(0xFF5D4A48), Color(0xFF3E302E)],
+              };
+              final subScores = [
+                if (shop.tasteRating != null)
+                  t('口味 ${shop.tasteRating!.toStringAsFixed(1)}',
+                      'Taste ${shop.tasteRating!.toStringAsFixed(1)}'),
+                if (shop.serviceRating != null)
+                  t('服務 ${shop.serviceRating!.toStringAsFixed(1)}',
+                      'Service ${shop.serviceRating!.toStringAsFixed(1)}'),
+              ];
+              return RepaintBoundary(
+                child: SizedBox(
+                  width: 220,
+                  child: CgHoverSurface(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      elevation: 0,
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: CgColors.warmBorder),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => onOpenShop(shop),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  CatalogPhoto(url: shop.image),
+                                  Positioned(
+                                    left: 8,
+                                    top: 8,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                            colors: medalColors),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'TOP ${index + 1}',
+                                        style: TextStyle(
+                                          color: index == 1
+                                              ? const Color(0xFF222933)
+                                              : Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (shop.rating != null)
+                                    Positioned(
+                                      left: 8,
+                                      bottom: 7,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2.5),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.72),
+                                          borderRadius:
+                                              BorderRadius.circular(7),
+                                        ),
+                                        child: Text(
+                                          '★ ${shop.rating!.toStringAsFixed(1)}'
+                                          '${shop.reviewCount > 0 ? ' (${shop.reviewCount})' : ''}',
+                                          style: const TextStyle(
+                                            color: Color(0xFFFFE082),
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    shop.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: CgColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    [
+                                      if (shop.areaName.isNotEmpty)
+                                        shop.areaName,
+                                      if (shop.categoryName.isNotEmpty)
+                                        shop.categoryName,
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: CgColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  if (subScores.isNotEmpty)
+                                    Text(
+                                      subScores.join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF8A5300),
+                                      ),
+                                    )
+                                  else if (shop.hasCoupon || shop.hasPackage)
+                                    Wrap(
+                                      spacing: 5,
+                                      children: [
+                                        if (shop.hasCoupon)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF1F1),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              t('有優惠券', 'Coupons'),
+                                              style: const TextStyle(
+                                                color: CgColors.primary,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        if (shop.hasPackage)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF5E6),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              t('有堂食套餐', 'Packages'),
+                                              style: const TextStyle(
+                                                color: Color(0xFF995400),
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
