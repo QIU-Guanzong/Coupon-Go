@@ -206,7 +206,9 @@ class _MerchantRedemptionRecoveryScreenState
     };
     return Scaffold(
       backgroundColor: redemptionPageColor(context),
-      appBar: AppBar(title: Text(context.tr('補記核銷', 'Record a redemption'))),
+      appBar: AppBar(
+          title: Text(context.tr('補記核銷', 'Record a redemption'),
+              style: const TextStyle(fontWeight: FontWeight.w800))),
       body: RedemptionWorkbench(
         entry: RedemptionPanel(
           icon: Icons.manage_search,
@@ -343,7 +345,10 @@ class _MerchantRedemptionRecoveryScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('${item['coupon_name'] ?? ''}',
-            style: Theme.of(context).textTheme.titleMedium),
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text('${item['shop_name'] ?? ''}'),
         if (phone != null && phone.isNotEmpty)
@@ -358,8 +363,12 @@ class _MerchantRedemptionRecoveryScreenState
             active: false,
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(64, 44),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _canSearch ? () => _confirm(item) : null,
           icon: const Icon(Icons.fact_check_outlined, size: 19),
           label: Text(context.tr('補記這張券', 'Record this redemption')),
@@ -668,7 +677,9 @@ class _ForceRevokeRedemptionScreenState
     final reversed = record?['revoked'] == true;
     return Scaffold(
       backgroundColor: redemptionPageColor(context),
-      appBar: AppBar(title: Text(context.tr('客服撤銷核銷', 'Reverse a redemption'))),
+      appBar: AppBar(
+          title: Text(context.tr('客服撤銷核銷', 'Reverse a redemption'),
+              style: const TextStyle(fontWeight: FontWeight.w800))),
       body: RedemptionWorkbench(
         entry: RedemptionPanel(
           icon: Icons.manage_search,
@@ -744,7 +755,8 @@ class _ForceRevokeRedemptionScreenState
                   children: [
                     Expanded(
                       child: Text('${record['coupon_name'] ?? ''}',
-                          style: theme.textTheme.titleMedium),
+                          style: theme.textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800)),
                     ),
                     const SizedBox(width: 8),
                     MerchantStatusPill(
@@ -771,6 +783,7 @@ class _ForceRevokeRedemptionScreenState
                           '撤銷原因（必填）', 'Reason for reversal (required)'),
                     ),
                   ),
+                  const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: FilledButton.tonalIcon(

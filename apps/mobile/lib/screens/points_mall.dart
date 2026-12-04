@@ -769,6 +769,12 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                       .clamp(14.0, double.infinity);
                   final usable = constraints.crossAxisExtent - hPad * 2;
                   final cols = usable >= 700 ? 3 : 2;
+                  final cardWidth = (usable - (cols - 1) * 12) / cols;
+                  final scale = (MediaQuery.textScalerOf(context).scale(14) /
+                          14)
+                      .clamp(1.0, 1.35);
+                  final cardExtent = (cardWidth * 0.72).ceilToDouble() +
+                      (98 * scale).ceilToDouble();
                   return SliverPadding(
                     padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24),
                     sliver: SliverGrid(
@@ -776,7 +782,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                         crossAxisCount: cols,
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
-                        childAspectRatio: 0.80,
+                        mainAxisExtent: cardExtent,
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {

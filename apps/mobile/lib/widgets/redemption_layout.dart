@@ -73,14 +73,16 @@ class RedemptionPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border.all(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
+        color: dark ? colors.surface : Colors.white,
+        border: Border.all(
+            color: dark ? colors.outlineVariant : CgColors.vendorBorder),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -88,20 +90,27 @@ class RedemptionPanel extends StatelessWidget {
               children: [
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colors.secondaryContainer,
-                    borderRadius: BorderRadius.circular(8),
+                    color: dark
+                        ? colors.secondaryContainer
+                        : CgColors.statusPendingBg,
+                    borderRadius: BorderRadius.circular(11),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(8),
                     child: Icon(icon,
-                        size: 20, color: colors.onSecondaryContainer),
+                        size: 20,
+                        color: dark
+                            ? colors.onSecondaryContainer
+                            : CgColors.vendorLink),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(title, style: theme.textTheme.titleMedium),
+                    child: Text(title,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800)),
                   ),
                 ),
               ],
@@ -114,7 +123,7 @@ class RedemptionPanel extends StatelessWidget {
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             child,
           ],
         ),
@@ -167,7 +176,7 @@ class RedemptionNotice extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: background,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Padding(
           padding: const EdgeInsets.all(12),

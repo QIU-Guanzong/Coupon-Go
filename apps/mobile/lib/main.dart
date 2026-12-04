@@ -293,8 +293,10 @@ class _CouponGoAppState extends State<CouponGoApp> {
                       categoryId: settings.arguments as int? ?? 1,
                       onOpenCoupon: (c) => Navigator.of(routeContext).push(
                           MaterialPageRoute(
-                              builder: (_) =>
-                                  CouponDetailScreen(api: _api, coupon: c))),
+                              builder: (_) => CouponDetailScreen(
+                                  api: _api,
+                                  coupon: c,
+                                  loadPublicDetails: true))),
                     ));
           case '/vendor/coupons':
             return MaterialPageRoute<void>(
@@ -628,7 +630,8 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _openCoupon(Coupon c) async {
     _rememberVisit(RecentVisit(VisitKind.coupon, c.id, c.name));
     await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CouponDetailScreen(api: widget.api, coupon: c)));
+        builder: (_) => CouponDetailScreen(
+            api: widget.api, coupon: c, loadPublicDetails: true)));
   }
 
   Future<void> _openShop(Shop s) async {

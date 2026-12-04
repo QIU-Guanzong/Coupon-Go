@@ -176,14 +176,59 @@ def _public_reviews_out(db, rows, user_id=None):
     ]
 
 
-def recent_shop_reviews(db, shop_id):
+def popular_shop_tags(db: Session, shop_id: int, limit: int = 8) -> list[dict]:
+    """Top review tags across visible reviews of shop_id, ordered by count desc."""
+    rows = (db.query(Review.tags)
+            .filter(Review.shop_id == shop_id, Review.status == "visible").all())
+    counts: dict[str, int] = {}
+    for (raw,) in rows:
+        if not raw:
+            continue
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(parsed, list):
+            continue
+        seen_in_row: set[str] = set()
+        for t in parsed:
+            tag = str(t or "").strip()
+            if tag and tag not in seen_in_row:
+                seen_in_row.add(tag)
+                counts[tag] = counts.get(tag, 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+    return [{"tag": k, "count": v} for k, v in ranked]
+
+
+def recent_shop_reviews(db, shop_id, limit: int = 3):
     rows = (db.query(Review).filter_by(shop_id=shop_id, status="visible")
-            .order_by(Review.created_at.desc(), Review.id.desc()).limit(3).all())
+            .order_by(Review.created_at.desc(), Review.id.desc())
+            .limit(limit).all())
+    ids = [row.id for row in rows]
     names = _review_user_names(db, rows)
-    receipts = _review_labels(db, [row.id for row in rows])
-    return [{"user_name": names.get(row.user_id, ""), "overall": row.overall,
-             "content": row.content or "", "images": row.images_list,
-             "verified_use": row.id in receipts} for row in rows]
+    receipts = _review_labels(db, ids)
+    counts = _helpful_counts(db, ids)
+    return [
+        {
+            "id": row.id,
+            "user_name": names.get(row.user_id, ""),
+            "taste": row.taste,
+            "ambience": row.ambience,
+            "service": row.service,
+            "overall": row.overall,
+            "content": row.content or "",
+            "images": row.images_list,
+            "tags": row.tags_list,
+            "helpful_count": counts.get(row.id, 0),
+            "reply_text": (row.reply_text or "").strip(),
+            "replied_at": row.replied_at,
+            "created_at": row.created_at,
+            "verified_use": row.id in receipts,
+            "coupon_name": receipts.get(row.id, {}).get("coupon_name"),
+            "redeemed_on": receipts.get(row.id, {}).get("redeemed_on"),
+        }
+        for row in rows
+    ]
 
 
 def recompute_rating(db: Session, shop_id: int) -> ShopRating:
@@ -376,6 +421,7 @@ def list_shop_reviews(shop_id: int, page: int = Query(1, ge=1),
     return {"shop_id": shop_id, "current_page": out["current_page"],
             "total_pages": out["total_pages"], "total": out["total"],
             "rating_distribution": _rating_distribution(db, shop_id),
+            "popular_tags": popular_shop_tags(db, shop_id),
             "reviews": _public_reviews_out(db, out["items"], user.id if user else None)}
 
 
@@ -498,11 +544,13 @@ def get_shop_rating(shop_id: int, db: Session = Depends(get_db)):
         return {"shop_id": shop_id, "overall": None, "taste": None,
                 "ambience": None, "service": None, "review_count": 0,
                 "rating_distribution": _rating_distribution(db, shop_id),
+                "popular_tags": [],
                 "updated_at": None}
     return {"shop_id": shop_id, "overall": row.overall, "taste": row.taste,
             "ambience": row.ambience, "service": row.service,
             "review_count": row.review_count,
             "rating_distribution": _rating_distribution(db, shop_id),
+            "popular_tags": popular_shop_tags(db, shop_id),
             "updated_at": row.updated_at}
 
 

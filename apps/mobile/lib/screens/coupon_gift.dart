@@ -7,6 +7,7 @@ import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
 import '../share_links.dart';
+import '../theme.dart';
 
 const _requestTimeout = Duration(seconds: 15);
 const couponGiftAvailable = !publicTrial && !publicDemo;
@@ -151,7 +152,15 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
               _current && _error != 'claimed' && _error != 'unavailable';
           final canShare = customerShareAvailable;
           return AlertDialog(
-            title: Text(context.tr('轉贈優惠券', 'Gift a coupon')),
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: Color(0xFFEDE2DF)),
+            ),
+            title: Text(
+              context.tr('轉贈優惠券', 'Gift a coupon'),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
             scrollable: true,
             content: !_current
                 ? Text(
@@ -166,7 +175,10 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                     children: [
                       Text(
                         widget.item.couponName,
-                        style: Theme.of(context).textTheme.titleSmall,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -226,6 +238,11 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                 ),
               if (available && canShare && !_cancelled)
                 FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: CgColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                  ),
                   onPressed: _busy
                       ? null
                       : () async {
@@ -409,7 +426,22 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
     final walletItemId = _walletItemId;
     final needsSignIn = _signIn || !widget.api.isLoggedIn;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('領取好友轉贈', 'Claim a gift'))),
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(
+          context.tr('領取好友轉贈', 'Claim a gift'),
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
@@ -417,16 +449,31 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
             padding: const EdgeInsets.all(20),
             children: [
               Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.card_giftcard_outlined,
-                        color: Theme.of(context).colorScheme.primary,
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF0EE),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.card_giftcard_rounded,
+                          color: CgColors.primary,
+                          size: 26,
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       if (!couponGiftAvailable)
                         Text(
                           publicTrial
@@ -446,11 +493,24 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
                             'Sign in to view and claim your friend’s coupon.',
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: () =>
-                              Navigator.of(context).pushNamed('/login'),
-                          child: Text(context.tr('登入', 'Sign in')),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: CgColors.primary,
+                              foregroundColor: Colors.white,
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: () =>
+                                Navigator.of(context).pushNamed('/login'),
+                            child: Text(
+                              context.tr('登入', 'Sign in'),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
                         ),
                       ] else if (_busy)
                         const LinearProgressIndicator()
@@ -458,14 +518,42 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
                         if (preview != null) ...[
                           Text(
                             preview['coupon_name'] as String? ?? '',
-                            style: Theme.of(context).textTheme.titleLarge,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
                           ),
-                          Text(preview['shop_name'] as String? ?? ''),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 4),
+                          Text(
+                            preview['shop_name'] as String? ?? '',
+                            style: const TextStyle(
+                              color: CgColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
                           if (deadline != null && walletItemId == null)
-                            Text(deadline),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF8E6),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: const Color(0xFFF3E2B3)),
+                              ),
+                              child: Text(
+                                deadline,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: Color(0xFF7A5200),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                         ],
                         if (walletItemId != null) ...[
+                          const SizedBox(height: 10),
                           Semantics(
                             liveRegion: true,
                             child: Text(
@@ -473,32 +561,68 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
                                 '已領取，優惠券已存入 Q Wallet。',
                                 'Gift claimed and added to Q Wallet.',
                               ),
+                              style: const TextStyle(
+                                color: CgColors.success,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          FilledButton(
-                            onPressed: () =>
-                                widget.onOpenWallet(context, walletItemId),
-                            child: Text(
-                              context.tr('前往 Q Wallet', 'Open Q Wallet'),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: CgColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: const StadiumBorder(),
+                              ),
+                              onPressed: () =>
+                                  widget.onOpenWallet(context, walletItemId),
+                              child: Text(
+                                context.tr('前往 Q Wallet', 'Open Q Wallet'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              ),
                             ),
                           ),
                         ] else ...[
                           if (notice != null)
-                            Semantics(liveRegion: true, child: Text(notice)),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Semantics(
+                                  liveRegion: true, child: Text(notice)),
+                            ),
                           if (_acceptBusy)
-                            const LinearProgressIndicator()
+                            const Padding(
+                              padding: EdgeInsets.only(top: 12),
+                              child: LinearProgressIndicator(),
+                            )
                           else if (_error == 'load' ||
                               _error == 'accept' ||
                               (preview != null && _error == null)) ...[
-                            const SizedBox(height: 12),
-                            FilledButton(
-                              onPressed: _error == 'load' ? _load : _accept,
-                              child: Text(switch (_error) {
-                                'load' => context.tr('重試', 'Retry'),
-                                'accept' => context.tr('確認領取結果', 'Check claim'),
-                                _ => context.tr('領取優惠券', 'Claim coupon'),
-                              }),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: CgColors.primary,
+                                  foregroundColor: Colors.white,
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: _error == 'load' ? _load : _accept,
+                                child: Text(
+                                  switch (_error) {
+                                    'load' => context.tr('重試', 'Retry'),
+                                    'accept' =>
+                                      context.tr('確認領取結果', 'Check claim'),
+                                    _ => context.tr('領取優惠券', 'Claim coupon'),
+                                  },
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
                             ),
                           ],
                         ],

@@ -92,6 +92,12 @@ def startup():
             seed(db)
             seed_bargain_campaigns(db)
             seed_showcase(db)
+            if os.environ.get("SEED_HK_SHOWCASE", "0") == "1":
+                from .seed_hk_showcase import seed_hk_showcase, seed_mvp_demo_persona
+                seed_hk_showcase(db)
+                if os.environ.get("SEED_MVP_PERSONA", "1") == "1":
+                    seed_mvp_demo_persona(db)
+                db.commit()
         finally:
             db.close()
 

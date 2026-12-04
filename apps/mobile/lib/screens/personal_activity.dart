@@ -28,8 +28,12 @@ class RecentVisit {
       'shop' => VisitKind.shop,
       _ => null,
     };
-    if (kind == null || id is! int || id <= 0 || name is! String ||
-        name.trim().isEmpty || name.length > 160) {
+    if (kind == null ||
+        id is! int ||
+        id <= 0 ||
+        name is! String ||
+        name.trim().isEmpty ||
+        name.length > 160) {
       return null;
     }
     return RecentVisit(kind, id, name);
@@ -51,7 +55,11 @@ class BrowsingHistory {
     try {
       final raw = jsonDecode(prefs.getString(key) ?? '[]');
       if (raw is List) {
-        return raw.map(RecentVisit.fromJson).whereType<RecentVisit>().take(20).toList();
+        return raw
+            .map(RecentVisit.fromJson)
+            .whereType<RecentVisit>()
+            .take(20)
+            .toList();
       }
     } on FormatException {
       // A damaged local cache doesn't prevent browsing.
@@ -72,7 +80,8 @@ class BrowsingHistory {
         visit,
         ...old.where((row) => row.kind != visit.kind || row.id != visit.id)
       ].take(20);
-      await prefs.setString(key, jsonEncode(retained.map((row) => row.toJson()).toList()));
+      await prefs.setString(
+          key, jsonEncode(retained.map((row) => row.toJson()).toList()));
     });
     _writes = operation.then<void>((_) {}, onError: (Object _) {});
     return operation;
@@ -81,15 +90,32 @@ class BrowsingHistory {
   static Future<void> clearTrial() async {
     await _writes;
     final prefs = await SharedPreferences.getInstance();
-    for (final key in prefs.getKeys().where((k) => k.startsWith(_trialPrefix)).toList()) {
+    for (final key
+        in prefs.getKeys().where((k) => k.startsWith(_trialPrefix)).toList()) {
       await prefs.remove(key);
     }
   }
 }
 
+PreferredSizeWidget _crimsonAppBar(String title) => AppBar(
+      flexibleSpace: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+    );
+
 class BrowsingHistoryScreen extends StatefulWidget {
   const BrowsingHistoryScreen({
-    super.key, required this.storageKey, required this.api, required this.onOpen,
+    super.key,
+    required this.storageKey,
+    required this.api,
+    required this.onOpen,
     this.load = BrowsingHistory.read,
   });
 
@@ -131,7 +157,8 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
       await widget.onOpen(visit);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
           context.tr('暫時無法開啟，請重試。', 'Could not open this item. Try again.'),
         )));
       }
@@ -147,58 +174,84 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.tr('瀏覽記錄', 'Browsing history'))),
-    body: _revision != widget.api.sessionRevision
-        ? Center(child: Text(context.tr('請返回後再開啟。', 'Go back and open this page again.')))
-        : FutureBuilder<List<RecentVisit>>(
-      future: _rows,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(child: Text(context.tr('未能載入記錄。', 'Could not load history.')));
-        }
-        final rows = snapshot.data;
-        if (rows == null) return const Center(child: CircularProgressIndicator());
-        if (rows.isEmpty) {
-          return Center(child: Text(context.tr('暫時沒有瀏覽記錄。', 'No recently viewed items.')));
-        }
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 880),
-            child: ListView.builder(
-              padding: const EdgeInsets.all(14),
-              itemCount: rows.length,
-              itemBuilder: (_, index) {
-                final row = rows[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: CgColors.cardBorder),
-                  ),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: const Color(0xFFFFF1F1),
-                      child: Icon(
-                        row.kind == VisitKind.coupon
-                            ? Icons.local_offer_outlined
-                            : Icons.storefront_outlined,
-                        color: CgColors.primary,
-                        size: 20,
+        backgroundColor: CgColors.pageBg,
+        appBar: _crimsonAppBar(context.tr('瀏覽記錄', 'Browsing history')),
+        body: _revision != widget.api.sessionRevision
+            ? Center(
+                child: Text(context.tr(
+                    '請返回後再開啟。', 'Go back and open this page again.')))
+            : FutureBuilder<List<RecentVisit>>(
+                future: _rows,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                        child: Text(context.tr(
+                            '未能載入記錄。', 'Could not load history.')));
+                  }
+                  final rows = snapshot.data;
+                  if (rows == null) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (rows.isEmpty) {
+                    return Center(
+                        child: Text(context.tr(
+                            '暫時沒有瀏覽記錄。', 'No recently viewed items.')));
+                  }
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 880),
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(14),
+                        itemCount: rows.length,
+                        itemBuilder: (_, index) {
+                          final row = rows[index];
+                          return Card(
+                            elevation: 0,
+                            color: Colors.white,
+                            margin: const EdgeInsets.only(bottom: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              side:
+                                  const BorderSide(color: Color(0xFFEDE2DF)),
+                            ),
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 4),
+                              leading: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFFF1EF),
+                                      Color(0xFFFFE5E0)
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(
+                                  row.kind == VisitKind.coupon
+                                      ? Icons.local_offer_outlined
+                                      : Icons.storefront_outlined,
+                                  color: CgColors.primary,
+                                  size: 20,
+                                ),
+                              ),
+                              title: Text(row.name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800)),
+                              trailing: const Icon(Icons.chevron_right_rounded,
+                                  color: CgColors.textSecondary),
+                              onTap: _opening ? null : () => _open(row),
+                            ),
+                          );
+                        },
                       ),
                     ),
-                    title: Text(row.name,
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _opening ? null : () => _open(row),
-                  ),
-                );
-              },
-            ),
-          ),
-        );
-      },
-    ),
-  );
+                  );
+                },
+              ),
+      );
 }
 
 class MyReviewsScreen extends StatefulWidget {
@@ -229,19 +282,26 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
 
   Future<void> _load() async {
     final request = ++_request, revision = widget.api.sessionRevision;
-    setState(() { _reviews = null; _failed = false; });
+    setState(() {
+      _reviews = null;
+      _failed = false;
+    });
     if (!widget.api.isLoggedIn) {
       setState(() => _reviews = []);
       return;
     }
-    bool current() => mounted && request == _request &&
+    bool current() =>
+        mounted &&
+        request == _request &&
         widget.api.sessionRevision == revision;
     try {
       final raw = (await widget.api.get('/reviews/mine'))['reviews'];
       if (raw is! List || raw.any((r) => r is! Map<String, dynamic>)) {
         throw const FormatException();
       }
-      if (current()) setState(() => _reviews = raw.cast<Map<String, dynamic>>());
+      if (current()) {
+        setState(() => _reviews = raw.cast<Map<String, dynamic>>());
+      }
     } catch (_) {
       if (current()) setState(() => _failed = true);
     }
@@ -249,121 +309,156 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.tr('我的評價', 'My reviews'))),
-    body: _failed
-        ? Center(child: TextButton(onPressed: _load,
-            child: Text(context.tr('未能載入，重試', 'Could not load. Retry'))))
-        : _reviews == null
-            ? const Center(child: CircularProgressIndicator())
-            : _reviews!.isEmpty
-                ? Center(child: Text(context.tr('暫時沒有評價。', 'No reviews yet.')))
-                : RefreshIndicator(
-                    onRefresh: _load,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 880),
-                        child: ListView.builder(
-                          padding: const EdgeInsets.all(CgTheme.pageInset),
-                          itemCount: _reviews!.length,
-                          itemBuilder: (_, index) {
-                            final row = _reviews![index];
-                            final date =
-                                DateTime.tryParse('${row['created_at'] ?? ''}')
+        backgroundColor: CgColors.pageBg,
+        appBar: _crimsonAppBar(context.tr('我的評價', 'My reviews')),
+        body: _failed
+            ? Center(
+                child: TextButton(
+                    onPressed: _load,
+                    child: Text(
+                        context.tr('未能載入，重試', 'Could not load. Retry'))))
+            : _reviews == null
+                ? const Center(child: CircularProgressIndicator())
+                : _reviews!.isEmpty
+                    ? Center(
+                        child:
+                            Text(context.tr('暫時沒有評價。', 'No reviews yet.')))
+                    : RefreshIndicator(
+                        onRefresh: _load,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 880),
+                            child: ListView.builder(
+                              padding: const EdgeInsets.all(CgTheme.pageInset),
+                              itemCount: _reviews!.length,
+                              itemBuilder: (_, index) {
+                                final row = _reviews![index];
+                                final date = DateTime.tryParse(
+                                        '${row['created_at'] ?? ''}')
                                     ?.toLocal();
-                            final score = row['overall'];
-                            final content = row['content'];
-                            final reply = row['reply_text'];
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                side:
-                                    const BorderSide(color: CgColors.cardBorder),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
+                                final score = row['overall'];
+                                final content = row['content'];
+                                final reply = row['reply_text'];
+                                return Card(
+                                  elevation: 0,
+                                  color: Colors.white,
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                    side: const BorderSide(
+                                        color: Color(0xFFEDE2DF)),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(Icons.storefront_outlined,
-                                            size: 18, color: CgColors.primary),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            row['shop_name'] is String
-                                                ? row['shop_name'] as String
-                                                : context.tr('商店', 'Shop'),
-                                            style: const TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 15),
-                                          ),
-                                        ),
-                                        if (score is num &&
-                                            score >= 1 &&
-                                            score <= 5)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 8, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFFFF8E1),
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
+                                        Row(
+                                          children: [
+                                            Container(
+                                              width: 30,
+                                              height: 30,
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    const Color(0xFFFFF1EF),
+                                                borderRadius:
+                                                    BorderRadius.circular(9),
+                                              ),
+                                              child: const Icon(
+                                                  Icons.storefront_outlined,
+                                                  size: 17,
+                                                  color: CgColors.primary),
                                             ),
-                                            child: Text(
-                                              context.tr(
-                                                  '$score / 5 分', '$score / 5'),
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 12,
-                                                color: Color(0xFF8A5300),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                row['shop_name'] is String
+                                                    ? row['shop_name']
+                                                        as String
+                                                    : context.tr('商店', 'Shop'),
+                                                style: const TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w800,
+                                                    fontSize: 15.5),
                                               ),
                                             ),
+                                            if (score is num &&
+                                                score >= 1 &&
+                                                score <= 5)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 9,
+                                                        vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFFFF8E1),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          999),
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFF3E2B3)),
+                                                ),
+                                                child: Text(
+                                                  context.tr('$score / 5 分',
+                                                      '$score / 5'),
+                                                  style: const TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w700,
+                                                    fontSize: 12,
+                                                    color: Color(0xFF8A5300),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        if (date != null) ...[
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            MaterialLocalizations.of(context)
+                                                .formatShortDate(date),
+                                            style: const TextStyle(
+                                                color: CgColors.textSecondary,
+                                                fontSize: 12),
                                           ),
+                                        ],
+                                        if (content is String &&
+                                            content.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          Text(content),
+                                        ],
+                                        if (reply is String &&
+                                            reply.isNotEmpty) ...[
+                                          const SizedBox(height: 10),
+                                          Container(
+                                            width: double.infinity,
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFAF6F5),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                  color: const Color(
+                                                      0xFFEDE2DF)),
+                                            ),
+                                            child: Text(
+                                              context.tr('商戶回覆：$reply',
+                                                  'Merchant reply: $reply'),
+                                              style: const TextStyle(
+                                                  fontSize: 13),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
-                                    if (date != null) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        MaterialLocalizations.of(context)
-                                            .formatShortDate(date),
-                                        style: const TextStyle(
-                                            color: CgColors.textSecondary,
-                                            fontSize: 12),
-                                      ),
-                                    ],
-                                    if (content is String &&
-                                        content.isNotEmpty) ...[
-                                      const SizedBox(height: 8),
-                                      Text(content),
-                                    ],
-                                    if (reply is String &&
-                                        reply.isNotEmpty) ...[
-                                      const SizedBox(height: 8),
-                                      Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFAF6F5),
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                        ),
-                                        child: Text(
-                                          context.tr('商戶回覆：$reply',
-                                              'Merchant reply: $reply'),
-                                          style: const TextStyle(fontSize: 13),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-  );
+      );
 }

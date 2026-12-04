@@ -347,6 +347,18 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                 final usable =
                                     constraints.crossAxisExtent - hPad * 2;
                                 final cols = usable >= 640 ? 3 : 2;
+                                final cardWidth =
+                                    (usable - (cols - 1) * 10) / cols;
+                                final textScale = MediaQuery.textScalerOf(
+                                            context)
+                                        .scale(14) /
+                                    14;
+                                final bodyAllowance =
+                                    (188 * textScale.clamp(1.0, 1.35))
+                                        .ceilToDouble();
+                                final cardExtent =
+                                    (cardWidth * 9 / 16).ceilToDouble() +
+                                        bodyAllowance;
                                 return SliverPadding(
                                   padding:
                                       EdgeInsets.symmetric(horizontal: hPad),
@@ -354,7 +366,7 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                     gridDelegate:
                                         SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: cols,
-                                      mainAxisExtent: 294,
+                                      mainAxisExtent: cardExtent,
                                       crossAxisSpacing: 10,
                                       mainAxisSpacing: 10,
                                     ),

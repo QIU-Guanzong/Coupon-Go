@@ -1997,6 +1997,7 @@ class CouponDetailScreen extends StatefulWidget {
       required this.coupon,
       this.fromShare = false,
       this.readOnly = false,
+      this.loadPublicDetails = false,
       this.shareKey,
       this.initialDetail,
       this.detailSession});
@@ -2005,6 +2006,7 @@ class CouponDetailScreen extends StatefulWidget {
   final Coupon coupon;
   final bool fromShare;
   final bool readOnly;
+  final bool loadPublicDetails;
   final String? shareKey;
   final Map<String, dynamic>? initialDetail;
   final int? detailSession;
@@ -2025,7 +2027,11 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
   int? _remaining, _claimedWalletItemId;
   String? _status;
   bool? _cashbackEligible;
+  Map<String, dynamic>? _detailUsageRules;
+  String? _detailTerms;
   Shop? _shop;
+  Map<int, int> _ratingDistribution = const {};
+  List<({String tag, int count})> _popularTags = const [];
   List<OfferBranch> _detailBranches = const [];
   List<OfferBranch> _shopBranches = const [];
   Map<String, dynamic>? _stampCard;
@@ -2046,7 +2052,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       final detail = widget.initialDetail;
       if (detail != null && widget.detailSession == _session) {
         _applyDetail(detail);
-      } else if (widget.api.isLoggedIn) {
+      } else if (widget.api.isLoggedIn || widget.loadPublicDetails) {
         _claimRefresh = _readClaim();
       }
     }
@@ -2067,9 +2073,13 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       _claimed = false;
       _claimedWalletItemId = _remaining = null;
       _status = null;
+      _detailUsageRules = null;
+      _detailTerms = null;
       _presentableItem = null;
       _presentationKnown = false;
       _shop = null;
+      _ratingDistribution = const {};
+      _popularTags = const [];
       _detailBranches = const [];
       _shopBranches = const [];
       _stampCard = null;
@@ -2078,7 +2088,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       _latestReviews = const [];
     });
     if (!widget.readOnly &&
-        widget.api.isLoggedIn &&
+        (widget.api.isLoggedIn || widget.loadPublicDetails) &&
         widget.coupon.packageId == null) {
       _claimRefresh = _readClaim();
     }
@@ -2158,9 +2168,38 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     _status = detail['coupon']?['status'] as String?;
     final eligible = detail['coupon']?['cashback_eligible'];
     if (eligible is bool) _cashbackEligible = eligible;
+    final rawUsage = detail['coupon']?['usage_rules'];
+    if (rawUsage is Map) {
+      _detailUsageRules = Map<String, dynamic>.from(rawUsage);
+    }
+    final rawTerms = detail['coupon']?['additional_terms'];
+    if (rawTerms is String && rawTerms.trim().isNotEmpty) {
+      _detailTerms = rawTerms;
+    }
     final rawShop = detail['shop'];
     if (rawShop is Map<String, dynamic>) {
       _shop = Shop.fromJson(rawShop);
+    }
+    final rawDist = detail['rating_distribution'];
+    if (rawDist is Map) {
+      _ratingDistribution = {
+        for (final entry in rawDist.entries)
+          if (int.tryParse('${entry.key}') != null)
+            int.parse('${entry.key}'): (entry.value as num?)?.toInt() ?? 0,
+      };
+    }
+    final rawTags = detail['popular_tags'];
+    if (rawTags is List) {
+      _popularTags = [
+        for (final item in rawTags)
+          if (item is Map && '${item['tag'] ?? ''}'.trim().isNotEmpty)
+            (
+              tag: '${item['tag']}'.trim(),
+              count: (item['count'] as num?)?.toInt() ?? 0,
+            )
+          else if (item is String && item.trim().isNotEmpty)
+            (tag: item.trim(), count: 0),
+      ];
     }
     final rawCouponBranches = detail['coupon']?['branches'];
     if (rawCouponBranches is List) {
@@ -2391,9 +2430,39 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
           ? context.tr('超值搶購', 'Special deal')
           : context.tr('門店優惠', 'Store offer'),
     };
+    final effectiveUsageRules =
+        _detailUsageRules != null && _detailUsageRules!.isNotEmpty
+            ? _detailUsageRules!
+            : c.usageRules;
+    final effectiveHighlights =
+        (effectiveUsageRules['highlights'] as List? ?? c.highlights)
+            .map((e) => '$e'.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+    final effectiveNeedBooking =
+        effectiveUsageRules['need_booking'] as bool? ?? c.needBooking;
+    final effectiveBookingNotice =
+        '${effectiveUsageRules['booking_notice'] ?? ''}'.trim();
+    final effectiveDineInOnly =
+        effectiveUsageRules['dine_in_only'] as bool? ?? c.dineInOnly;
+    final effectiveServiceChargeNote =
+        '${effectiveUsageRules['service_charge_note'] ?? c.serviceChargeNote}'
+            .trim();
+    final effectiveTerms = c.terms.trim().isNotEmpty
+        ? c.terms.trim()
+        : (_detailTerms?.trim() ?? '');
+    final heroLightboxPhotos = <String>[
+      if (c.image.isNotEmpty) c.image,
+      for (final g in (_shop?.gallery ?? const <String>[]))
+        if (g.isNotEmpty && g != c.image) g,
+    ];
     void openCouponPage(Coupon next) {
       Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => CouponDetailScreen(api: widget.api, coupon: next),
+        builder: (_) => CouponDetailScreen(
+          api: widget.api,
+          coupon: next,
+          loadPublicDetails: widget.loadPublicDetails,
+        ),
       ));
     }
 
@@ -2535,55 +2604,95 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (c.image.isNotEmpty)
-                      SizedBox(
-                        height: 204,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            CatalogPhoto(url: c.image, height: 204),
-                            Positioned(
-                              left: 12,
-                              top: 12,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: CgColors.primary,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  offerTypeTag,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (c.downloads > 0)
+                      GestureDetector(
+                        onTap: () => showReviewPhotoLightbox(
+                          context,
+                          heroLightboxPhotos,
+                          initialIndex: 0,
+                          apiBaseUrl: widget.api.baseUrl,
+                          caption: c.name,
+                        ),
+                        child: SizedBox(
+                          height: 204,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              CatalogPhoto(url: c.image, height: 204),
                               Positioned(
-                                right: 12,
-                                bottom: 10,
+                                left: 12,
+                                top: 12,
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 9, vertical: 3),
+                                      horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.65),
+                                    color: CgColors.primary,
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    context.tr('已領 ${c.downloads} 張',
-                                        '${c.downloads} claimed'),
+                                    offerTypeTag,
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ),
                               ),
-                          ],
+                              Positioned(
+                                right: 12,
+                                top: 12,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.52),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.zoom_out_map_rounded,
+                                          size: 12, color: Colors.white),
+                                      if (heroLightboxPhotos.length > 1) ...[
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '1/${heroLightboxPhotos.length}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (c.downloads > 0)
+                                Positioned(
+                                  right: 12,
+                                  bottom: 10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 9, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.65),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      context.tr('已領 ${c.downloads} 張',
+                                          '${c.downloads} claimed'),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     Padding(
@@ -2669,6 +2778,45 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                                 style: const TextStyle(
                                     color: CgColors.textSecondary,
                                     fontSize: 13)),
+                          ],
+                          if (effectiveHighlights.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final h in effectiveHighlights.take(5))
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3.5),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEDF8F2),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                          color: const Color(0xFFCBEAD9)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          size: 13,
+                                          color: Color(0xFF1F7A4C),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          h,
+                                          style: const TextStyle(
+                                            color: Color(0xFF1F7A4C),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ],
                           if (eligibleCashback)
                             Padding(
@@ -2801,6 +2949,11 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                                         if (_shop?.categoryName.isNotEmpty ??
                                             false)
                                           _shop!.categoryName,
+                                        if (_shop?.tasteRating != null)
+                                          context.tr(
+                                            '口味 ${_shop!.tasteRating!.toStringAsFixed(1)} · 環境 ${(_shop!.ambienceRating ?? _shop!.tasteRating!).toStringAsFixed(1)} · 服務 ${(_shop!.serviceRating ?? _shop!.tasteRating!).toStringAsFixed(1)}',
+                                            'Taste ${_shop!.tasteRating!.toStringAsFixed(1)}',
+                                          ),
                                       ].join(' · '),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -2809,6 +2962,28 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                                         fontSize: 12,
                                       ),
                                     ),
+                                  if (_shop?.announcement.isNotEmpty ?? false) ...[
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.directions_subway_rounded,
+                                            size: 13, color: Color(0xFF9A5B00)),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            _shop!.announcement,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: Color(0xFF8A5300),
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -2908,19 +3083,82 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                             Icons.schedule_outlined,
                             context.tr('使用時段：${c.timeSlots.join('、')}',
                                 'Use times: ${c.timeSlots.join(', ')}')),
+                      if (effectiveBookingNotice.isNotEmpty ||
+                          effectiveNeedBooking != null)
+                        _couponMetaRow(
+                          Icons.event_available_outlined,
+                          effectiveBookingNotice.isNotEmpty
+                              ? context.tr('預約要求：$effectiveBookingNotice',
+                                  'Booking: $effectiveBookingNotice')
+                              : effectiveNeedBooking == true
+                                  ? context.tr('預約要求：需提前致電門店預約留座',
+                                      'Booking: Advance reservation required')
+                                  : context.tr('預約要求：免預約，直接到店即可使用',
+                                      'Booking: No reservation needed'),
+                        ),
+                      if (effectiveDineInOnly != null)
+                        _couponMetaRow(
+                          Icons.restaurant_outlined,
+                          effectiveDineInOnly
+                              ? context.tr('用餐方式：只限堂食，不設外賣打包',
+                                  'Dining: Dine-in only')
+                              : context.tr('用餐方式：堂食及外賣自取均適用',
+                                  'Dining: Valid for dine-in and takeaway'),
+                        ),
+                      if (effectiveServiceChargeNote.isNotEmpty)
+                        _couponMetaRow(
+                          Icons.receipt_long_outlined,
+                          context.tr('服務費說明：$effectiveServiceChargeNote',
+                              'Service charge: $effectiveServiceChargeNote'),
+                        ),
+                      if (c.perUserLimit != null && c.perUserLimit! > 0)
+                        _couponMetaRow(
+                          Icons.person_outline_rounded,
+                          context.tr('限領規則：每位用戶限領 ${c.perUserLimit} 張',
+                              'Limit: ${c.perUserLimit} per customer'),
+                        ),
                       if (c.isPaid)
                         _couponMetaRow(
                             Icons.assignment_return_outlined,
                             context.tr('退款規則：$refund', 'Refunds: $refund')),
-                      if (c.terms.trim().isNotEmpty) ...[
+                      if (effectiveTerms.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        Text(context.tr('條款和條件', 'Terms and conditions'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        Text(c.terms.trim(),
-                            style: const TextStyle(
-                                color: CgColors.textSecondary, height: 1.45)),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFAF6F5),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFEDE2DF)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.description_outlined,
+                                      size: 15, color: CgColors.primary),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    context.tr('條款和條件', 'Terms and conditions'),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13.5),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                effectiveTerms,
+                                style: const TextStyle(
+                                  color: CgColors.textSecondary,
+                                  fontSize: 12.5,
+                                  height: 1.52,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                       const SizedBox(height: 10),
                       Text(
@@ -3152,7 +3390,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                     onTap: () => openCouponPage(other),
                   ),
               ],
-              if (_latestReviews.isNotEmpty) ...[
+              if (_latestReviews.isNotEmpty ||
+                  ((_shop?.rating ?? 0) > 0 && (_shop?.reviewCount ?? 0) > 0)) ...[
                 const SizedBox(height: 12),
                 Card(
                   margin: EdgeInsets.zero,
@@ -3163,7 +3402,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                     side: const BorderSide(color: Color(0xFFEDE4E2)),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -3197,34 +3436,53 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                               ),
                           ],
                         ),
-                        for (final rev in _latestReviews)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${rev.userName.isEmpty ? context.tr('顧客', 'Customer') : rev.userName} · ${rev.overall.toStringAsFixed(1)} / 5',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13),
-                                  ),
-                                ),
-                                if (rev.verifiedUse) const VerifiedUseBadge(),
-                              ],
-                            ),
-                            subtitle: rev.content.isNotEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text(
-                                      rev.content,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  )
+                        if (_shop?.rating != null &&
+                            (_shop?.reviewCount ?? 0) > 0) ...[
+                          const SizedBox(height: 4),
+                          DianpingRatingSummaryStrip(
+                            overall: _shop!.rating!,
+                            reviewCount: _shop!.reviewCount,
+                            taste: _shop!.tasteRating,
+                            ambience: _shop!.ambienceRating,
+                            service: _shop!.serviceRating,
+                            distribution: _ratingDistribution,
+                            popularTags: _popularTags,
+                            onTapAll: canOpenShop
+                                ? () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => ShopReviewsScreen(
+                                          api: widget.api,
+                                          shop: _shop!,
+                                        ),
+                                      ),
+                                    )
                                 : null,
                           ),
+                        ],
+                        if (_latestReviews.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          for (var i = 0; i < _latestReviews.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            DianpingReviewPreviewCard(
+                              review: _latestReviews[i],
+                              apiBaseUrl: widget.api.baseUrl,
+                              onTapCard: canOpenShop
+                                  ? () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => ShopReviewsScreen(
+                                            api: widget.api,
+                                            shop: _shop ??
+                                                Shop.fromJson({
+                                                  'id': targetShopId,
+                                                  'shop_name': c.shopName,
+                                                }),
+                                          ),
+                                        ),
+                                      )
+                                  : null,
+                            ),
+                          ],
+                        ],
                       ],
                     ),
                   ),
@@ -3456,6 +3714,31 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
               .whereType<Map<String, dynamic>>()
               .map(Review.fromJson)
               .toList();
+          final rawDist = data['rating_distribution'];
+          final ratingDistribution = <int, int>{
+            if (rawDist is Map)
+              for (final entry in rawDist.entries)
+                if (int.tryParse('${entry.key}') != null)
+                  int.parse('${entry.key}'):
+                      (entry.value as num?)?.toInt() ?? 0,
+          };
+          final rawTags = data['popular_tags'];
+          final popularTags = <({String tag, int count})>[
+            if (rawTags is List)
+              for (final item in rawTags)
+                if (item is Map && '${item['tag'] ?? ''}'.trim().isNotEmpty)
+                  (
+                    tag: '${item['tag']}'.trim(),
+                    count: (item['count'] as num?)?.toInt() ?? 0,
+                  )
+                else if (item is String && item.trim().isNotEmpty)
+                  (tag: item.trim(), count: 0),
+          ];
+          final allShopPhotos = <String>[
+            if (shop.image.trim().isNotEmpty) shop.image.trim(),
+            for (final g in shop.gallery)
+              if (g.isNotEmpty && g != shop.image.trim()) g,
+          ];
           final score = shop.rating?.toStringAsFixed(1);
           void openReviews() => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => ShopReviewsScreen(api: api, shop: shop),
@@ -3468,11 +3751,93 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (shop.image.trim().isNotEmpty) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: CatalogPhoto(url: shop.image, height: 196),
+                    if (allShopPhotos.isNotEmpty) ...[
+                      GestureDetector(
+                        onTap: () => showReviewPhotoLightbox(
+                          context,
+                          allShopPhotos,
+                          initialIndex: 0,
+                          apiBaseUrl: api.baseUrl,
+                          caption: shop.name,
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: SizedBox(
+                            height: 196,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CatalogPhoto(
+                                    url: allShopPhotos.first, height: 196),
+                                Positioned(
+                                  right: 12,
+                                  bottom: 10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.62),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.photo_library_outlined,
+                                            size: 13, color: Colors.white),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          context.tr(
+                                            '實拍相冊 (${allShopPhotos.length})',
+                                            '${allShopPhotos.length} photos',
+                                          ),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
+                      if (allShopPhotos.length > 1) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 68,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: allShopPhotos.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (_, idx) => GestureDetector(
+                              onTap: () => showReviewPhotoLightbox(
+                                context,
+                                allShopPhotos,
+                                initialIndex: idx,
+                                apiBaseUrl: api.baseUrl,
+                                caption: shop.name,
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: 92,
+                                  height: 68,
+                                  child: CatalogPhoto(
+                                    url: allShopPhotos[idx],
+                                    apiBaseUrl: api.baseUrl,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                     ],
                     // 門店核心名片卡
@@ -3560,6 +3925,90 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                                       _launch(Uri(scheme: 'tel', path: dialNumber))
                                   : null,
                             ),
+                          if (shop.announcement.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF8EE),
+                                borderRadius: BorderRadius.circular(10),
+                                border:
+                                    Border.all(color: const Color(0xFFF3DFC1)),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 1),
+                                    child: Icon(
+                                        Icons.directions_subway_rounded,
+                                        size: 15,
+                                        color: Color(0xFF9A5B00)),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      shop.announcement,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                        color: Color(0xFF7A4500),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (shop.businessHours.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFAF7F6),
+                                borderRadius: BorderRadius.circular(10),
+                                border:
+                                    Border.all(color: const Color(0xFFEDE2DF)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final entry
+                                      in shop.businessHours.entries)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 1.5),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Padding(
+                                            padding: EdgeInsets.only(top: 2),
+                                            child: Icon(
+                                                Icons.access_time_rounded,
+                                                size: 14,
+                                                color: CgColors.textSecondary),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              '${entry.key}：${entry.value}',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                color: CgColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                           if (shop.description.isNotEmpty) ...[
                             const SizedBox(height: 6),
                             Text(shop.description,
@@ -3874,81 +4323,40 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                             trailing: const Icon(Icons.chevron_right),
                             onTap: openReviews,
                           ),
+                          if (score != null && shop.reviewCount > 0) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: DianpingRatingSummaryStrip(
+                                overall: shop.rating!,
+                                reviewCount: shop.reviewCount,
+                                taste: shop.tasteRating,
+                                ambience: shop.ambienceRating,
+                                service: shop.serviceRating,
+                                distribution: ratingDistribution,
+                                popularTags: popularTags,
+                                onTapAll: openReviews,
+                              ),
+                            ),
+                          ],
                           if (recentReviews.isNotEmpty) ...[
                             const Divider(height: 8),
                             Padding(
-                              padding: const EdgeInsets.only(top: 6, bottom: 4),
+                              padding: const EdgeInsets.only(top: 6, bottom: 8),
                               child: Text(
                                   context.tr('近期評價', 'Recent reviews'),
                                   style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13)),
                             ),
-                            for (final review in recentReviews)
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: CircleAvatar(
-                                  radius: 16,
-                                  backgroundColor: const Color(0xFFFFF0EE),
-                                  child: Text(
-                                    (review.userName.isEmpty
-                                            ? '顧'
-                                            : review.userName.characters.first)
-                                        .toUpperCase(),
-                                    style: const TextStyle(
-                                      color: CgColors.primary,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                    '${review.userName.isEmpty ? context.tr('顧客', 'Customer') : review.userName}'
-                                    ' · ${review.overall.toStringAsFixed(1)} / 5',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13)),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (review.verifiedUse)
-                                      const Padding(
-                                        padding: EdgeInsets.only(top: 2),
-                                        child: VerifiedUseBadge(),
-                                      ),
-                                    if (review.content.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 3),
-                                        child: Text(review.content,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis),
-                                      ),
-                                    if (review.images.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Wrap(
-                                            spacing: 6,
-                                            runSpacing: 6,
-                                            children: [
-                                              for (final image
-                                                  in review.images.take(3))
-                                                SizedBox.square(
-                                                    dimension: 52,
-                                                    child: ClipRRect(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              6),
-                                                      child: CatalogPhoto(
-                                                          url: image,
-                                                          apiBaseUrl:
-                                                              api.baseUrl),
-                                                    )),
-                                            ]),
-                                      ),
-                                  ],
-                                ),
-                                onTap: openReviews,
+                            for (var i = 0; i < recentReviews.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              DianpingReviewPreviewCard(
+                                review: recentReviews[i],
+                                apiBaseUrl: api.baseUrl,
+                                onTapCard: openReviews,
                               ),
+                            ],
+                            const SizedBox(height: 8),
                           ],
                         ],
                       ),

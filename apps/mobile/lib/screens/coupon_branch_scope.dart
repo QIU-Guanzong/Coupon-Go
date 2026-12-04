@@ -84,7 +84,11 @@ class _BranchScopePickerState extends State<BranchScopePicker> {
   Widget build(BuildContext context) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(context.tr('適用分店', 'Available at'),
-            style: Theme.of(context).textTheme.titleMedium),
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
         if (_branches == null && _error == null)
           const Padding(
               padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
@@ -94,6 +98,7 @@ class _BranchScopePickerState extends State<BranchScopePicker> {
         ],
         if (_branches != null) ...[
           SegmentedButton<bool>(
+            showSelectedIcon: false,
             segments: [
               ButtonSegment(
                   value: false,
@@ -133,10 +138,20 @@ class _BranchScopePickerState extends State<BranchScopePicker> {
                     _report();
                   }),
           if (_limited && _selected.isEmpty)
-            Text(context.tr('請至少選擇一間分店。', 'Select at least one branch.')),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  context.tr('請至少選擇一間分店。', 'Select at least one branch.'),
+                  style: const TextStyle(color: CgColors.textSecondary)),
+            ),
           if (_branches!.isEmpty)
-            Text(context.tr('此商店暫無分店；新增分店後可指定適用範圍。',
-                'Add a branch first to choose where this voucher can be used.')),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  context.tr('此商店暫無分店；新增分店後可指定適用範圍。',
+                      'Add a branch first to choose where this voucher can be used.'),
+                  style: const TextStyle(color: CgColors.textSecondary)),
+            ),
         ],
       ]);
 }
@@ -245,38 +260,73 @@ class _CouponBranchEditScreenState extends State<CouponBranchEditScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar:
-          AppBar(title: Text(context.tr('編輯適用分店', 'Edit applicable branches'))),
+      backgroundColor: CgColors.vendorPage,
+      appBar: AppBar(
+          title: Text(context.tr('編輯適用分店', 'Edit applicable branches'),
+              style: const TextStyle(fontWeight: FontWeight.w800))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: CgTheme.formMaxWidth),
           child: ListView(
               padding: const EdgeInsets.all(CgTheme.pageInset),
               children: [
-                Text(widget.couponName,
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: CgTheme.space8),
-                Text(context.tr('已有訂單的優惠券不能更改適用分店。',
-                    'Branches cannot be changed once orders exist for the voucher.')),
-                if (_error != null) ...[
-                  const SizedBox(height: CgTheme.space12),
-                  Text(_error!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error)),
-                  if (_initial == null)
-                    TextButton(
-                        onPressed: _load,
-                        child: Text(context.tr('重試', 'Retry')))
-                ],
-                if (_initial == null && _error == null)
-                  const LinearProgressIndicator(),
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: CgColors.vendorBorder),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(widget.couponName,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: CgTheme.space8),
+                        Text(
+                          context.tr('已有訂單的優惠券不能更改適用分店。',
+                              'Branches cannot be changed once orders exist for the voucher.'),
+                          style:
+                              const TextStyle(color: CgColors.textSecondary),
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: CgTheme.space12),
+                          Text(_error!,
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error)),
+                          if (_initial == null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                  onPressed: _load,
+                                  child: Text(context.tr('重試', 'Retry'))),
+                            )
+                        ],
+                        if (_initial == null && _error == null)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 14),
+                            child: LinearProgressIndicator(),
+                          ),
+                        if (_initial != null) ...[
+                          const Divider(
+                              height: 28, color: CgColors.vendorBorder),
+                          BranchScopePicker(
+                              api: widget.api,
+                              shopId: widget.shopId,
+                              initial: _initial!,
+                              onChanged: (ids) =>
+                                  setState(() => _selection = ids)),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
                 if (_initial != null) ...[
-                  const SizedBox(height: CgTheme.space20),
-                  BranchScopePicker(
-                      api: widget.api,
-                      shopId: widget.shopId,
-                      initial: _initial!,
-                      onChanged: (ids) => setState(() => _selection = ids)),
                   const SizedBox(height: CgTheme.space12),
                   MerchantPrimaryAction(
                       onPressed: _busy || _selection == null ? null : _save,

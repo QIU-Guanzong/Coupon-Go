@@ -23,7 +23,7 @@ from ..serializers_packages import packages_out_batch
 from ..timeutil import utcnow as _now
 from .engagement import _stamp_card_out
 from .nearby import published_shops
-from .reviews import recent_shop_reviews
+from .reviews import _rating_distribution, popular_shop_tags, recent_shop_reviews
 
 router = APIRouter()
 
@@ -245,6 +245,8 @@ def shop_details(shop_id: int,
         "coupons": coupons_out_batch(db, coupons),
         "packages": packages_out_batch(db, pkgs),
         "stamp_card": stamp_card_dto,
+        "rating_distribution": _rating_distribution(db, shop.id) if shop.is_approved else {},
+        "popular_tags": popular_shop_tags(db, shop.id) if shop.is_approved else [],
         "latest_reviews": recent_shop_reviews(db, shop.id) if shop.is_approved else [],
     }
 
@@ -368,7 +370,7 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
                 else None
             )
             stamp_card_dto = _stamp_card_out(campaign, shop, card, now)
-        latest_reviews = recent_shop_reviews(db, shop.id)[:2]
+        latest_reviews = recent_shop_reviews(db, shop.id, limit=4)
     return {
         "is_claimed": claimed,
         "coupon": coupon_out(db, c, user_id=uid),
@@ -377,6 +379,8 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
         "stamp_card": stamp_card_dto,
         "more_coupons": more_coupons,
         "shop_packages": shop_packages,
+        "rating_distribution": _rating_distribution(db, shop.id) if (shop is not None and shop.is_approved) else {},
+        "popular_tags": popular_shop_tags(db, shop.id) if (shop is not None and shop.is_approved) else [],
         "latest_reviews": latest_reviews,
         **presentation,
     }

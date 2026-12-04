@@ -1,5 +1,36 @@
 import 'theme.dart' show formatHkd;
 
+Map<String, String> _parseBusinessHours(Object? raw) {
+  if (raw is Map) {
+    final out = <String, String>{};
+    for (final entry in raw.entries) {
+      final k = '${entry.key}'.trim();
+      final v = '${entry.value ?? ''}'.trim();
+      if (k.isNotEmpty && v.isNotEmpty) out[k] = v;
+    }
+    return out;
+  }
+  if (raw is String && raw.trim().isNotEmpty) {
+    return {'營業時間': raw.trim()};
+  }
+  return const {};
+}
+
+List<({String tag, int count})> _parsePopularTags(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <({String tag, int count})>[];
+  for (final item in raw) {
+    if (item is Map) {
+      final tag = '${item['tag'] ?? ''}'.trim();
+      final count = (item['count'] as num?)?.toInt() ?? 0;
+      if (tag.isNotEmpty) out.add((tag: tag, count: count));
+    } else if (item is String && item.trim().isNotEmpty) {
+      out.add((tag: item.trim(), count: 0));
+    }
+  }
+  return out;
+}
+
 /// Data models matching the FastAPI /api/v3 responses.
 class Coupon {
   Coupon.fromJson(Map<String, dynamic> j)
@@ -9,7 +40,7 @@ class Coupon {
         shopName = j['shop_name'] as String? ?? '',
         areaName = j['area_name'] as String? ?? '',
         vendorName = j['vendor_name'] as String? ?? '',
-        name = j['coupon_name'] as String? ?? '',
+        name = j['coupon_name'] as String? ?? j['name'] as String? ?? '',
         type = j['coupon_type'] as String? ?? 'Discount',
         cashAmount = (j['cash_amount'] as num?)?.toDouble(),
         percentage = (j['percentage'] as num?)?.toDouble(),
@@ -21,14 +52,19 @@ class Coupon {
         regularPrice = (j['regular_price'] as num?)?.toDouble(),
         minSpend = (j['min_spend'] as num?)?.toDouble() ?? 0,
         image = j['image'] as String? ?? '',
+        validFrom = DateTime.tryParse(j['valid_from'] as String? ?? ''),
         validTo = DateTime.tryParse(j['valid_to'] as String? ?? ''),
         remaining = j['remaining'] as int? ?? 0,
         total = j['total'] as int? ?? 0,
         usedCount = j['used_count'] as int?,
         downloads = j['downloads'] as int? ?? 0,
+        perUserLimit = (j['per_user_limit'] as num?)?.toInt(),
         status = j['status'] as String? ?? '',
         terms = j['additional_terms'] as String? ?? '',
         refundPolicy = j['refund_policy'] as String?,
+        usageRules = j['usage_rules'] is Map
+            ? Map<String, dynamic>.from(j['usage_rules'] as Map)
+            : const <String, dynamic>{},
         branches = (j['branches'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(OfferBranch.fromJson)
@@ -36,7 +72,12 @@ class Coupon {
         branchRestricted = (j['branch_ids'] as List?)?.isNotEmpty == true ||
             (j['branches'] as List?)?.isNotEmpty == true,
         branchScopeKnown = j['branch_ids'] is List || j['branches'] is List,
-        timeSlots = (j['time_slots'] as List? ?? j['available_hours'] as List? ?? const [])
+        timeSlots = (j['time_slots'] as List? ??
+                j['available_hours'] as List? ??
+                (j['usage_rules'] is Map
+                    ? (j['usage_rules'] as Map)['time_slots'] as List?
+                    : null) ??
+                const [])
             .whereType<String>()
             .where((time) => time.trim().isNotEmpty)
             .toList(),
@@ -62,19 +103,35 @@ class Coupon {
   final double? regularPrice;
   final double minSpend;
   final String image;
+  final DateTime? validFrom;
   final DateTime? validTo;
   final int remaining;
   final int total;
   final int? usedCount;
   final int downloads;
+  final int? perUserLimit;
   final String status;
   final String terms;
   final String? refundPolicy;
+  final Map<String, dynamic> usageRules;
   final List<OfferBranch> branches;
   final bool branchRestricted, branchScopeKnown;
   final List<String> timeSlots;
   final bool isFavorite;
   final double? distanceKm; // line A/C: /home or nearby may attach distance
+
+  List<String> get highlights =>
+      (usageRules['highlights'] as List? ?? const [])
+          .map((e) => '$e'.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+
+  String get serviceChargeNote =>
+      '${usageRules['service_charge_note'] ?? ''}'.trim();
+
+  bool? get needBooking => usageRules['need_booking'] as bool?;
+  bool? get dineInOnly => usageRules['dine_in_only'] as bool?;
+  bool? get stackable => usageRules['stackable'] as bool?;
 
   /// 320 米 / 1.2 公里；服务端未返回距离时为空。
   String get distanceText {
@@ -140,11 +197,12 @@ class OfferBranch {
       : id = json['branch_id'] as int? ?? json['id'] as int? ?? 0,
         name = (json['branch_name'] as String? ?? json['name'] as String? ?? '').trim(),
         address = (json['address'] as String? ?? '').trim(),
+        phone = (json['phone'] as String? ?? '').trim(),
         latitude = ((json['latitude'] ?? json['lat']) as num?)?.toDouble(),
         longitude = ((json['longitude'] ?? json['lng']) as num?)?.toDouble();
 
   final int id;
-  final String name, address;
+  final String name, address, phone;
   final double? latitude, longitude;
 
   Uri? get mapUri {
@@ -169,7 +227,8 @@ String _withoutTrailingZeros(String value) =>
 class Shop {
   Shop.fromJson(Map<String, dynamic> j)
       : id = j['shop_id'] as int? ?? j['id'] as int? ?? 0,
-        name = j['shop_name'] as String? ?? '',
+        name = j['shop_name'] as String? ?? j['name'] as String? ?? '',
+        nameEn = j['name_en'] as String? ?? '',
         categoryName = j['category_name'] as String? ?? '',
         categoryId = j['category_id'] as int?,
         areaName = j['area_name'] as String? ?? '',
@@ -185,12 +244,18 @@ class Shop {
             : null,
         branchCount = j['branch_count'] as int? ?? 0,
         isFavorite = j['is_shop_favorite'] as bool? ?? false,
-        // Gap 8: /nearby-shops now sends rating / has_coupons /
-        // has_packages / created_at (plural keys; singular kept as
-        // fallback for older payloads).
         rating = (j['rating'] as num?)?.toDouble() ??
             (j['overall'] as num?)?.toDouble(),
+        tasteRating = (j['taste_rating'] as num?)?.toDouble(),
+        ambienceRating = (j['ambience_rating'] as num?)?.toDouble(),
+        serviceRating = (j['service_rating'] as num?)?.toDouble(),
         reviewCount = j['review_count'] as int? ?? 0,
+        businessHours = _parseBusinessHours(j['business_hours']),
+        gallery = (j['gallery'] as List? ?? const [])
+            .map((e) => '$e'.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(),
+        announcement = (j['announcement'] as String? ?? '').trim(),
         hasCoupon = j['has_coupons'] as bool? ??
             j['has_coupon'] as bool? ??
             false,
@@ -201,6 +266,7 @@ class Shop {
 
   final int id;
   final String name;
+  final String nameEn;
   final String categoryName;
   final int? categoryId;
   final String areaName;
@@ -218,7 +284,13 @@ class Shop {
   final int branchCount;
   final bool isFavorite;
   final double? rating; // UI_SPEC §6: overall stars, when the server sends it
+  final double? tasteRating;
+  final double? ambienceRating;
+  final double? serviceRating;
   final int reviewCount;
+  final Map<String, String> businessHours;
+  final List<String> gallery;
+  final String announcement;
   final bool hasCoupon; // UI_SPEC §6: "有券" badge, when the server sends it
   final bool hasPackage; // UI_SPEC §6: "有套餐" badge, when the server sends it
   final DateTime? createdAt; // UI_SPEC §6: "最新" sort, when sent
@@ -305,8 +377,7 @@ class AppNotification {
   final bool isRead;
 }
 
-/// Line B: a 3-dim review. pointsGiven reviews do NOT count toward the
-/// shop rating (countsTowardRating=false); see ApiClient.submitReview.
+/// Line B: a 3-dim review.
 class Review {
   Review.fromJson(Map<String, dynamic> j)
       : id = j['id'] as int? ?? 0,
@@ -320,7 +391,7 @@ class Review {
         images = (j['images'] as List?)?.map((e) => '$e').toList() ?? [],
         tags = (j['tags'] as List?)?.map((e) => '$e').toList() ?? [],
         pointsGiven = j['points_given'] as bool? ?? false,
-        countsTowardRating = j['counts_toward_rating'] as bool? ?? false,
+        countsTowardRating = j['counts_toward_rating'] as bool? ?? true,
         status = j['status'] as String? ?? '',
         replyText = j['reply_text'] as String? ?? '',
         repliedAt = _reviewInstant(j['replied_at']),
@@ -331,7 +402,6 @@ class Review {
             (!j.containsKey('verified_use') && _reviewCalendarDate(j['redeemed_on']) != null),
         createdAt = _reviewInstant(j['created_at']),
         helpfulCount = j['helpful_count'] as int? ?? 0,
-        // Gap 9: whether the current user voted this review helpful.
         helpedByMe = j['helped_by_me'] as bool? ?? false;
 
   final int id;
@@ -354,8 +424,8 @@ class Review {
   final String? redeemedOn;
   final bool verifiedUse;
   final DateTime? createdAt;
-  final int helpfulCount; // Gap 9: server-side vote count, drives "最有用"
-  final bool helpedByMe; // Gap 9: current user already voted this review
+  final int helpfulCount;
+  final bool helpedByMe;
 }
 
 /// FastAPI's legacy review timestamps are UTC even when their ISO strings
@@ -395,12 +465,11 @@ class ShopRating {
         ambience = (j['ambience'] as num?)?.toDouble(),
         service = (j['service'] as num?)?.toDouble(),
         reviewCount = j['review_count'] as int? ?? 0,
-        // Gap 9: server-side star distribution over ALL visible reviews
-        // (keys "1".."5"); never computed from the loaded page.
         ratingDistribution = ((j['rating_distribution'] as Map?)
                 ?.map((k, v) => MapEntry(int.tryParse('$k') ?? 0,
                     (v as num?)?.toInt() ?? 0)) ??
-            {});
+            {}),
+        popularTags = _parsePopularTags(j['popular_tags']);
 
   final int shopId;
   final double? overall;
@@ -409,6 +478,7 @@ class ShopRating {
   final double? service;
   final int reviewCount;
   final Map<int, int> ratingDistribution;
+  final List<({String tag, int count})> popularTags;
 }
 
 /// Line B: a merchant onboarding application (admin v1).
@@ -422,7 +492,6 @@ class MerchantApplication {
         address = j['address'] as String? ?? '',
         status = j['status'] as String? ?? '',
         rejectReason = j['reject_reason'] as String? ?? '',
-        // UI_SPEC §9: qualification preview in the onboarding drawer.
         photos = (j['shop_photos'] as List?)?.map((e) => '$e').toList() ?? [],
         businessLicense = j['business_license'] as String? ?? '',
         industryLicense = j['industry_license'] as String? ?? '',
@@ -491,7 +560,6 @@ class CashbackWithdrawal {
         events = List<Map<String, dynamic>>.from(j['events'] ?? []),
         allocations = List<Map<String, dynamic>>.from(j['allocations'] ?? []),
         status = j['status'] as String? ?? 'pending',
-        // Gap 6: server-side failure reason; null on pending / paid rows.
         failureReason = j['failure_reason'] as String?,
         createdAt = DateTime.tryParse(j['created_at'] as String? ?? '');
 
@@ -515,7 +583,6 @@ class CashbackWithdrawal {
 }
 
 /// Bargain 2C (line E): campaign / session / help / refund.
-/// Amounts are HKD; see apps/api/app/routers/bargain.py for the rules.
 class BargainCampaign {
   BargainCampaign.fromJson(Map<String, dynamic> j)
       : id = j['id'] as int? ?? 0,
@@ -560,12 +627,11 @@ class BargainCampaign {
   final String status;
   final DateTime? expiresAt;
   final String image;
-  final int helperCount; // 已有 N 人在砍（服务端字段）
+  final int helperCount;
   final int secondsLeft;
 
   bool get isSoldOut => stockLeft <= 0 || status == 'sold_out';
 
-  /// 剩余时间；服务端未返回时为空（调用方隐藏倒计时行）。
   Duration? get timeLeft {
     if (secondsLeft > 0) return Duration(seconds: secondsLeft);
     if (expiresAt != null) {
@@ -589,10 +655,9 @@ class BargainHelp {
   final String helperName;
   final double cutAmount;
   final bool isNewUser;
-  final String avatar; // 为空表示匿名，界面显示首字
+  final String avatar;
   final DateTime? createdAt;
 
-  /// 匿名头像显示的首字。
   String get initial {
     final name = helperName.trim();
     if (name.isEmpty || name == '好友') return '匿';
@@ -661,8 +726,6 @@ class BargainSession {
         refunds = ((j['refunds'] as List?) ?? [])
             .map((e) => BargainRefund.fromJson(e as Map<String, dynamic>))
             .toList(),
-        // 以下为服务端字段（缺失时界面用原价/现价/底价等服务端值推导显示，
-        // 不自行编造金额）。
         cutAmountTotal = (j['cut_amount_total'] as num?)?.toDouble() ??
             (j['total_cut'] as num?)?.toDouble(),
         remainingAmount = (j['remaining_amount'] as num?)?.toDouble() ??
@@ -685,7 +748,7 @@ class BargainSession {
   final double floorPrice;
   final double originalPrice;
   final double paidAmount;
-  final String status; // active | success | failed | expired
+  final String status;
   final int helperCount;
   final int helperLimit;
   final bool stockLocked;
@@ -696,22 +759,19 @@ class BargainSession {
   final String shareLink;
   final List<BargainHelp> helps;
   final List<BargainRefund> refunds;
-  final double? cutAmountTotal; // 已砍多少（服务端字段）
-  final double? remainingAmount; // 还差多少到到价（服务端字段）
-  final bool alreadyHelped; // 当前用户是否已助力过本次活动
-  final bool? isOwner; // 当前用户是否为发起人（服务端未返回时为 null）
+  final double? cutAmountTotal;
+  final double? remainingAmount;
+  final bool alreadyHelped;
+  final bool? isOwner;
   final String initiatorName;
   final String initiatorAvatar;
 
-  /// 已砍金额：优先服务端字段，否则用原价 − 现价（均为服务端值）。
   double get cutTotal => cutAmountTotal ??
       (originalPrice - currentPrice).clamp(0.0, 1 << 30).toDouble();
 
-  /// 还差多少到到价：优先服务端字段，否则用现价 − 底价。
   double get remainingToFloor => remainingAmount ??
       (currentPrice - floorPrice).clamp(0.0, 1 << 30).toDouble();
 
-  /// 终态退款总额（服务端 refunds 列表求和）。
   double get refundTotal =>
       refunds.fold(0.0, (sum, r) => sum + r.amount);
 
@@ -728,7 +788,6 @@ class BargainSession {
     }
   }
 
-  /// 0..1 progress from original price down to the floor price.
   double get cutProgress {
     final span = originalPrice - floorPrice;
     if (span <= 0) return 1;
@@ -743,6 +802,7 @@ class BargainSession {
         '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 }
+
 /// Paid set-meal product (line C: 套餐 2A). Buying one generates a
 /// package voucher (kind='package') into Q Wallet.
 class Package {
@@ -750,6 +810,17 @@ class Package {
       : id = j['package_id'] as int? ?? j['id'] as int? ?? 0,
         shopId = j['shop_id'] as int? ?? 0,
         shopName = j['shop_name'] as String? ?? '',
+        shopAddress = j['shop_address'] as String? ?? '',
+        shopPhone = j['shop_phone'] as String? ?? '',
+        shopArea = j['shop_area'] as String? ?? '',
+        shopCategory = j['shop_category'] as String? ?? '',
+        shopImage = j['shop_image'] as String? ?? '',
+        shopBusinessHours = _parseBusinessHours(j['shop_business_hours']),
+        shopAnnouncement = (j['shop_announcement'] as String? ?? '').trim(),
+        shopGallery = (j['shop_gallery'] as List? ?? const [])
+            .map((e) => '$e'.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(),
         name = j['name'] as String? ?? '',
         items = (j['items'] as List? ?? [])
             .map((e) => e is Map
@@ -821,9 +892,17 @@ class Package {
   final int id;
   final int shopId;
   final String shopName;
+  final String shopAddress;
+  final String shopPhone;
+  final String shopArea;
+  final String shopCategory;
+  final String shopImage;
+  final Map<String, String> shopBusinessHours;
+  final String shopAnnouncement;
+  final List<String> shopGallery;
   final String name;
   final List<String> items;
-  final List<Map<String, dynamic>> itemLines; // 菜品名 / 份数 / 单价（服务端返回时）
+  final List<Map<String, dynamic>> itemLines;
   final int personCount;
   final double originalPrice;
   final double packagePrice;
@@ -839,23 +918,25 @@ class Package {
   final String refundPolicyText;
   final String status;
   final String image;
-  final List<String> images; // 轮播图（≤ 6 张）
-  final List<Map<String, dynamic>> branches; // 适用门店
-  final ShopRating? rating; // 评分汇总（服务端返回时）
-  final List<Review> reviews; // 最新评价（服务端返回时）
-  final int? perUserLimit; // 每人限购
-  final int? limitRemaining; // 限购余量（服务端返回时）
-  final bool? stackable; // 是否可叠加
-  final List<String> timeSlots; // 可用时段
+  final List<String> images;
+  final List<Map<String, dynamic>> branches;
+  final ShopRating? rating;
+  final List<Review> reviews;
+  final int? perUserLimit;
+  final int? limitRemaining;
+  final bool? stackable;
+  final List<String> timeSlots;
 
-  /// 轮播图：images 优先，其次单张 image，最后为空（调用方用占位图）。
+  String get bookingNotice => '${usageRules['booking_notice'] ?? ''}'.trim();
+  String get diningDuration => '${usageRules['dining_duration'] ?? ''}'.trim();
+  String get perTableLimit => '${usageRules['per_table_limit'] ?? ''}'.trim();
+
   List<String> get carouselImages {
     final all = [...images];
     if (image.isNotEmpty && !all.contains(image)) all.insert(0, image);
     return all.take(6).toList();
   }
 
-  /// 已下架：服务端 status 标记或显式下架字段。
   bool get isOffShelf =>
       status == 'off_shelf' ||
       status == 'inactive' ||
@@ -867,15 +948,12 @@ class Package {
       refundPolicy == 'no_refund' ||
       refundPolicy == 'none';
 
-  /// 退款规则行：接口字段优先，默认「未使用随时可退，过期自动退款」；
-  /// 不可退显示「该套餐售出后不可退」，不允许隐藏。
   String get refundRuleText {
     if (isNonRefundable) return '該套餐售出後不可退';
     if (refundPolicyText.trim().isNotEmpty) return refundPolicyText.trim();
     return '未使用隨時可退，過期自動退款';
   }
 
-  /// 下单数量上限：min(限购余量, 库存)。
   int get maxQuantity {
     var max = stockLeft;
     final limit = limitRemaining ?? perUserLimit;
@@ -910,7 +988,6 @@ class PackageOrder {
             j['wallet_quantity_status'] == 'needs_review',
         createdAt = DateTime.tryParse(j['created_at'] as String? ?? ''),
         paymentCount = (j['payments'] as List? ?? []).length,
-        // UI_SPEC §9: payment / refund timeline in the order drawer.
         paidAt = DateTime.tryParse(j['paid_at'] as String? ?? '') ??
             DateTime.tryParse(j['payment_time'] as String? ?? ''),
         payments = (j['payments'] as List?)
@@ -943,8 +1020,8 @@ class PackageOrder {
   final double amount;
   final double paidAmount;
   final String paymentMethod;
-  final String paymentStatus; // pending | paid | failed | timeout | cancelled
-  final String refundStatus; // none | requested | refunded | rejected
+  final String paymentStatus;
+  final String refundStatus;
   final String settlementStatus;
   final int? walletItemId;
   final bool walletNeedsReview;
@@ -955,21 +1032,19 @@ class PackageOrder {
   final int? userId;
   final double commissionAmount;
   final double netAmount;
-  final String orderNo; // 订单号（服务端未返回时用订单 #id 显示）
+  final String orderNo;
   final bool adminRefundable;
   final bool demoPayment;
   final int quantity;
-  final double refundAmount; // 退款金额（服务端字段）
-  final bool? refundable; // 服务端是否可退（未返回时用本地规则兜底）
-  final bool voucherRedeemed; // 券是否已核销
+  final double refundAmount;
+  final bool? refundable;
+  final bool voucherRedeemed;
   final String voucherStatus;
   final int? walletStatus;
   final String latestRefundReason;
 
-  /// 展示用订单号。
   String get orderNoText => orderNo.isNotEmpty ? orderNo : '#$id';
 
-  /// Statuses emitted by GET /orders for an order with a refund request.
   bool get hasRefundActivity => const {'requested', 'refunded', 'rejected'}
       .contains(refundStatus);
 
@@ -1024,7 +1099,6 @@ class PackageOrder {
       paymentStatus == 'failed' || paymentStatus == 'timeout';
   bool get canCancel => paymentStatus == 'pending';
 
-  /// An order may contain several vouchers; only the server sees them all.
   bool get canRefund {
     return refundable == true && !voucherRedeemed && walletStatus != 3;
   }

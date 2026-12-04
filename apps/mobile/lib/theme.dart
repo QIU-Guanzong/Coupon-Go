@@ -105,7 +105,8 @@ class CgTheme {
         backgroundColor: base.colorScheme.surface,
         selectedItemColor: action,
         unselectedItemColor: base.colorScheme.onSurfaceVariant,
-        selectedLabelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        selectedLabelStyle:
+            const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         unselectedLabelStyle: const TextStyle(fontSize: 12),
         showUnselectedLabels: true,
       ),
@@ -145,7 +146,10 @@ class CgTheme {
     return _withSharedSurface(ThemeData(
       useMaterial3: true,
       fontFamily: 'Roboto',
-      fontFamilyFallback: const ['Coupon UI Fallback', 'Coupon UI Supplemental'],
+      fontFamilyFallback: const [
+        'Coupon UI Fallback',
+        'Coupon UI Supplemental'
+      ],
       colorScheme: ColorScheme.fromSeed(
         seedColor: bar,
         primary: action,
@@ -158,19 +162,29 @@ class CgTheme {
         centerTitle: true,
       ),
       filledButtonTheme: merchant
-          ? FilledButtonThemeData(style: FilledButton.styleFrom(
-              backgroundColor: bar, foregroundColor: ink))
+          ? FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                  backgroundColor: bar, foregroundColor: ink))
           : null,
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: bar,
           foregroundColor: ink,
-          minimumSize: const Size.fromHeight(buttonHeight),
+          // Keep finite min width so Row / Wrap / AlertDialog actions never
+          // crash or stack vertically; full-width CTAs wrap with SizedBox.
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(buttonRadius),
           ),
-          textStyle: const TextStyle(fontFamily: 'Roboto',
-              fontFamilyFallback: ['Coupon UI Fallback', 'Coupon UI Supplemental'], fontSize: 17, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+              fontFamily: 'Roboto',
+              fontFamilyFallback: [
+                'Coupon UI Fallback',
+                'Coupon UI Supplemental'
+              ],
+              fontSize: 17,
+              fontWeight: FontWeight.w600),
         ),
       ),
       cardTheme: CardThemeData(
@@ -178,7 +192,8 @@ class CgTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: merchant ? CgColors.vendorBorder : CgColors.cardBorder),
+          side: BorderSide(
+              color: merchant ? CgColors.vendorBorder : CgColors.cardBorder),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -197,7 +212,10 @@ class CgTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       fontFamily: 'Roboto',
-      fontFamilyFallback: const ['Coupon UI Fallback', 'Coupon UI Supplemental'],
+      fontFamilyFallback: const [
+        'Coupon UI Fallback',
+        'Coupon UI Supplemental'
+      ],
       colorScheme: ColorScheme.fromSeed(
         seedColor: CgColors.primary,
         primary: CgColors.primary,
@@ -214,12 +232,19 @@ class CgTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: CgColors.primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(buttonHeight),
+          minimumSize: const Size(64, buttonHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(buttonRadius),
           ),
-          textStyle: const TextStyle(fontFamily: 'Roboto',
-              fontFamilyFallback: ['Coupon UI Fallback', 'Coupon UI Supplemental'], fontSize: 17, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+              fontFamily: 'Roboto',
+              fontFamilyFallback: [
+                'Coupon UI Fallback',
+                'Coupon UI Supplemental'
+              ],
+              fontSize: 17,
+              fontWeight: FontWeight.w600),
         ),
       ),
       cardTheme: CardThemeData(

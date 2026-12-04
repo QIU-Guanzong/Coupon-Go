@@ -144,7 +144,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   void _openCoupon(Coupon coupon) {
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => CouponDetailScreen(api: widget.api, coupon: coupon),
+      builder: (_) => CouponDetailScreen(
+        api: widget.api,
+        coupon: coupon,
+        loadPublicDetails: true,
+      ),
     ));
   }
 

@@ -2,17 +2,17 @@
 import json
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from . import config, models
 from .cashback_service import dinein_offer_eligible
 from .package_templates import current_package_coupon
 from .order_allocation import wallet_order_consistent
-from .models_line_b import Review, ShopRating
+from .models_line_b import Review, ReviewHelpfulVote, ShopRating
 from .models_line_f import Settlement, SettlementItem, SettlementReversal
 from .models_packages import LatePaymentRefund, Order, Package, Payment, Refund
-from .serializers import coupon_branch_ids
+from .serializers import _json_list, _json_value, coupon_branch_ids
 
 REFUND_POLICY_TEXT = {
     "anytime": "未使用隨時退，過期自動退",
@@ -31,28 +31,167 @@ def _parse_json(raw, default):
 
 def _branch_out(b) -> dict:
     # Same shape as home.shop_details / get-nearest-branchs.
-    return {"id": b.id, "branch_id": b.id, "shop_id": b.shop_id,
-            "branch_name": b.name, "address": b.address or "",
-            "phone": b.phone or ""}
-
-
-def _review_out(db: Session, r: Review) -> dict:
-    # Same shape as routers.reviews.review_out (kept inline here to
-    # avoid importing a router module from a serializer).
-    user = db.query(models.User).filter(models.User.id == r.user_id).first()
     return {
-        "id": r.id, "user_id": r.user_id,
-        "user_name": user.name if user else "",
-        "shop_id": r.shop_id, "redemption_id": r.redemption_id,
+        "id": b.id,
+        "branch_id": b.id,
+        "shop_id": b.shop_id,
+        "branch_name": b.name,
+        "address": b.address or "",
+        "phone": b.phone or "",
+        "latitude": float(b.latitude) if getattr(b, "latitude", None) is not None else None,
+        "longitude": float(b.longitude) if getattr(b, "longitude", None) is not None else None,
+    }
+
+
+def _shop_rating_distribution(db: Session, shop_id: int) -> dict[str, int]:
+    dist = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0}
+    rows = (
+        db.query(Review.overall)
+        .filter(Review.shop_id == shop_id, Review.status == "visible")
+        .all()
+    )
+    for (overall,) in rows:
+        star = max(1, min(5, round(overall)))
+        dist[str(star)] += 1
+    return dist
+
+
+def _shop_popular_tags(db: Session, shop_id: int, limit: int = 8) -> list[dict]:
+    rows = (
+        db.query(Review.tags)
+        .filter(Review.shop_id == shop_id, Review.status == "visible")
+        .all()
+    )
+    counts: dict[str, int] = {}
+    for (raw,) in rows:
+        parsed = _parse_json(raw, [])
+        if not isinstance(parsed, list):
+            continue
+        seen: set[str] = set()
+        for t in parsed:
+            tag = str(t or "").strip()
+            if tag and tag not in seen:
+                seen.add(tag)
+                counts[tag] = counts.get(tag, 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+    return [{"tag": k, "count": v} for k, v in ranked]
+
+
+def _review_enrichment(db: Session, review_ids: list[int], user_id: int | None = None):
+    if not review_ids:
+        return {}, set(), {}
+    from datetime import timedelta, timezone
+
+    counts = dict(
+        db.query(ReviewHelpfulVote.review_id, func.count(ReviewHelpfulVote.id))
+        .filter(ReviewHelpfulVote.review_id.in_(review_ids))
+        .group_by(ReviewHelpfulVote.review_id)
+        .all()
+    )
+    helped = (
+        {
+            rid
+            for (rid,) in db.query(ReviewHelpfulVote.review_id)
+            .filter(
+                ReviewHelpfulVote.review_id.in_(review_ids),
+                ReviewHelpfulVote.user_id == user_id,
+            )
+            .all()
+        }
+        if user_id is not None
+        else set()
+    )
+    redemption, coupon = models.Redemption, models.Coupon
+    label_rows = (
+        db.query(Review.id, redemption.scanned_at, coupon.coupon_name)
+        .join(
+            redemption,
+            and_(
+                redemption.id == Review.redemption_id,
+                redemption.shop_id == Review.shop_id,
+                redemption.wallet_item_id == Review.wallet_item_id,
+            ),
+        )
+        .outerjoin(
+            coupon,
+            and_(
+                coupon.id == redemption.coupon_id,
+                coupon.shop_id == redemption.shop_id,
+            ),
+        )
+        .filter(Review.id.in_(review_ids), redemption.revoked_at.is_(None))
+        .all()
+    )
+    hkt = timezone(timedelta(hours=8), "HKT")
+    labels = {}
+    for rid, scanned_at, cname in label_rows:
+        day_str = None
+        if scanned_at is not None:
+            dt = (
+                scanned_at.replace(tzinfo=timezone.utc)
+                if scanned_at.tzinfo is None
+                else scanned_at
+            )
+            day_str = dt.astimezone(hkt).date().isoformat()
+        labels[rid] = {
+            "verified_use": True,
+            "coupon_name": (cname or "").strip() or None,
+            "redeemed_on": day_str,
+        }
+    return counts, helped, labels
+
+
+def _review_out(
+    db: Session,
+    r: Review,
+    *,
+    user_name: str | None = None,
+    helpful_count: int = 0,
+    helped_by_me: bool = False,
+    label: dict | None = None,
+) -> dict:
+    if user_name is None:
+        user = db.query(models.User).filter(models.User.id == r.user_id).first()
+        user_name = user.name if user else ""
+    meta = label or {"verified_use": False, "coupon_name": None, "redeemed_on": None}
+    return {
+        "id": r.id,
+        "user_id": r.user_id,
+        "user_name": user_name,
+        "shop_id": r.shop_id,
+        "redemption_id": r.redemption_id,
         "wallet_item_id": r.wallet_item_id,
-        "taste": r.taste, "ambience": r.ambience, "service": r.service,
-        "overall": r.overall, "content": r.content or "",
-        "images": r.images_list, "tags": r.tags_list,
+        "taste": r.taste,
+        "ambience": r.ambience,
+        "service": r.service,
+        "overall": r.overall,
+        "content": r.content or "",
+        "images": r.images_list,
+        "tags": r.tags_list,
         "points_given": r.points_given,
         "counts_toward_rating": r.counts_toward_rating,
-        "status": r.status, "reply_text": r.reply_text or "",
-        "replied_at": r.replied_at, "created_at": r.created_at,
+        "helpful_count": helpful_count,
+        "helped_by_me": helped_by_me,
+        "status": r.status,
+        "reply_text": r.reply_text or "",
+        "replied_at": r.replied_at,
+        "created_at": r.created_at,
+        **meta,
     }
+
+
+def _package_gallery(p: Package, coupon: models.Coupon | None, shop: models.Shop | None) -> list[str]:
+    images: list[str] = []
+    extra = _parse_json(getattr(p, "images", None), [])
+    extra_imgs = [s for s in extra if isinstance(s, str)] if isinstance(extra, list) else []
+    for src in (
+        coupon.image if coupon else "",
+        *extra_imgs,
+        shop.image if shop else "",
+    ):
+        if src and src not in images:
+            images.append(src)
+    return images
 
 
 def purchase_allowance(db, package, user_id):
@@ -64,67 +203,93 @@ def purchase_allowance(db, package, user_id):
     reserved = 0
     if user_id is not None:
         reserved = db.query(func.coalesce(func.sum(Order.quantity), 0)).filter(
-            Order.user_id == user_id, Order.package_id == package.id,
-            Order.payment_status.in_(("pending", "paid")), Order.refund_status != "refunded"
+            Order.user_id == user_id,
+            Order.package_id == package.id,
+            Order.payment_status.in_(("pending", "paid")),
+            Order.refund_status != "refunded",
         ).scalar()
     return limit, max(0, min(package.stock_left, limit - reserved))
 
 
 def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
     shop = db.query(models.Shop).filter(models.Shop.id == p.shop_id).first()
+    area_name = ""
+    cat_name = ""
+    if shop is not None:
+        if shop.area_id:
+            area_obj = db.get(models.Area, shop.area_id)
+            area_name = area_obj.name if area_obj else ""
+        if shop.category_id:
+            cat_obj = db.get(models.Category, shop.category_id)
+            cat_name = cat_obj.name if cat_obj else ""
     original = float(p.original_price or 0)
     price = float(p.package_price or 0)
     save = max(0.0, original - price)
     rules = _parse_json(p.usage_rules, {})
     if not isinstance(rules, dict):
         rules = {}
-    # Gap 10 — images: the package coupon template's image plus the
-    # shop image, de-duplicated, non-empty only. There is no separate
-    # package gallery table; no image is invented when both are empty.
-    images: list[str] = []
     coupon = current_package_coupon(db, p.id)
-    for src in (coupon.image if coupon else "",
-                shop.image if shop else ""):
-        if src and src not in images:
-            images.append(src)
+    images = _package_gallery(p, coupon, shop)
     branches = db.query(models.Branch).filter(models.Branch.shop_id == p.shop_id)
     if coupon and (assigned := coupon_branch_ids(db, coupon.id)):
         branches = branches.filter(models.Branch.id.in_(assigned))
     branches = branches.order_by(models.Branch.id).all()
-    # Gap 10 — rating: the ShopRating aggregate (counted, visible
-    # reviews only — see routers.reviews.recompute_rating). None while
-    # the shop has no rating row / no counted review; never invented.
-    rating_row = db.query(ShopRating).filter(
-        ShopRating.shop_id == p.shop_id).first()
+    rating_row = db.query(ShopRating).filter(ShopRating.shop_id == p.shop_id).first()
     rating = None
     if rating_row is not None:
-        rating = {"shop_id": rating_row.shop_id,
-                  "overall": rating_row.overall,
-                  "taste": rating_row.taste,
-                  "ambience": rating_row.ambience,
-                  "service": rating_row.service,
-                  "review_count": rating_row.review_count,
-                  "updated_at": rating_row.updated_at}
-    # Gap 10 — latest_reviews: newest visible reviews for the shop.
-    latest = (db.query(Review)
-              .filter(Review.shop_id == p.shop_id,
-                      Review.status == "visible")
-              .order_by(Review.created_at.desc(), Review.id.desc())
-              .limit(5).all())
+        rating = {
+            "shop_id": rating_row.shop_id,
+            "overall": rating_row.overall,
+            "taste": rating_row.taste,
+            "ambience": rating_row.ambience,
+            "service": rating_row.service,
+            "review_count": rating_row.review_count,
+            "rating_distribution": _shop_rating_distribution(db, p.shop_id),
+            "popular_tags": _shop_popular_tags(db, p.shop_id),
+            "updated_at": rating_row.updated_at,
+        }
+    latest = (
+        db.query(Review)
+        .filter(Review.shop_id == p.shop_id, Review.status == "visible")
+        .order_by(Review.created_at.desc(), Review.id.desc())
+        .limit(5)
+        .all()
+    )
+    rev_ids = [r.id for r in latest]
+    rev_names = (
+        dict(
+            db.query(models.User.id, models.User.name)
+            .filter(models.User.id.in_({r.user_id for r in latest if r.user_id}))
+            .all()
+        )
+        if latest
+        else {}
+    )
+    h_counts, h_mine, r_labels = _review_enrichment(db, rev_ids, user_id)
     per_user_limit, limit_remaining = purchase_allowance(db, p, user_id)
     sold = db.query(func.coalesce(func.sum(Order.quantity), 0)).filter(
-        Order.package_id == p.id, Order.payment_status == "paid",
-        Order.refund_status != "refunded").scalar()
+        Order.package_id == p.id,
+        Order.payment_status == "paid",
+        Order.refund_status != "refunded",
+    ).scalar()
     time_slots = rules.get("time_slots") or []
     if not isinstance(time_slots, list):
         time_slots = []
     time_slots = [str(t) for t in time_slots]
-    stackable = rules.get("stackable")  # None = not stated by the vendor
+    stackable = rules.get("stackable")
     return {
         "id": p.id,
         "package_id": p.id,
         "shop_id": p.shop_id,
         "shop_name": shop.name if shop else "",
+        "shop_address": (shop.address or "") if shop else "",
+        "shop_phone": (shop.phone or "") if shop else "",
+        "shop_area": area_name,
+        "shop_category": cat_name,
+        "shop_image": (shop.image or "") if shop else "",
+        "shop_business_hours": _json_value(shop.business_hours, {}) if shop else {},
+        "shop_announcement": (shop.announcement or "") if shop else "",
+        "shop_gallery": _json_list(shop.gallery) if shop else [],
         "name": p.name,
         "name_en": p.name_en or "",
         "items": _parse_json(p.items, []),
@@ -132,8 +297,12 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
         "original_price": original,
         "package_price": price,
         "cashback_eligible": bool(
-            shop and shop.is_approved and coupon and p.status == "active"
-            and dinein_offer_eligible(p.package_price)),
+            shop
+            and shop.is_approved
+            and coupon
+            and p.status == "active"
+            and dinein_offer_eligible(p.package_price)
+        ),
         "save_amount": round(save, 2),
         "save_percent": round(save / original * 100, 1) if original else 0,
         "valid_from": p.valid_from,
@@ -148,7 +317,17 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
         "images": images,
         "branches": [_branch_out(b) for b in branches],
         "rating": rating,
-        "latest_reviews": [_review_out(db, r) for r in latest],
+        "latest_reviews": [
+            _review_out(
+                db,
+                r,
+                user_name=rev_names.get(r.user_id, ""),
+                helpful_count=h_counts.get(r.id, 0),
+                helped_by_me=(r.id in h_mine),
+                label=r_labels.get(r.id),
+            )
+            for r in latest
+        ],
         "limit_remaining": limit_remaining,
         "time_slots": time_slots,
         "stackable": stackable,
@@ -156,41 +335,40 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
     }
 
 
-def _review_out_with_name(r: Review, user_name: str) -> dict:
-    return {
-        "id": r.id, "user_id": r.user_id,
-        "user_name": user_name,
-        "shop_id": r.shop_id, "redemption_id": r.redemption_id,
-        "wallet_item_id": r.wallet_item_id,
-        "taste": r.taste, "ambience": r.ambience, "service": r.service,
-        "overall": r.overall, "content": r.content or "",
-        "images": r.images_list, "tags": r.tags_list,
-        "points_given": r.points_given,
-        "counts_toward_rating": r.counts_toward_rating,
-        "status": r.status, "reply_text": r.reply_text or "",
-        "replied_at": r.replied_at, "created_at": r.created_at,
-    }
-
-
 def packages_out_batch(
     db: Session, packages: list[Package], user_id: int | None = None
 ) -> list[dict]:
-    """Batch version of package_out: ~7 SQL queries instead of ~12*N."""
+    """Batch version of package_out: ~8 SQL queries instead of ~12*N."""
     if not packages:
         return []
     pkg_ids = [p.id for p in packages]
     shop_ids = {p.shop_id for p in packages if p.shop_id is not None}
 
-    shops_by_id = {
-        s.id: s
-        for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()
-    } if shop_ids else {}
+    shops_by_id = (
+        {
+            s.id: s
+            for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()
+        }
+        if shop_ids
+        else {}
+    )
+    area_ids = {s.area_id for s in shops_by_id.values() if s.area_id}
+    cat_ids = {s.category_id for s in shops_by_id.values() if s.category_id}
+    areas_by_id = (
+        dict(db.query(models.Area.id, models.Area.name).filter(models.Area.id.in_(area_ids)).all())
+        if area_ids
+        else {}
+    )
+    cats_by_id = (
+        dict(db.query(models.Category.id, models.Category.name).filter(models.Category.id.in_(cat_ids)).all())
+        if cat_ids
+        else {}
+    )
 
     coupons_by_pkg: dict[int, list[models.Coupon]] = {pid: [] for pid in pkg_ids}
     for c in (
         db.query(models.Coupon)
-        .filter(models.Coupon.package_id.in_(pkg_ids),
-                models.Coupon.kind == "package")
+        .filter(models.Coupon.package_id.in_(pkg_ids), models.Coupon.kind == "package")
         .order_by(models.Coupon.id)
         .all()
     ):
@@ -239,21 +417,10 @@ def packages_out_batch(
         ):
             branches_by_shop.setdefault(b.shop_id, []).append(b)
 
-    ratings_by_shop = {
-        r.shop_id: {
-            "shop_id": r.shop_id,
-            "overall": r.overall,
-            "taste": r.taste,
-            "ambience": r.ambience,
-            "service": r.service,
-            "review_count": r.review_count,
-            "updated_at": r.updated_at,
-        }
-        for r in db.query(ShopRating).filter(ShopRating.shop_id.in_(shop_ids)).all()
-    } if shop_ids else {}
-
+    all_visible_reviews: dict[int, list[Review]] = {}
     reviews_by_shop: dict[int, list[Review]] = {}
     reviewer_ids: set[int] = set()
+    sampled_review_ids: list[int] = []
     if shop_ids:
         for rev in (
             db.query(Review)
@@ -261,25 +428,65 @@ def packages_out_batch(
             .order_by(Review.created_at.desc(), Review.id.desc())
             .all()
         ):
+            all_visible_reviews.setdefault(rev.shop_id, []).append(rev)
             bucket = reviews_by_shop.setdefault(rev.shop_id, [])
             if len(bucket) < 5:
                 bucket.append(rev)
+                sampled_review_ids.append(rev.id)
                 if rev.user_id is not None:
                     reviewer_ids.add(rev.user_id)
 
-    reviewers_by_id = {
-        uid: (uname or "")
-        for uid, uname in db.query(models.User.id, models.User.name)
-        .filter(models.User.id.in_(reviewer_ids)).all()
-    } if reviewer_ids else {}
+    ratings_by_shop = {}
+    if shop_ids:
+        for r in db.query(ShopRating).filter(ShopRating.shop_id.in_(shop_ids)).all():
+            vis = all_visible_reviews.get(r.shop_id, [])
+            dist = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0}
+            tag_counts: dict[str, int] = {}
+            for rv in vis:
+                dist[str(max(1, min(5, round(rv.overall))))] += 1
+                seen_t: set[str] = set()
+                for t in rv.tags_list:
+                    ts = str(t or "").strip()
+                    if ts and ts not in seen_t:
+                        seen_t.add(ts)
+                        tag_counts[ts] = tag_counts.get(ts, 0) + 1
+            pop_tags = [
+                {"tag": k, "count": v}
+                for k, v in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+            ]
+            ratings_by_shop[r.shop_id] = {
+                "shop_id": r.shop_id,
+                "overall": r.overall,
+                "taste": r.taste,
+                "ambience": r.ambience,
+                "service": r.service,
+                "review_count": r.review_count,
+                "rating_distribution": dist,
+                "popular_tags": pop_tags,
+                "updated_at": r.updated_at,
+            }
+
+    reviewers_by_id = (
+        {
+            uid: (uname or "")
+            for uid, uname in db.query(models.User.id, models.User.name)
+            .filter(models.User.id.in_(reviewer_ids))
+            .all()
+        }
+        if reviewer_ids
+        else {}
+    )
+    h_counts, h_mine, r_labels = _review_enrichment(db, sampled_review_ids, user_id)
 
     sold_by_pkg = {
         pid: int(total or 0)
         for pid, total in (
             db.query(Order.package_id, func.coalesce(func.sum(Order.quantity), 0))
-            .filter(Order.package_id.in_(pkg_ids),
-                    Order.payment_status == "paid",
-                    Order.refund_status != "refunded")
+            .filter(
+                Order.package_id.in_(pkg_ids),
+                Order.payment_status == "paid",
+                Order.refund_status != "refunded",
+            )
             .group_by(Order.package_id)
             .all()
         )
@@ -291,10 +498,12 @@ def packages_out_batch(
             pid: int(total or 0)
             for pid, total in (
                 db.query(Order.package_id, func.coalesce(func.sum(Order.quantity), 0))
-                .filter(Order.user_id == user_id,
-                        Order.package_id.in_(pkg_ids),
-                        Order.payment_status.in_(("pending", "paid")),
-                        Order.refund_status != "refunded")
+                .filter(
+                    Order.user_id == user_id,
+                    Order.package_id.in_(pkg_ids),
+                    Order.payment_status.in_(("pending", "paid")),
+                    Order.refund_status != "refunded",
+                )
                 .group_by(Order.package_id)
                 .all()
             )
@@ -310,10 +519,7 @@ def packages_out_batch(
         if not isinstance(rules, dict):
             rules = {}
         coupon = resolved_coupons.get(p.id)
-        images: list[str] = []
-        for src in (coupon.image if coupon else "", shop.image if shop else ""):
-            if src and src not in images:
-                images.append(src)
+        images = _package_gallery(p, coupon, shop)
         shop_branches = branches_by_shop.get(p.shop_id, [])
         assigned = cb_by_coupon.get(coupon.id) if coupon else None
         branches = [b for b in shop_branches if b.id in assigned] if assigned else shop_branches
@@ -330,51 +536,68 @@ def packages_out_batch(
         time_slots = [str(t) for t in time_slots]
         stackable = rules.get("stackable")
         latest = reviews_by_shop.get(p.shop_id, [])
-        out.append({
-            "id": p.id,
-            "package_id": p.id,
-            "shop_id": p.shop_id,
-            "shop_name": shop.name if shop else "",
-            "name": p.name,
-            "name_en": p.name_en or "",
-            "items": _parse_json(p.items, []),
-            "person_count": p.person_count,
-            "original_price": original,
-            "package_price": price,
-            "cashback_eligible": bool(
-                shop and shop.is_approved and coupon and p.status == "active"
-                and dinein_offer_eligible(p.package_price)),
-            "save_amount": round(save, 2),
-            "save_percent": round(save / original * 100, 1) if original else 0,
-            "valid_from": p.valid_from,
-            "valid_to": p.valid_to,
-            "usage_rules": rules,
-            "stock_total": p.stock_total,
-            "stock_left": p.stock_left,
-            "sold_count": sold_by_pkg.get(p.id, 0),
-            "refund_policy": p.refund_policy,
-            "refund_policy_text": REFUND_POLICY_TEXT.get(p.refund_policy, ""),
-            "status": p.status,
-            "images": images,
-            "branches": [_branch_out(b) for b in branches],
-            "rating": ratings_by_shop.get(p.shop_id),
-            "latest_reviews": [
-                _review_out_with_name(r, reviewers_by_id.get(r.user_id, ""))
-                for r in latest
-            ],
-            "limit_remaining": limit_remaining,
-            "time_slots": time_slots,
-            "stackable": stackable,
-            "per_user_limit": per_user_limit,
-        })
+        out.append(
+            {
+                "id": p.id,
+                "package_id": p.id,
+                "shop_id": p.shop_id,
+                "shop_name": shop.name if shop else "",
+                "shop_address": (shop.address or "") if shop else "",
+                "shop_phone": (shop.phone or "") if shop else "",
+                "shop_area": areas_by_id.get(shop.area_id, "") if shop and shop.area_id else "",
+                "shop_category": cats_by_id.get(shop.category_id, "") if shop and shop.category_id else "",
+                "shop_image": (shop.image or "") if shop else "",
+                "shop_business_hours": _json_value(shop.business_hours, {}) if shop else {},
+                "shop_announcement": (shop.announcement or "") if shop else "",
+                "shop_gallery": _json_list(shop.gallery) if shop else [],
+                "name": p.name,
+                "name_en": p.name_en or "",
+                "items": _parse_json(p.items, []),
+                "person_count": p.person_count,
+                "original_price": original,
+                "package_price": price,
+                "cashback_eligible": bool(
+                    shop
+                    and shop.is_approved
+                    and coupon
+                    and p.status == "active"
+                    and dinein_offer_eligible(p.package_price)
+                ),
+                "save_amount": round(save, 2),
+                "save_percent": round(save / original * 100, 1) if original else 0,
+                "valid_from": p.valid_from,
+                "valid_to": p.valid_to,
+                "usage_rules": rules,
+                "stock_total": p.stock_total,
+                "stock_left": p.stock_left,
+                "sold_count": sold_by_pkg.get(p.id, 0),
+                "refund_policy": p.refund_policy,
+                "refund_policy_text": REFUND_POLICY_TEXT.get(p.refund_policy, ""),
+                "status": p.status,
+                "images": images,
+                "branches": [_branch_out(b) for b in branches],
+                "rating": ratings_by_shop.get(p.shop_id),
+                "latest_reviews": [
+                    _review_out(
+                        db,
+                        r,
+                        user_name=reviewers_by_id.get(r.user_id, ""),
+                        helpful_count=h_counts.get(r.id, 0),
+                        helped_by_me=(r.id in h_mine),
+                        label=r_labels.get(r.id),
+                    )
+                    for r in latest
+                ],
+                "limit_remaining": limit_remaining,
+                "time_slots": time_slots,
+                "stackable": stackable,
+                "per_user_limit": per_user_limit,
+            }
+        )
     return out
 
 
 def payment_out(pay: Payment) -> dict:
-    # FIX-1: a simulator-minted pi_test_… id is forgeable and must never
-    # reach the client (it is the key to forging a webhook). The id stays
-    # in the DB server-side so the webhook can match it. Real Stripe
-    # pi_… ids are not simulator-minted and are left as-is.
     ref = pay.gateway_ref or ""
     if ref.startswith("pi_test_"):
         ref = ""
@@ -393,11 +616,6 @@ def payment_out(pay: Payment) -> dict:
 
 
 def order_wallet_refundable(db: Session, order: Order, items=None, payments=None) -> bool:
-    """Read-only projection of the whole-order manual refund conditions.
-
-    The mutation endpoint rechecks under locks; this value is informational
-    and may change before the customer submits a request.
-    """
     if order.payment_status != "paid" or order.refund_status not in ("none", "rejected"):
         return False
     if items is None:
@@ -428,7 +646,6 @@ def order_out(db: Session, o: Order) -> dict:
     shop = None
     if pkg:
         shop = db.query(models.Shop).filter(models.Shop.id == pkg.shop_id).first()
-    # P1-A: a paid-coupon order names its coupon (and its shop) instead.
     coupon = None
     if getattr(o, "coupon_id", None):
         coupon = db.query(models.Coupon).filter(
@@ -446,34 +663,19 @@ def order_out(db: Session, o: Order) -> dict:
                 .order_by(Payment.id).all())
     late_refunds = (db.query(LatePaymentRefund).filter_by(order_id=o.id)
                     .order_by(LatePaymentRefund.id).all())
-    # Gap 10 — order_no: there is no stored order-number column; the
-    # number is derived deterministically from the order id, so it is
-    # stable and unique without inventing a separate sequence.
     order_no = f"CG-{o.id:08d}" if o.id else ""
-    # Gap 10 — refund_amount: sum of this order's Refund rows whose
-    # gateway refund actually succeeded (status 'refunded'); 0 while
-    # no refund exists. Requested/rejected rows contribute nothing.
     refund_amount = float(db.query(
         func.coalesce(func.sum(Refund.amount), 0))
         .filter(Refund.order_id == o.id,
                 Refund.status == "refunded").scalar() or 0)
-    # Gap 10 — voucher_redeemed: the order's voucher (WalletItem) is
-    # used (status 2) — the same fact the redeem path records.
     voucher_redeemed = any(i.status == 2 or i.used_at is not None for i in wallet_items)
     if wallet_items and not voucher_redeemed:
         voucher_redeemed = bool(db.query(models.Redemption.id).filter(
             models.Redemption.wallet_item_id.in_([i.id for i in wallet_items]),
             models.Redemption.revoked_at.is_(None)).first())
-    # Gap 10 — refundable: mirrors the manual-refund gate in
-    # routers.packages._refund_order_checked (paid + no refund yet +
-    # voucher still unused + policy 'anytime'). expiry_only /
-    # non_refundable, used/voided vouchers, and unpaid orders are
-    # not manually refundable.
     refundable = order_wallet_refundable(db, o, wallet_items, payments)
     fee, net, settlement_status = o.commission_amount, o.net_amount, o.settlement_status
     if wallet_item and o.settlement_status != "void":
-        # A returned voucher may be scanned again in a later month. Only the
-        # latest redemption determines the checkout's current statement status.
         line = (db.query(models.Redemption.revoked_at, SettlementItem, SettlementReversal, Settlement.status)
                 .select_from(models.Redemption)
                 .outerjoin(SettlementItem, SettlementItem.redemption_id == models.Redemption.id)
@@ -493,8 +695,6 @@ def order_out(db: Session, o: Order) -> dict:
                     fee = net = 0
     settlement_amount_complete = True
     if len(wallet_items) > 1 and o.settlement_status != "void":
-        # Aggregate each voucher's newest redemption, not just the first
-        # voucher. Unsettled vouchers make the amount explicitly partial.
         from decimal import Decimal
         row_states = []
         fee, net = Decimal("0"), Decimal("0")

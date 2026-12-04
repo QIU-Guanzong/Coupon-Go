@@ -185,13 +185,19 @@ class MerchantOfferHeading extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(CgTheme.space20),
       decoration: BoxDecoration(
-        color:
-            dark ? theme.colorScheme.surfaceContainer : const Color(0xFFFFF4D9),
-        borderRadius: BorderRadius.circular(16),
+        color: dark ? theme.colorScheme.surfaceContainer : null,
+        gradient: dark
+            ? null
+            : const LinearGradient(
+                colors: [Color(0xFFFFF8E6), Color(0xFFFFEFCA)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
             color: dark
                 ? theme.colorScheme.outlineVariant
-                : const Color(0xFFF1DBAC)),
+                : const Color(0xFFEFD9A4)),
       ),
       child: LayoutBuilder(builder: (context, bounds) {
         final heading = Column(
@@ -200,8 +206,8 @@ class MerchantOfferHeading extends StatelessWidget {
             Semantics(
               header: true,
               child: Text(title,
-                  style: theme.textTheme.headlineSmall
-                      ?.copyWith(color: foreground)),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                      color: foreground, fontWeight: FontWeight.w800)),
             ),
             const SizedBox(height: CgTheme.space4),
             Text(subtitle,
@@ -210,14 +216,16 @@ class MerchantOfferHeading extends StatelessWidget {
         );
         final create = FilledButton.icon(
           style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 50),
+            minimumSize: const Size(0, 48),
             backgroundColor: CgColors.vendorGold,
             foregroundColor: CgColors.vendorInk,
             padding: const EdgeInsets.symmetric(horizontal: CgTheme.space20),
+            shape: const StadiumBorder(),
           ),
           onPressed: onPressed,
           icon: Icon(icon),
-          label: Text(action),
+          label: Text(action,
+              style: const TextStyle(fontWeight: FontWeight.w800)),
         );
         return bounds.maxWidth >= 570
             ? Row(children: [
