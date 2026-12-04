@@ -57,11 +57,13 @@ class DiscoveryScreen extends StatefulWidget {
       required this.api,
       required this.onOpenSearch,
       required this.onOpenCoupon,
-      this.onOpenLimited});
+      this.onOpenLimited,
+      this.embedded = false});
   final ApiClient api;
   final VoidCallback onOpenSearch;
   final VoidCallback? onOpenLimited;
   final ValueChanged<Coupon> onOpenCoupon;
+  final bool embedded;
   @override
   State<DiscoveryScreen> createState() => _DiscoveryScreenState();
 }
@@ -133,6 +135,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     return Scaffold(
       backgroundColor: CgColors.pageBg,
       appBar: AppBar(
+        automaticallyImplyLeading: !widget.embedded,
         flexibleSpace: Container(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
@@ -142,11 +145,13 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             ),
           ),
         ),
-        titleSpacing: 8,
-        title: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: SizedBox(
-            height: 40,
+        titleSpacing: widget.embedded ? 16 : 8,
+        title: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxWidth: widget.embedded ? CgTheme.listMaxWidth : 680),
+            child: SizedBox(
+              height: 40,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.white,
@@ -174,6 +179,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

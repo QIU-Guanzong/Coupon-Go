@@ -818,13 +818,6 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  void _openDiscovery() {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => DiscoveryScreen(
-      api: widget.api, onOpenSearch: _openSearch, onOpenCoupon: _openCoupon,
-      onOpenLimited: _openLimited,
-    )));
-  }
-
   void _openLimited() => Navigator.of(context).push(MaterialPageRoute(
     builder: (_) => LimitedTimeScreen(api: widget.api, onOpenCoupon: _openCoupon),
   ));
@@ -853,7 +846,13 @@ class _HomeShellState extends State<HomeShell> {
       FavoritesScreen(
         api: widget.api, onOpenCoupon: _openCoupon, onOpenShop: _openShop,
         active: _index == 1, guest: !widget.authed),
-      const SizedBox.shrink(), // Discovery opens above the current tab.
+      DiscoveryScreen(
+        api: widget.api,
+        onOpenSearch: _openSearch,
+        onOpenCoupon: _openCoupon,
+        onOpenLimited: _openLimited,
+        embedded: true,
+      ),
       SafeArea(
         bottom: false,
         child: WalletScreen(
@@ -917,11 +916,7 @@ class _HomeShellState extends State<HomeShell> {
               selectedFontSize: 12,
               unselectedFontSize: 11,
               selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
-              onTap: (i) async {
-                if (i == 2) {
-                  _openDiscovery();
-                  return;
-                }
+              onTap: (i) {
                 _selectCustomerTab(i);
               },
               items: [
@@ -968,6 +963,32 @@ class _HomeShellState extends State<HomeShell> {
                       color: Colors.white,
                       active: true,
                       size: 19,
+                    ),
+                  ),
+                  activeIcon: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: CgColors.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFFF7D47A),
+                        width: 2.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: CgColors.primary.withValues(alpha: 0.36),
+                          blurRadius: 9,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: const _NavVectorIcon(
+                      kind: _NavIconKind.discover,
+                      color: Colors.white,
+                      active: true,
+                      size: 20,
                     ),
                   ),
                   label: context.tr('發現', 'Discover'),
