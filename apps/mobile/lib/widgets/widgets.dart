@@ -9,14 +9,48 @@ import '../theme.dart';
 
 /// The same catalogue item retains its cover across browsing and checkout.
 class CatalogPhoto extends StatelessWidget {
-  const CatalogPhoto({super.key, required this.url, this.height = double.infinity, this.apiBaseUrl});
+  const CatalogPhoto({
+    super.key,
+    required this.url,
+    this.height = double.infinity,
+    this.apiBaseUrl,
+    this.showOutline = true,
+    this.borderRadius,
+  });
   final String url;
   final double height;
   final String? apiBaseUrl;
+  final bool showOutline;
+  final BorderRadius? borderRadius;
+
+  Widget _wrapOutline(Widget child) {
+    if (!showOutline) return child;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: borderRadius,
+                border: Border.all(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  width: 1,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final empty = SizedBox(width: double.infinity, height: height,
+    final empty = SizedBox(
+      width: double.infinity,
+      height: height,
       child: const DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -28,10 +62,18 @@ class CatalogPhoto extends StatelessWidget {
         child: Center(
           child: Icon(Icons.image_outlined, color: CgColors.textSecondary),
         ),
-      ));
+      ),
+    );
     if (url.startsWith('assets/images/')) {
-      return Image.asset(url, width: double.infinity, height: height, fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => empty);
+      return _wrapOutline(
+        Image.asset(
+          url,
+          width: double.infinity,
+          height: height,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => empty,
+        ),
+      );
     }
     final local = url.startsWith('/uploads/') ||
         (publicTrial && ApiClient.isTrialCouponImagePath(url));
@@ -39,8 +81,33 @@ class CatalogPhoto extends StatelessWidget {
       final imageUrl = local
           ? '${(apiBaseUrl ?? ApiClient.configuredBase).replaceFirst(RegExp(r'/$'), '')}$url'
           : url;
-      return Image.network(imageUrl, width: double.infinity, height: height, fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => empty);
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      return _wrapOutline(
+        Image.network(
+          imageUrl,
+          width: double.infinity,
+          height: height,
+          fit: BoxFit.cover,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (wasSynchronouslyLoaded || reduceMotion) {
+              return frame != null ? child : empty;
+            }
+            return Stack(
+              fit: StackFit.passthrough,
+              children: [
+                if (frame == null) empty,
+                AnimatedOpacity(
+                  opacity: frame == null ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: child,
+                ),
+              ],
+            );
+          },
+          errorBuilder: (_, __, ___) => empty,
+        ),
+      );
     }
     return empty;
   }
@@ -55,15 +122,24 @@ class FavoriteGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = Icon(saved ? Icons.favorite : Icons.favorite_border,
-        size: size, color: color);
+    final icon = Icon(
+      saved ? Icons.favorite : Icons.favorite_border,
+      key: ValueKey<bool>(saved),
+      size: size,
+      color: color,
+    );
     if (MediaQuery.disableAnimationsOf(context)) return icon;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: saved ? 1.0 : 0.0, end: saved ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      builder: (_, t, child) =>
-          Transform.scale(scale: 1 + 0.48 * t * (1 - t), child: child),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, anim) => FadeTransition(
+        opacity: anim,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.72, end: 1.0).animate(anim),
+          child: child,
+        ),
+      ),
       child: icon,
     );
   }
@@ -524,12 +600,52 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// Skeleton placeholder with a gloss sweep (shimmer-like, no extra dep).
+/// Tactile press wrapper using `better-motion` exact press scale (0.96 over 150ms).
+class CgPressable extends StatefulWidget {
+  const CgPressable({super.key, required this.child, this.onTap});
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  State<CgPressable> createState() => _CgPressableState();
+}
+
+class _CgPressableState extends State<CgPressable> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = widget.onTap == null;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onTapDown: disabled ? null : (_) => setState(() => _pressed = true),
+      onTapUp: disabled ? null : (_) => setState(() => _pressed = false),
+      onTapCancel: disabled ? null : () => setState(() => _pressed = false),
+      child: AnimatedScale(
+        scale: (!disabled && _pressed && !reduceMotion) ? 0.96 : 1.0,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Skeleton placeholder with a warm editorial gloss sweep.
 class SkeletonBox extends StatefulWidget {
-  const SkeletonBox({super.key, required this.height, this.width});
+  const SkeletonBox({
+    super.key,
+    required this.height,
+    this.width,
+    this.radius = 12,
+  });
 
   final double height;
   final double? width;
+  final double radius;
 
   @override
   State<SkeletonBox> createState() => _SkeletonBoxState();
@@ -539,7 +655,7 @@ class _SkeletonBoxState extends State<SkeletonBox>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: const Duration(milliseconds: 1350),
   )..repeat();
 
   @override
@@ -550,6 +666,16 @@ class _SkeletonBoxState extends State<SkeletonBox>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFE9E6),
+          borderRadius: BorderRadius.circular(widget.radius),
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: _c,
       builder: (_, __) {
@@ -557,17 +683,17 @@ class _SkeletonBoxState extends State<SkeletonBox>
           width: widget.width,
           height: widget.height,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(widget.radius),
             gradient: LinearGradient(
               colors: const [
-                Color(0xFFE8E8E8),
-                Color(0xFFF5F5F5),
-                Color(0xFFE8E8E8),
+                Color(0xFFEFE9E6),
+                Color(0xFFFAF7F5),
+                Color(0xFFEFE9E6),
               ],
               stops: [
-                (_c.value - 0.3).clamp(0.0, 1.0),
+                (_c.value - 0.28).clamp(0.0, 1.0),
                 _c.value,
-                (_c.value + 0.3).clamp(0.0, 1.0),
+                (_c.value + 0.28).clamp(0.0, 1.0),
               ],
             ),
           ),

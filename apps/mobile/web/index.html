@@ -32,6 +32,21 @@
   <link rel="preload" href="main.dart.js" as="script">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
+    @property --arc-start {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+    @property --arc-end {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+    @property --progress-dash-animation {
+      syntax: "*";
+      inherits: false;
+      initial-value: , cg-dash 2.6s ease-in-out infinite;
+    }
     #launch {
       position: fixed;
       inset: 0;
@@ -43,10 +58,11 @@
       text-align: center;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans HK", sans-serif;
       z-index: 9999;
-      transition: opacity 0.22s ease-out;
+      transition: opacity 150ms ease-out, transform 150ms ease-out;
     }
     #launch.is-done {
       opacity: 0;
+      transform: scale(0.99);
       pointer-events: none;
     }
     .launch-card {
@@ -56,29 +72,89 @@
       gap: 14px;
       padding: 24px 32px;
     }
+    .launch-orbit {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      display: grid;
+      place-items: center;
+    }
+    progress.launch-spinner:indeterminate::-webkit-progress-bar,
+    progress.launch-spinner:indeterminate::-webkit-progress-value,
+    progress.launch-spinner:indeterminate::-moz-progress-bar,
+    progress.launch-spinner:indeterminate::slider-fill {
+      display: none;
+      background: none;
+    }
+    progress.launch-spinner:indeterminate {
+      --_from: calc(90deg + var(--arc-start, 0deg));
+      --_to: calc(90deg + var(--arc-end, 158deg));
+      --thickness: 3px;
+      --spinner-color: #ce2e39;
+      --track-color: rgba(206, 46, 57, 0.14);
+      --_used-spinner-duration: 1.45s;
+      position: absolute;
+      inset: 0;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      appearance: none;
+      background: conic-gradient(
+          from var(--_from),
+          var(--spinner-color) calc((var(--_to) - var(--_from)) * 0.72),
+          #f2b749 calc(var(--_to) - var(--_from)),
+          transparent 0
+        )
+        var(--track-color);
+      animation:
+        cg-spin var(--_used-spinner-duration) linear infinite
+        var(--progress-dash-animation, );
+    }
+    @supports (background-clip: border-area) {
+      progress.launch-spinner:indeterminate {
+        background-clip: border-area;
+        border: var(--thickness) solid transparent;
+        background-origin: border-box;
+      }
+    }
+    @supports not (background-clip: border-area) {
+      progress.launch-spinner:indeterminate {
+        --clip-boundary: calc(100% - var(--thickness));
+        -webkit-mask-image: radial-gradient(
+          farthest-side,
+          transparent var(--clip-boundary),
+          #000 var(--clip-boundary)
+        );
+        mask-image: radial-gradient(
+          farthest-side,
+          transparent var(--clip-boundary),
+          #000 var(--clip-boundary)
+        );
+        border: 0;
+      }
+    }
+    @media (forced-colors: active) {
+      progress.launch-spinner:indeterminate {
+        forced-color-adjust: none;
+        --spinner-color: CanvasText;
+        --track-color: Canvas;
+      }
+    }
     .launch-avatar-wrap {
       position: relative;
-      width: 76px;
-      height: 76px;
+      width: 74px;
+      height: 74px;
       border-radius: 50%;
       background: #ffffff;
-      border: 2px solid rgba(247, 212, 122, 0.85);
+      border: 1.5px solid rgba(247, 212, 122, 0.9);
       box-shadow: 0 10px 26px rgba(179, 27, 27, 0.14);
       display: grid;
       place-items: center;
-      animation: cg-float 2.1s ease-in-out infinite;
-    }
-    .launch-avatar-wrap::after {
-      content: "";
-      position: absolute;
-      inset: -6px;
-      border-radius: 50%;
-      border: 2px solid rgba(200, 35, 44, 0.22);
-      animation: cg-pulse 2.1s ease-out infinite;
+      animation: cg-float 2.2s ease-in-out infinite;
     }
     .launch-avatar-wrap img {
-      width: 52px;
-      height: 52px;
+      width: 50px;
+      height: 50px;
       object-fit: contain;
     }
     .launch-title {
@@ -88,7 +164,7 @@
     }
     .launch-bar {
       width: 168px;
-      height: 4px;
+      height: 3.5px;
       border-radius: 999px;
       background: rgba(200, 35, 44, 0.12);
       overflow: hidden;
@@ -98,10 +174,10 @@
       content: "";
       position: absolute;
       inset: 0 auto 0 0;
-      width: 48%;
+      width: 46%;
       border-radius: 999px;
       background: linear-gradient(90deg, #b31b1b, #e24034, #f2b749);
-      animation: cg-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      animation: cg-slide 1.25s cubic-bezier(0.2, 0, 0, 1) infinite;
     }
     .launch-sub {
       font-size: 13px;
@@ -115,25 +191,39 @@
       letter-spacing: normal;
       margin-top: 6px;
     }
+    @keyframes cg-spin {
+      to { rotate: 1turn; }
+    }
+    @keyframes cg-dash {
+      from { --arc-start: 0deg; --arc-end: 8deg; }
+      50% { --arc-start: 100deg; --arc-end: 356deg; }
+      to { --arc-start: 360deg; --arc-end: 368deg; }
+    }
     @keyframes cg-float {
       0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-6px); }
-    }
-    @keyframes cg-pulse {
-      0% { transform: scale(0.96); opacity: 0.7; }
-      70% { transform: scale(1.16); opacity: 0; }
-      100% { transform: scale(1.16); opacity: 0; }
+      50% { transform: translateY(-4px); }
     }
     @keyframes cg-slide {
       0% { transform: translateX(-110%); }
       100% { transform: translateX(230%); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .launch-avatar-wrap, .launch-avatar-wrap::after, .launch-bar::before {
+      progress.launch-spinner:indeterminate {
+        --_used-spinner-duration: 6s;
+        --progress-dash-animation: ;
+        --arc-end: 158deg;
+      }
+      .launch-avatar-wrap, .launch-bar::before {
         animation: none;
       }
       .launch-bar::before {
         width: 100%;
+      }
+      #launch {
+        transition: opacity 150ms ease-out;
+      }
+      #launch.is-done {
+        transform: none;
       }
     }
   </style>
@@ -143,24 +233,35 @@
 <body>
   <div id="launch" role="status" aria-live="polite">
     <div class="launch-card">
-      <div class="launch-avatar-wrap">
-        <img src="assets/assets/images/img_logo_cropped.png" alt="Coupon GO!">
+      <div class="launch-orbit">
+        <progress class="launch-spinner" aria-label="正在載入香港本地優惠"></progress>
+        <div class="launch-avatar-wrap">
+          <img src="assets/assets/images/img_logo_cropped.png" alt="Coupon GO!">
+        </div>
       </div>
       <div class="launch-title">Coupon GO!</div>
       <div class="launch-bar" aria-hidden="true"></div>
-      <div class="launch-sub">正在載入香港本地優惠…</div>
+      <div class="launch-sub" id="launch-sub">正在連線香港商圈優惠…</div>
       <noscript><small>請啟用 JavaScript 以開啟網頁版。</small></noscript>
     </div>
   </div>
   <script>
     const launch = document.getElementById('launch');
+    const launchSub = document.getElementById('launch-sub');
+    const stageTimer = setTimeout(() => {
+      if (launch.isConnected && launchSub) {
+        launchSub.textContent = '正在載入精選套餐與卡包…';
+      }
+    }, 1600);
     window.addEventListener('flutter-first-frame', () => {
+      clearTimeout(stageTimer);
       launch.classList.add('is-done');
-      setTimeout(() => launch.remove(), 240);
+      setTimeout(() => launch.remove(), 170);
     }, {once: true});
     window.addEventListener('error', event => {
       if (event.target instanceof HTMLScriptElement && launch.isConnected &&
           !launch.querySelector('a')) {
+        clearTimeout(stageTimer);
         const retry = document.createElement('a');
         retry.href = location.href;
         retry.textContent = '未能載入，重新整理';

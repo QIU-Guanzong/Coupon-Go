@@ -388,28 +388,38 @@ class SplashScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 76,
-                height: 76,
+                width: 92,
+                height: 92,
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: Colors.white,
                   shape: BoxShape.circle,
                   border: Border.all(
-                      color: const Color(0xFFF7D47A).withValues(alpha: 0.85),
-                      width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFB31B1B).withValues(alpha: 0.14),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
+                    color: const Color(0xFFCE2E39).withValues(alpha: 0.20),
+                    width: 2.5,
+                  ),
                 ),
-                padding: const EdgeInsets.all(10),
-                child: Image.asset(
-                  'assets/images/img_logo_cropped.png',
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.pets,
-                      color: CgColors.primary, size: 36),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: const Color(0xFFF7D47A).withValues(alpha: 0.9),
+                        width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFB31B1B).withValues(alpha: 0.14),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(10),
+                  child: Image.asset(
+                    'assets/images/img_logo_cropped.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Icon(Icons.pets_rounded,
+                        color: CgColors.primary, size: 36),
+                  ),
                 ),
               ),
               const SizedBox(height: 14),

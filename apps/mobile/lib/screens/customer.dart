@@ -583,15 +583,55 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: homeMaxWidth),
-                  child: const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Column(children: [
-                      SkeletonBox(height: 120),
-                      SizedBox(height: 12),
-                      SkeletonBox(height: 180),
-                      SizedBox(height: 12),
-                      SkeletonBox(height: 180),
-                    ]),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: List.generate(
+                            5,
+                            (_) => const Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SkeletonBox(height: 48, width: 48, radius: 16),
+                                SizedBox(height: 6),
+                                SkeletonBox(height: 11, width: 42, radius: 6),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const SkeletonBox(height: 118, radius: 18),
+                        const SizedBox(height: 14),
+                        const Row(
+                          children: [
+                            SkeletonBox(height: 32, width: 84, radius: 16),
+                            SizedBox(width: 8),
+                            SkeletonBox(height: 32, width: 64, radius: 16),
+                            SizedBox(width: 8),
+                            SkeletonBox(height: 32, width: 64, radius: 16),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        const Row(
+                          children: [
+                            Expanded(child: SkeletonBox(height: 172, radius: 16)),
+                            SizedBox(width: 12),
+                            Expanded(child: SkeletonBox(height: 172, radius: 16)),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        const Row(
+                          children: [
+                            Expanded(child: SkeletonBox(height: 172, radius: 16)),
+                            SizedBox(width: 12),
+                            Expanded(child: SkeletonBox(height: 172, radius: 16)),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -766,32 +806,32 @@ class _HomeScreenState extends State<HomeScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
                         _HomeQuickAction(
-                          icon: Icons.pets,
+                          icon: Icons.pets_rounded,
                           label: context.tr('印花卡', 'Stamps'),
                           highlight: true,
                           onTap: () =>
                               Navigator.of(context).pushNamed('/stamps'),
                         ),
                         _HomeQuickAction(
-                          icon: Icons.card_giftcard,
+                          icon: Icons.local_fire_department_rounded,
                           label: context.tr('最多人搶', 'Trending'),
                           onTap: _openPackageList,
                         ),
                         _HomeQuickAction(
-                          icon: Icons.storefront_outlined,
+                          icon: Icons.storefront_rounded,
                           label: context.tr('常用商戶', 'Shops'),
                           onTap: () =>
                               Navigator.of(context).pushNamed('/nearby'),
                         ),
                         _HomeQuickAction(
-                          icon: Icons.monetization_on,
+                          icon: Icons.monetization_on_rounded,
                           label: context.tr('Q Point 商城', 'Q Mall'),
                           highlight: true,
                           onTap: () =>
                               Navigator.of(context).pushNamed('/points-mall'),
                         ),
                         _HomeQuickAction(
-                          icon: Icons.access_time,
+                          icon: Icons.bolt_rounded,
                           label: context.tr('限時搶購', 'Limited'),
                           onTap: widget.onOpenLimited,
                         ),
@@ -821,7 +861,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 heightFactor: 1.0,
                                 child: CatalogPhoto(
                                     url:
-                                        'assets/images/mvp-offer-nigiri-selection.jpg'),
+                                        'assets/images/mvp-offer-nigiri-selection.jpg',
+                                    showOutline: false),
                               ),
                             ),
                             Positioned.fill(
@@ -1284,12 +1325,12 @@ class _HomeQuickActionState extends State<_HomeQuickAction> {
       onTapUp: (_) => setState(() => _pressed = false),
       onTapCancel: () => setState(() => _pressed = false),
       child: AnimatedScale(
-        scale: _pressed ? 0.93 : 1.0,
-        duration: const Duration(milliseconds: 130),
+        scale: _pressed ? 0.96 : 1.0,
+        duration: const Duration(milliseconds: 150),
         curve: Curves.easeOut,
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           child: SizedBox(
             width: 68,
             child: Column(
@@ -1299,15 +1340,31 @@ class _HomeQuickActionState extends State<_HomeQuickAction> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: widget.highlight
-                        ? CgColors.primary
-                        : const Color(0xFFFFF3F1),
-                    borderRadius: BorderRadius.circular(15),
+                    gradient: widget.highlight
+                        ? const LinearGradient(
+                            colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
+                        : const LinearGradient(
+                            colors: [Color(0xFFFFF8F6), Color(0xFFFFECE8)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: widget.highlight
+                          ? const Color(0x66F7D47A)
+                          : const Color(0xFFF2D6D1),
+                      width: 1,
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                        color: widget.highlight
+                            ? CgColors.primary.withValues(alpha: 0.18)
+                            : Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
