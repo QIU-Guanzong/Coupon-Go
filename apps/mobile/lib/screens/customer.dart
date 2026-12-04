@@ -807,6 +807,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         _HomeQuickAction(
                           icon: Icons.pets_rounded,
+                          assetImage: 'assets/images/v4_icon_stamps.png',
                           label: context.tr('印花卡', 'Stamps'),
                           highlight: true,
                           onTap: () =>
@@ -814,17 +815,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         _HomeQuickAction(
                           icon: Icons.local_fire_department_rounded,
+                          assetImage: 'assets/images/v4_icon_trending.png',
                           label: context.tr('最多人搶', 'Trending'),
                           onTap: _openPackageList,
                         ),
                         _HomeQuickAction(
                           icon: Icons.storefront_rounded,
+                          assetImage: 'assets/images/v4_icon_shops.png',
                           label: context.tr('常用商戶', 'Shops'),
                           onTap: () =>
                               Navigator.of(context).pushNamed('/nearby'),
                         ),
                         _HomeQuickAction(
                           icon: Icons.monetization_on_rounded,
+                          assetImage: 'assets/images/v4_icon_mall.png',
                           label: context.tr('Q Point 商城', 'Q Mall'),
                           highlight: true,
                           onTap: () =>
@@ -832,111 +836,78 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         _HomeQuickAction(
                           icon: Icons.bolt_rounded,
+                          assetImage: 'assets/images/v4_icon_limited.png',
                           label: context.tr('限時搶購', 'Limited'),
                           onTap: widget.onOpenLimited,
                         ),
                       ],
                     ),
                   ),
-                  // 精選優惠橫幅
+                  // V4.0 三頁互動主題輪播橫幅 + 港式消費保障條
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                    child: InkWell(
-                      onTap: _openPackageList,
-                      borderRadius: BorderRadius.circular(18),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 118),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF7E1111),
-                          borderRadius: BorderRadius.circular(18),
+                    child: _HomeHeroCarousel(
+                      slides: [
+                        _HeroSlide(
+                          kicker: context.tr('精選餐飲優惠', 'Featured Dining'),
+                          title: context.tr('領券即減 \$50', 'Save \$50 instantly'),
+                          cta: context.tr('立即領取 >', 'Claim now >'),
+                          image: 'assets/images/mvp-offer-nigiri-selection.jpg',
+                          onTap: _openPackageList,
                         ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Stack(
-                          alignment: Alignment.centerLeft,
-                          children: [
-                            const Positioned.fill(
-                              child: FractionallySizedBox(
-                                alignment: Alignment.centerRight,
-                                widthFactor: 0.72,
-                                heightFactor: 1.0,
-                                child: CatalogPhoto(
-                                    url:
-                                        'assets/images/mvp-offer-nigiri-selection.jpg',
-                                    showOutline: false),
+                        _HeroSlide(
+                          kicker: context.tr('港式點心早午茶', 'Artisanal Dim Sum'),
+                          title: context.tr('雙人套餐低至 68 折', 'Dim sum sets from 32% off'),
+                          cta: context.tr('逛雙人餐 >', 'For 2 >'),
+                          image: 'assets/images/v4_hero_dimsum.jpg',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PackageListScreen(
+                                api: widget.api,
+                                initialParty: 2,
                               ),
                             ),
-                            Positioned.fill(
-                                child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    const Color(0xFF7E1111),
-                                    const Color(0xFF9E1818)
-                                        .withValues(alpha: 0.94),
-                                    const Color(0xFF9E1818)
-                                        .withValues(alpha: 0.40),
-                                    Colors.transparent,
-                                  ],
-                                  stops: const [0.0, 0.34, 0.62, 1.0],
-                                  begin: Alignment.centerLeft,
-                                  end: Alignment.centerRight,
-                                ),
-                              ),
-                            )),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 18, vertical: 12),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 260),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        context.tr(
-                                            '精選餐飲優惠', 'Featured Dining'),
-                                        style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 12),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        context.tr(
-                                            '領券即減 \$50', 'Save \$50 instantly'),
-                                        style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.w800),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 12, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF6E3B4),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          context.tr('立即領取 >', 'Claim now >'),
-                                          style: const TextStyle(
-                                              color: Color(0xFF5A2E00),
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
+                        _HeroSlide(
+                          kicker: context.tr('銅鑼灣和牛火鍋', 'Wagyu Hotpot'),
+                          title: context.tr('限時砍價底價搶', 'Bargain down to bottom'),
+                          cta: context.tr('去砍一刀 >', 'Bargain now >'),
+                          image: 'assets/images/v4_hero_hotpot.jpg',
+                          onTap: _openBargainList,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF9F6),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFF1E3DF)),
+                      ),
+                      child: Wrap(
+                        spacing: 14,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _HomeTrustChip(
+                            icon: Icons.verified_rounded,
+                            label: context.tr('免預約即領即用', 'Instant redeem'),
+                          ),
+                          _HomeTrustChip(
+                            icon: Icons.directions_subway_rounded,
+                            label: context.tr('港鐵沿線覆蓋', 'MTR nearby'),
+                          ),
+                          _HomeTrustChip(
+                            icon: Icons.autorenew_rounded,
+                            label: context.tr('過期自動退保障', 'Auto-refund'),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -966,6 +937,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       title: _area == '全部地區'
                           ? context.tr('熱門優惠', 'Popular offers')
                           : context.tr('區內優惠', 'Offers in this region'),
+                      badgeText: (!_areaPending && areaCoupons.isNotEmpty)
+                          ? context.tr('${areaCoupons.length} 款可領',
+                              '${areaCoupons.length} offers')
+                          : null,
                       onViewAll: _openPackageList),
                   if (_areaPending)
                     const Padding(
@@ -1298,18 +1273,360 @@ String _fmtHomePoints(int v) {
   return s.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 }
 
+class _HeroSlide {
+  const _HeroSlide({
+    required this.kicker,
+    required this.title,
+    required this.cta,
+    required this.image,
+    required this.onTap,
+  });
+
+  final String kicker;
+  final String title;
+  final String cta;
+  final String image;
+  final VoidCallback onTap;
+}
+
+class _HomeHeroCarousel extends StatefulWidget {
+  const _HomeHeroCarousel({required this.slides});
+
+  final List<_HeroSlide> slides;
+
+  @override
+  State<_HomeHeroCarousel> createState() => _HomeHeroCarouselState();
+}
+
+class _HomeHeroCarouselState extends State<_HomeHeroCarousel> {
+  final PageController _controller = PageController();
+  Timer? _autoTimer;
+  int _index = 0;
+  bool _hovered = false;
+  bool _pointerDown = false;
+  bool _focused = false;
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = MediaQuery.disableAnimationsOf(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      _syncTimer();
+    } else if (_autoTimer == null && !_reduceMotion && widget.slides.length > 1) {
+      _syncTimer();
+    }
+  }
+
+  void _syncTimer() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    if (_reduceMotion ||
+        widget.slides.length <= 1 ||
+        _hovered ||
+        _pointerDown ||
+        _focused) {
+      return;
+    }
+    _autoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final next = (_index + 1) % widget.slides.length;
+      _controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _goTo(int target) {
+    if (!mounted || !_controller.hasClients || widget.slides.isEmpty) return;
+    final wrapped = (target + widget.slides.length) % widget.slides.length;
+    setState(() => _index = wrapped);
+    if (_reduceMotion) {
+      _controller.jumpToPage(wrapped);
+    } else {
+      _controller.animateToPage(
+        wrapped,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.slides.isEmpty) return const SizedBox.shrink();
+    return Focus(
+      onFocusChange: (f) {
+        _focused = f;
+        _syncTimer();
+      },
+      child: MouseRegion(
+        onEnter: (_) {
+          _hovered = true;
+          _syncTimer();
+        },
+        onExit: (_) {
+          _hovered = false;
+          _syncTimer();
+        },
+        child: Listener(
+          onPointerDown: (_) {
+            _pointerDown = true;
+            _syncTimer();
+          },
+          onPointerUp: (_) {
+            _pointerDown = false;
+            _syncTimer();
+          },
+          onPointerCancel: (_) {
+            _pointerDown = false;
+            _syncTimer();
+          },
+          child: LayoutBuilder(builder: (context, constraints) {
+            final showArrows =
+                constraints.maxWidth >= 560 && widget.slides.length > 1;
+            return Container(
+              height: 138,
+              decoration: BoxDecoration(
+                color: const Color(0xFF7E1111),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0x33F7D47A)),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF7E1111).withValues(alpha: 0.16),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  PageView.builder(
+                    controller: _controller,
+                    itemCount: widget.slides.length,
+                    onPageChanged: (i) => setState(() => _index = i),
+                    itemBuilder: (context, i) {
+                      final slide = widget.slides[i];
+                      return InkWell(
+                        onTap: slide.onTap,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            FractionallySizedBox(
+                              alignment: Alignment.centerRight,
+                              widthFactor: 0.72,
+                              heightFactor: 1.0,
+                              child: CatalogPhoto(
+                                  url: slide.image, showOutline: false),
+                            ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    const Color(0xFF7E1111),
+                                    const Color(0xFF9E1818)
+                                        .withValues(alpha: 0.94),
+                                    const Color(0xFF9E1818)
+                                        .withValues(alpha: 0.36),
+                                    Colors.transparent,
+                                  ],
+                                  stops: const [0.0, 0.34, 0.64, 1.0],
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 270),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        slide.kicker,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Color(0xFFFFE5B4),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        slide.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 4.5),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF6E3B4),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          slide.cta,
+                                          style: const TextStyle(
+                                              color: Color(0xFF5A2E00),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  if (showArrows) ...[
+                    Positioned(
+                      right: 52,
+                      top: 10,
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.32),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: IconButton(
+                          constraints:
+                              const BoxConstraints.tightFor(width: 30, height: 30),
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          color: Colors.white,
+                          tooltip: context.tr('上一張', 'Previous slide'),
+                          onPressed: () => _goTo(_index - 1),
+                          icon: const Icon(Icons.chevron_left_rounded),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 14,
+                      top: 10,
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.32),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: IconButton(
+                          constraints:
+                              const BoxConstraints.tightFor(width: 30, height: 30),
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          color: Colors.white,
+                          tooltip: context.tr('下一張', 'Next slide'),
+                          onPressed: () => _goTo(_index + 1),
+                          icon: const Icon(Icons.chevron_right_rounded),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (widget.slides.length > 1)
+                    Positioned(
+                      right: 14,
+                      bottom: 11,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < widget.slides.length; i++)
+                            Semantics(
+                              button: true,
+                              label: context.tr('第 ${i + 1} 張優惠', 'Slide ${i + 1}'),
+                              child: GestureDetector(
+                                onTap: () => _goTo(i),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeOut,
+                                  width: i == _index ? 18 : 7,
+                                  height: 7,
+                                  margin: const EdgeInsets.only(left: 5),
+                                  decoration: BoxDecoration(
+                                    color: i == _index
+                                        ? const Color(0xFFF7D47A)
+                                        : Colors.white.withValues(alpha: 0.55),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeTrustChip extends StatelessWidget {
+  const _HomeTrustChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: const Color(0xFF176836)),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF4A3B39),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _HomeQuickAction extends StatefulWidget {
   const _HomeQuickAction({
     required this.icon,
     required this.label,
     required this.onTap,
     this.highlight = false,
+    this.assetImage,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool highlight;
+  final String? assetImage;
 
   @override
   State<_HomeQuickAction> createState() => _HomeQuickActionState();
@@ -1317,76 +1634,125 @@ class _HomeQuickAction extends StatefulWidget {
 
 class _HomeQuickActionState extends State<_HomeQuickAction> {
   bool _pressed = false;
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
-        child: InkWell(
-          onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
-            width: 68,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    gradient: widget.highlight
-                        ? const LinearGradient(
-                            colors: [Color(0xFFD93440), Color(0xFFB3222D)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          )
-                        : const LinearGradient(
-                            colors: [Color(0xFFFFF8F6), Color(0xFFFFECE8)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final fallbackBadge = Icon(
+      widget.icon,
+      color: widget.highlight ? Colors.white : CgColors.primary,
+      size: 24,
+    );
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+          transform: Matrix4.translationValues(
+            0,
+            (_hovered && !_pressed && !reduceMotion) ? -2.0 : 0.0,
+            0,
+          ),
+          child: AnimatedScale(
+            scale: (_pressed && !reduceMotion) ? 0.96 : 1.0,
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOut,
+            child: InkWell(
+              onTap: widget.onTap,
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(
+                width: 68,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      padding: widget.assetImage != null
+                          ? const EdgeInsets.all(2)
+                          : EdgeInsets.zero,
+                      decoration: BoxDecoration(
+                        gradient: widget.assetImage != null
+                            ? const LinearGradient(
+                                colors: [Color(0xFFFFFFFF), Color(0xFFFFF5F2)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              )
+                            : (widget.highlight
+                                ? const LinearGradient(
+                                    colors: [
+                                      Color(0xFFD93440),
+                                      Color(0xFFB3222D)
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  )
+                                : const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFFF8F6),
+                                      Color(0xFFFFECE8)
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  )),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: _hovered
+                              ? const Color(0xFFE0B4AC)
+                              : (widget.highlight
+                                  ? const Color(0x80F7D47A)
+                                  : const Color(0xFFF0DFDB)),
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _hovered
+                                ? const Color(0xFFB31B1B)
+                                    .withValues(alpha: 0.14)
+                                : (widget.highlight
+                                    ? CgColors.primary.withValues(alpha: 0.12)
+                                    : Colors.black.withValues(alpha: 0.05)),
+                            blurRadius: _hovered ? 12 : 8,
+                            offset: Offset(0, _hovered ? 4 : 3),
                           ),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: widget.highlight
-                          ? const Color(0x66F7D47A)
-                          : const Color(0xFFF2D6D1),
-                      width: 1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: widget.highlight
-                            ? CgColors.primary.withValues(alpha: 0.18)
-                            : Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: Icon(
-                    widget.icon,
-                    color: widget.highlight ? Colors.white : CgColors.primary,
-                    size: 24,
-                  ),
+                      child: widget.assetImage != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(13),
+                              child: Image.asset(
+                                widget.assetImage!,
+                                width: 46,
+                                height: 46,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    Center(child: fallbackBadge),
+                              ),
+                            )
+                          : fallbackBadge,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: CgColors.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  widget.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: CgColors.textPrimary,
               ),
-            ),
-              ],
             ),
           ),
         ),

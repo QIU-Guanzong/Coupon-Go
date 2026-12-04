@@ -16,6 +16,8 @@ class CgColors {
   static const vendorDark = Color(0xFF26221C);
   static const pageBg = Color(0xFFF5F5F6);
   static const cardBorder = Color(0xFFE0E0E0);
+  static const warmBorder = Color(0xFFEDE2DF);
+  static const warmSurface = Color(0xFFFFFBF9);
   static const textPrimary = Color(0xFF1A1A1A);
   static const textSecondary = Color(0xFF737373);
   static const success = Color(0xFF1E9E5A);

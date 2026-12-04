@@ -382,8 +382,22 @@ class SplashScreen extends StatelessWidget {
         ),
       ),
       child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 268, maxWidth: 320),
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.fromLTRB(32, 28, 32, 24),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: CgColors.warmBorder),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFB31B1B).withValues(alpha: 0.08),
+                blurRadius: 36,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -435,6 +449,16 @@ class SplashScreen extends StatelessWidget {
                   letterSpacing: -0.6,
                 ),
               ),
+              const SizedBox(height: 4),
+              const Text(
+                '香港本地飲食及生活優惠通行證',
+                style: TextStyle(
+                  inherit: false,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF8B7471),
+                ),
+              ),
               const SizedBox(height: 14),
               SizedBox(
                 width: 168,
@@ -456,8 +480,8 @@ class SplashScreen extends StatelessWidget {
                 style: TextStyle(
                   inherit: false,
                   fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF7C6765),
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF5D4A48),
                 ),
               ),
             ],

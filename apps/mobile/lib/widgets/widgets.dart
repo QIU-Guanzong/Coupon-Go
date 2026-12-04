@@ -298,8 +298,16 @@ class OfferCardSummary extends StatelessWidget {
 }
 
 class CouponCard extends StatelessWidget {
-  const CouponCard({super.key, required this.coupon, this.onTap, this.onFavorite,
-    this.isFavorite, this.compact = false, this.branchName});
+  const CouponCard({
+    super.key,
+    required this.coupon,
+    this.onTap,
+    this.onFavorite,
+    this.isFavorite,
+    this.compact = false,
+    this.branchName,
+    this.heroTag,
+  });
 
   final Coupon coupon;
   final VoidCallback? onTap;
@@ -307,6 +315,7 @@ class CouponCard extends StatelessWidget {
   final bool? isFavorite;
   final bool compact;
   final String? branchName;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -362,187 +371,212 @@ class CouponCard extends StatelessWidget {
           )
         : null;
 
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: CgHoverSurface(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFEDE2DF)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: compact
-            ? Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox.square(
-                        dimension: 90,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            CatalogPhoto(url: coupon.image),
-                            if (lowStockBadge != null)
-                              Positioned(
-                                left: 5,
-                                bottom: 5,
-                                child: lowStockBadge,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: summary),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 7),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: [
-                          BoxShadow(
-                            color: CgColors.primary.withValues(alpha: 0.22),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: CgColors.warmBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: compact
+                ? Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox.square(
+                            dimension: 90,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                heroTag == null
+                                    ? CatalogPhoto(url: coupon.image)
+                                    : Hero(
+                                        tag: heroTag!,
+                                        child: CatalogPhoto(url: coupon.image),
+                                      ),
+                                if (lowStockBadge != null)
+                                  Positioned(
+                                    left: 5,
+                                    bottom: 5,
+                                    child: lowStockBadge,
+                                  ),
+                              ],
+                            ),
                           ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(child: summary),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: [
+                              BoxShadow(
+                                color: CgColors.primary.withValues(alpha: 0.22),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            coupon.isPaid
+                                ? context.tr('購買', 'Buy')
+                                : context.tr('領取', 'Collect'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        children: [
+                          AspectRatio(
+                            aspectRatio: 16 / 9,
+                            child: heroTag == null
+                                ? CatalogPhoto(url: coupon.image)
+                                : Hero(
+                                    tag: heroTag!,
+                                    child: CatalogPhoto(url: coupon.image),
+                                  ),
+                          ),
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.black.withValues(alpha: 0.18),
+                                    ],
+                                    stops: const [0.65, 1.0],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (lowStockBadge != null)
+                            Positioned(
+                              left: 8,
+                              bottom: 7,
+                              child: lowStockBadge,
+                            ),
+                          if (onFavorite != null)
+                            Positioned(
+                              right: 6,
+                              top: 6,
+                              child: IconButton(
+                                onPressed: onFavorite,
+                                tooltip: favorite
+                                    ? context.tr('取消收藏', 'Remove from favorites')
+                                    : context.tr('加入收藏', 'Add to favorites'),
+                                style: IconButton.styleFrom(
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.92),
+                                  minimumSize: const Size(38, 38),
+                                  padding: EdgeInsets.zero,
+                                ),
+                                icon: FavoriteGlyph(
+                                    saved: favorite,
+                                    size: 18,
+                                    color: CgColors.primary),
+                              ),
+                            ),
                         ],
                       ),
-                      child: Text(
-                        coupon.isPaid
-                            ? context.tr('購買', 'Buy')
-                            : context.tr('領取', 'Collect'),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(11, 9, 11, 0),
+                        child: summary,
                       ),
-                    ),
-                  ],
-                ),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Stack(
-                    children: [
-                      AspectRatio(
-                        aspectRatio: 16 / 9,
-                        child: CatalogPhoto(url: coupon.image),
-                      ),
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Colors.black.withValues(alpha: 0.18),
-                                ],
-                                stops: const [0.65, 1.0],
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: CgColors.primary.withValues(alpha: 0.18),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
                               ),
-                            ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  coupon.isPaid
+                                      ? context.tr('購買', 'Buy')
+                                      : context.tr('領取', 'Collect'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.chevron_right,
+                                  size: 14, color: Colors.white),
+                            ],
                           ),
                         ),
                       ),
-                      if (lowStockBadge != null)
-                        Positioned(
-                          left: 8,
-                          bottom: 7,
-                          child: lowStockBadge,
-                        ),
-                      if (onFavorite != null)
-                        Positioned(
-                          right: 6,
-                          top: 6,
-                          child: IconButton(
-                            onPressed: onFavorite,
-                            tooltip: favorite
-                                ? context.tr('取消收藏', 'Remove from favorites')
-                                : context.tr('加入收藏', 'Add to favorites'),
-                            style: IconButton.styleFrom(
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.92),
-                              minimumSize: const Size(38, 38),
-                              padding: EdgeInsets.zero,
-                            ),
-                            icon: FavoriteGlyph(saved: favorite,
-                                size: 18, color: CgColors.primary),
-                          ),
-                        ),
                     ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(11, 9, 11, 0),
-                    child: summary,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: CgColors.primary.withValues(alpha: 0.18),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              coupon.isPaid
-                                  ? context.tr('購買', 'Buy')
-                                  : context.tr('領取', 'Collect'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          const Icon(Icons.chevron_right,
-                              size: 14, color: Colors.white),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          ),
+        ),
       ),
     );
   }
 }
 
 class SectionHeader extends StatelessWidget {
-  const SectionHeader({super.key, required this.title, this.onViewAll});
+  const SectionHeader({
+    super.key,
+    required this.title,
+    this.onViewAll,
+    this.badgeText,
+  });
 
   final String title;
   final VoidCallback? onViewAll;
+  final String? badgeText;
 
   @override
   Widget build(BuildContext context) {
@@ -564,14 +598,41 @@ class SectionHeader extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.2),
+                  ),
+                ),
+                if (badgeText != null && badgeText!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFECEA),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFF3C6C0)),
+                    ),
+                    child: Text(
+                      badgeText!,
+                      style: const TextStyle(
+                        color: CgColors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           if (onViewAll != null)
@@ -594,6 +655,160 @@ class SectionHeader extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Desktop pointer-hover lift (`better-ui` hover-only gating + `better-motion` 150ms easeOut).
+class CgHoverSurface extends StatefulWidget {
+  const CgHoverSurface({
+    super.key,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(16)),
+  });
+
+  final Widget child;
+  final BorderRadius borderRadius;
+
+  @override
+  State<CgHoverSurface> createState() => _CgHoverSurfaceState();
+}
+
+class _CgHoverSurfaceState extends State<CgHoverSurface> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        transform: Matrix4.translationValues(
+          0,
+          (_hovered && !reduceMotion) ? -2.0 : 0.0,
+          0,
+        ),
+        decoration: BoxDecoration(
+          borderRadius: widget.borderRadius,
+          boxShadow: _hovered
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFFB31B1B).withValues(alpha: 0.10),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : const [],
+        ),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Compact crimson-gold orbiting loader around the brand mascot (`RepaintBoundary` isolated).
+class CgBrandLoader extends StatefulWidget {
+  const CgBrandLoader({super.key, this.size = 44, this.label});
+
+  final double size;
+  final String? label;
+
+  @override
+  State<CgBrandLoader> createState() => _CgBrandLoaderState();
+}
+
+class _CgBrandLoaderState extends State<CgBrandLoader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final ring = SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (reduceMotion)
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: CgColors.primary.withValues(alpha: 0.35),
+                  width: 2.5,
+                ),
+              ),
+            )
+          else
+            RotationTransition(
+              turns: _c,
+              child: Container(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: SweepGradient(
+                    colors: [
+                      Color(0x00CE2E39),
+                      Color(0xFFCE2E39),
+                      Color(0xFFF2B749),
+                      Color(0x00CE2E39),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          Container(
+            width: widget.size - 6,
+            height: widget.size - 6,
+            padding: EdgeInsets.all(widget.size * 0.14),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: Image.asset(
+              'assets/images/img_logo_cropped.png',
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(
+                Icons.pets_rounded,
+                color: CgColors.primary,
+                size: 18,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return RepaintBoundary(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ring,
+          if (widget.label != null && widget.label!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              widget.label!,
+              style: const TextStyle(
+                color: CgColors.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -667,38 +882,42 @@ class _SkeletonBoxState extends State<SkeletonBox>
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) {
-      return Container(
-        width: widget.width,
-        height: widget.height,
-        decoration: BoxDecoration(
-          color: const Color(0xFFEFE9E6),
-          borderRadius: BorderRadius.circular(widget.radius),
-        ),
-      );
-    }
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (_, __) {
-        return Container(
+      return RepaintBoundary(
+        child: Container(
           width: widget.width,
           height: widget.height,
           decoration: BoxDecoration(
+            color: const Color(0xFFEFE9E6),
             borderRadius: BorderRadius.circular(widget.radius),
-            gradient: LinearGradient(
-              colors: const [
-                Color(0xFFEFE9E6),
-                Color(0xFFFAF7F5),
-                Color(0xFFEFE9E6),
-              ],
-              stops: [
-                (_c.value - 0.28).clamp(0.0, 1.0),
-                _c.value,
-                (_c.value + 0.28).clamp(0.0, 1.0),
-              ],
-            ),
           ),
-        );
-      },
+        ),
+      );
+    }
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) {
+          return Container(
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.radius),
+              gradient: LinearGradient(
+                colors: const [
+                  Color(0xFFEFE9E6),
+                  Color(0xFFFAF7F5),
+                  Color(0xFFEFE9E6),
+                ],
+                stops: [
+                  (_c.value - 0.28).clamp(0.0, 1.0),
+                  _c.value,
+                  (_c.value + 0.28).clamp(0.0, 1.0),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
