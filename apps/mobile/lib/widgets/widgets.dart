@@ -1078,6 +1078,7 @@ class MtrAvailableNowBar extends StatelessWidget {
     required this.selectedStation,
     required this.onSelectStation,
     this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    this.fadeColor = CgColors.pageBg,
   });
 
   final bool availableNowOnly;
@@ -1085,6 +1086,7 @@ class MtrAvailableNowBar extends StatelessWidget {
   final String? selectedStation;
   final ValueChanged<String?> onSelectStation;
   final EdgeInsetsGeometry padding;
+  final Color fadeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1092,29 +1094,54 @@ class MtrAvailableNowBar extends StatelessWidget {
       padding: padding,
       child: SizedBox(
         height: 34,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
+        child: Stack(
           children: [
-            _QuickFilterPill(
-              icon: Icons.schedule_rounded,
-              label: context.tr('現在可用', 'Available now'),
-              active: availableNowOnly,
-              activeBg: const Color(0xFFE5F4E9),
-              activeBorder: const Color(0xFFA9DBB9),
-              activeFg: const Color(0xFF176836),
-              onTap: () => onToggleAvailableNow(!availableNowOnly),
+            ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 18),
+              children: [
+                _QuickFilterPill(
+                  icon: Icons.schedule_rounded,
+                  label: context.tr('現在可用', 'Available now'),
+                  active: availableNowOnly,
+                  activeBg: const Color(0xFFE5F4E9),
+                  activeBorder: const Color(0xFFA9DBB9),
+                  activeFg: const Color(0xFF176836),
+                  onTap: () => onToggleAvailableNow(!availableNowOnly),
+                ),
+                const SizedBox(width: 8),
+                for (final station in kHotMtrStations) ...[
+                  _QuickFilterPill(
+                    icon: Icons.directions_subway_rounded,
+                    label: station,
+                    active: selectedStation == station,
+                    onTap: () => onSelectStation(
+                        selectedStation == station ? null : station),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+              ],
             ),
-            const SizedBox(width: 8),
-            for (final station in kHotMtrStations) ...[
-              _QuickFilterPill(
-                icon: Icons.directions_subway_rounded,
-                label: station,
-                active: selectedStation == station,
-                onTap: () =>
-                    onSelectStation(selectedStation == station ? null : station),
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 22,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        fadeColor.withValues(alpha: 0),
+                        fadeColor,
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(width: 7),
-            ],
+            ),
           ],
         ),
       ),

@@ -375,7 +375,6 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
               _pendingStatus(coupon) == _couponStatus,
         )
         .toList();
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         leading: widget.onOpenMenu == null
@@ -636,79 +635,147 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
               if (_allows('can_manage_coupons'))
                 ...shownCoupons.take(6).map((c) {
                   final status = _pendingStatus(c) ?? c.status;
+                  final lowStock =
+                      status == 'active' && c.remaining > 0 && c.remaining <= 5;
                   final actions = _canChangeCoupon(c)
                       ? VendorCouponAction.forManagementStatus(status)
                       : const <VendorCouponAction>[];
-                  return Card(
-                    margin: const EdgeInsets.only(top: CgTheme.space8),
-                    child: ListTile(
-                        onTap: c.id <= 0 ? null : () async {
-                          await Navigator.of(context).pushNamed('/vendor/coupons/${c.id}');
-                          if (mounted) await _refresh();
-                        },
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: CgTheme.pageInset),
-                      leading: Icon(
-                        Icons.local_offer_outlined,
-                        color: colors.primary,
-                      ),
-                      title: Text(c.name),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (status.isNotEmpty)
-                            MerchantStatusPill(
-                              labelKey:
-                                  ValueKey('vendor-coupon-status-${c.id}'),
-                              label: _statusLabel(context, status),
-                              active: status == 'active',
-                              listingStatus: status,
-                            ),
-                          Text(
-                            context.tr(
-                              '剩餘 ${c.remaining} · 已核銷 ${c.usedCount ?? '—'}',
-                              '${c.remaining} left · ${c.usedCount ?? '—'} redeemed',
-                            ),
+                  return RepaintBoundary(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: CgTheme.space8),
+                      child: CgHoverSurface(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          elevation: 0,
+                          color: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side:
+                                const BorderSide(color: CgColors.vendorBorder),
                           ),
-                        ],
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: context.tr(
-                              '編輯適用分店',
-                              'Edit eligible branches',
-                            ),
-                            icon: const Icon(Icons.storefront_outlined),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => CouponBranchEditScreen(
-                                  api: widget.api,
-                                  couponId: c.id,
-                                  shopId: c.shopId,
-                                  couponName: c.name,
-                                ),
+                          child: ListTile(
+                            onTap: c.id <= 0
+                                ? null
+                                : () async {
+                                    await Navigator.of(context)
+                                        .pushNamed('/vendor/coupons/${c.id}');
+                                    if (mounted) await _refresh();
+                                  },
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: CgTheme.pageInset, vertical: 2),
+                            leading: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF4DC),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.local_offer_outlined,
+                                color: CgColors.vendorLink,
+                                size: 19,
                               ),
                             ),
-                          ),
-                          if (actions.isNotEmpty)
-                            PopupMenuButton<VendorCouponAction>(
-                              key: ValueKey('vendor-coupon-actions-${c.id}'),
-                              enabled: !_savingCoupons.contains(c.id),
-                              tooltip: context.tr('管理優惠券', 'Manage coupon'),
-                              onSelected: (action) => _changeCoupon(c, action),
-                              itemBuilder: (menuContext) => [
-                                for (final action in actions)
-                                  PopupMenuItem(
-                                    value: action,
-                                    child: Text(
-                                      _actionLabel(menuContext, action),
+                            title: Text(
+                              c.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (status.isNotEmpty || lowStock) ...[
+                                  const SizedBox(height: 3),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      if (status.isNotEmpty)
+                                        MerchantStatusPill(
+                                          labelKey: ValueKey(
+                                              'vendor-coupon-status-${c.id}'),
+                                          label: _statusLabel(context, status),
+                                          active: status == 'active',
+                                          listingStatus: status,
+                                        ),
+                                      if (lowStock)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFF4E0),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            border: Border.all(
+                                                color: const Color(0xFFF0C775)),
+                                          ),
+                                          child: Text(
+                                            context.tr('低庫存', 'Low stock'),
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF915900),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                                const SizedBox(height: 3),
+                                Text(
+                                  context.tr(
+                                    '剩餘 ${c.remaining} · 已核銷 ${c.usedCount ?? '—'}',
+                                    '${c.remaining} left · ${c.usedCount ?? '—'} redeemed',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: context.tr(
+                                    '編輯適用分店',
+                                    'Edit eligible branches',
+                                  ),
+                                  icon: const Icon(Icons.storefront_outlined),
+                                  onPressed: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => CouponBranchEditScreen(
+                                        api: widget.api,
+                                        couponId: c.id,
+                                        shopId: c.shopId,
+                                        couponName: c.name,
+                                      ),
                                     ),
+                                  ),
+                                ),
+                                if (actions.isNotEmpty)
+                                  PopupMenuButton<VendorCouponAction>(
+                                    key: ValueKey(
+                                        'vendor-coupon-actions-${c.id}'),
+                                    enabled: !_savingCoupons.contains(c.id),
+                                    tooltip:
+                                        context.tr('管理優惠券', 'Manage coupon'),
+                                    onSelected: (action) =>
+                                        _changeCoupon(c, action),
+                                    itemBuilder: (menuContext) => [
+                                      for (final action in actions)
+                                        PopupMenuItem(
+                                          value: action,
+                                          child: Text(
+                                            _actionLabel(menuContext, action),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                               ],
                             ),
-                        ],
+                          ),
+                        ),
                       ),
                     ),
                   );
@@ -944,6 +1011,19 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
   Widget _snapshot() {
     final usage = _usage;
     if (usage == null) return const SizedBox.shrink();
+    final downloads = (usage['total_downloads'] as num?)?.toInt() ?? 0;
+    final redemptions = (usage['total_usage'] as num?)?.toInt() ?? 0;
+    final rate = downloads > 0
+        ? ((redemptions / downloads) * 100).clamp(0, 100).round()
+        : null;
+    final activeCount =
+        _coupons.where((c) => (_pendingStatus(c) ?? c.status) == 'active').length;
+    final lowStockCount = _coupons
+        .where((c) =>
+            (_pendingStatus(c) ?? c.status) == 'active' &&
+            c.remaining > 0 &&
+            c.remaining <= 5)
+        .length;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(context.tr('累計經營數據', 'Lifetime activity'),
           style: Theme.of(context).textTheme.titleMedium),
@@ -961,8 +1041,73 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                 context.tr('總核銷次數', 'Total redemptions'),
                 usage['total_usage'])),
       ]),
+      if (rate != null || _coupons.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        Wrap(
+          key: const ValueKey('vendor-live-kpis'),
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (rate != null)
+              _pulsePill(
+                icon: Icons.trending_up_rounded,
+                label: context.tr('核銷轉化率 $rate%', 'Redemption rate $rate%'),
+                bg: const Color(0xFFFFF8E8),
+                border: const Color(0xFFF0D9A7),
+                fg: const Color(0xFF7A4E00),
+              ),
+            _pulsePill(
+              icon: Icons.check_circle_outline_rounded,
+              label: context.tr('在架優惠券 $activeCount 張', '$activeCount live coupons'),
+              bg: const Color(0xFFE7F5EC),
+              border: const Color(0xFFA9DBB9),
+              fg: const Color(0xFF176836),
+            ),
+            if (lowStockCount > 0)
+              _pulsePill(
+                icon: Icons.inventory_2_outlined,
+                label: context.tr(
+                    '$lowStockCount 張低庫存待補貨', '$lowStockCount low stock'),
+                bg: const Color(0xFFFFF2EB),
+                border: const Color(0xFFF2C2A7),
+                fg: const Color(0xFF9B3E0B),
+              ),
+          ],
+        ),
+      ],
     ]);
   }
+
+  Widget _pulsePill({
+    required IconData icon,
+    required String label,
+    required Color bg,
+    required Color border,
+    required Color fg,
+  }) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _toolsPanel(List<Widget> tools, {required bool wide}) {
     if (tools.isEmpty) return const SizedBox.shrink();
@@ -974,8 +1119,14 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
         const SizedBox(height: 10),
         Card(
           margin: EdgeInsets.zero,
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: CgColors.vendorBorder),
+          ),
           child: Padding(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(8),
             child: LayoutBuilder(builder: (context, grid) {
               final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
               final columns =
@@ -998,10 +1149,12 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
 
   static final _toolButtonStyle = OutlinedButton.styleFrom(
     alignment: Alignment.centerLeft,
+    backgroundColor: const Color(0xFFFCF9F3),
+    foregroundColor: CgColors.vendorInk,
     minimumSize: const Size(0, 46),
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    side: BorderSide.none,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    side: const BorderSide(color: Color(0xFFEEE4D3)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
   );
 
   Widget _toolLabel(String label) => Text(label, softWrap: true);

@@ -7,6 +7,7 @@ import '../api_client.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../theme.dart';
+import '../widgets/widgets.dart';
 
 enum VisitKind { coupon, shop }
 
@@ -205,44 +206,63 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
                         itemCount: rows.length,
                         itemBuilder: (_, index) {
                           final row = rows[index];
-                          return Card(
-                            elevation: 0,
-                            color: Colors.white,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                              side:
-                                  const BorderSide(color: Color(0xFFEDE2DF)),
-                            ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 4),
-                              leading: Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFFFFF1EF),
-                                      Color(0xFFFFE5E0)
-                                    ],
+                          return RepaintBoundary(
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: CgHoverSurface(
+                                borderRadius: BorderRadius.circular(18),
+                                child: Card(
+                                  elevation: 0,
+                                  color: Colors.white,
+                                  margin: EdgeInsets.zero,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                    side: const BorderSide(
+                                        color: Color(0xFFEDE2DF)),
                                   ),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Icon(
-                                  row.kind == VisitKind.coupon
-                                      ? Icons.local_offer_outlined
-                                      : Icons.storefront_outlined,
-                                  color: CgColors.primary,
-                                  size: 20,
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 6),
+                                    leading: Container(
+                                      width: 42,
+                                      height: 42,
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFFFFF1EF),
+                                            Color(0xFFFFE5E0)
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(
+                                        row.kind == VisitKind.coupon
+                                            ? Icons.local_offer_outlined
+                                            : Icons.storefront_outlined,
+                                        color: CgColors.primary,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    title: Text(row.name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800)),
+                                    subtitle: Text(
+                                      row.kind == VisitKind.coupon
+                                          ? context.tr('優惠券 · 點擊查看詳情',
+                                              'Coupon · Tap to view')
+                                          : context.tr('商戶 · 點擊逛店',
+                                              'Store · Tap to browse'),
+                                      style: const TextStyle(
+                                          color: CgColors.textSecondary,
+                                          fontSize: 12),
+                                    ),
+                                    trailing: const Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: CgColors.textSecondary),
+                                    onTap: _opening ? null : () => _open(row),
+                                  ),
                                 ),
                               ),
-                              title: Text(row.name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800)),
-                              trailing: const Icon(Icons.chevron_right_rounded,
-                                  color: CgColors.textSecondary),
-                              onTap: _opening ? null : () => _open(row),
                             ),
                           );
                         },
@@ -330,128 +350,193 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
                             constraints: const BoxConstraints(maxWidth: 880),
                             child: ListView.builder(
                               padding: const EdgeInsets.all(CgTheme.pageInset),
-                              itemCount: _reviews!.length,
+                              itemCount: _reviews!.length + 1,
                               itemBuilder: (_, index) {
-                                final row = _reviews![index];
+                                if (index == 0) {
+                                  final repliedCount = _reviews!
+                                      .where((r) =>
+                                          r['reply_text'] is String &&
+                                          (r['reply_text'] as String)
+                                              .isNotEmpty)
+                                      .length;
+                                  return Container(
+                                    key: const ValueKey('my-reviews-summary'),
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF8E8),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: const Color(0xFFF0D9A7)),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.rate_review_outlined,
+                                            size: 18, color: Color(0xFF8A5300)),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            repliedCount > 0
+                                                ? context.tr(
+                                                    '共 ${_reviews!.length} 條真實點評 · 已獲掌櫃回覆 $repliedCount 條',
+                                                    '${_reviews!.length} reviews · $repliedCount merchant replies',
+                                                  )
+                                                : context.tr(
+                                                    '共 ${_reviews!.length} 條真實點評',
+                                                    '${_reviews!.length} verified reviews',
+                                                  ),
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF704200),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+                                final row = _reviews![index - 1];
                                 final date = DateTime.tryParse(
                                         '${row['created_at'] ?? ''}')
                                     ?.toLocal();
                                 final score = row['overall'];
                                 final content = row['content'];
                                 final reply = row['reply_text'];
-                                return Card(
-                                  elevation: 0,
-                                  color: Colors.white,
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                    side: const BorderSide(
-                                        color: Color(0xFFEDE2DF)),
-                                  ),
+                                return RepaintBoundary(
                                   child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 30,
-                                              height: 30,
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    const Color(0xFFFFF1EF),
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                              ),
-                                              child: const Icon(
-                                                  Icons.storefront_outlined,
-                                                  size: 17,
-                                                  color: CgColors.primary),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                row['shop_name'] is String
-                                                    ? row['shop_name']
-                                                        as String
-                                                    : context.tr('商店', 'Shop'),
-                                                style: const TextStyle(
-                                                    fontWeight:
-                                                        FontWeight.w800,
-                                                    fontSize: 15.5),
-                                              ),
-                                            ),
-                                            if (score is num &&
-                                                score >= 1 &&
-                                                score <= 5)
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 9,
-                                                        vertical: 3),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFFFFF8E1),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          999),
-                                                  border: Border.all(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: CgHoverSurface(
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Card(
+                                        elevation: 0,
+                                        color: Colors.white,
+                                        margin: EdgeInsets.zero,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          side: const BorderSide(
+                                              color: Color(0xFFEDE2DF)),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(16),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Container(
+                                                    width: 30,
+                                                    height: 30,
+                                                    decoration: BoxDecoration(
                                                       color: const Color(
-                                                          0xFFF3E2B3)),
-                                                ),
-                                                child: Text(
-                                                  context.tr('$score / 5 分',
-                                                      '$score / 5'),
+                                                          0xFFFFF1EF),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              9),
+                                                    ),
+                                                    child: const Icon(
+                                                        Icons
+                                                            .storefront_outlined,
+                                                        size: 17,
+                                                        color:
+                                                            CgColors.primary),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      row['shop_name'] is String
+                                                          ? row['shop_name']
+                                                              as String
+                                                          : context.tr(
+                                                              '商店', 'Shop'),
+                                                      style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          fontSize: 15.5),
+                                                    ),
+                                                  ),
+                                                  if (score is num &&
+                                                      score >= 1 &&
+                                                      score <= 5)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 9,
+                                                          vertical: 3),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                            0xFFFFF8E1),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(999),
+                                                        border: Border.all(
+                                                            color: const Color(
+                                                                0xFFF3E2B3)),
+                                                      ),
+                                                      child: Text(
+                                                        context.tr(
+                                                            '$score / 5 分',
+                                                            '$score / 5'),
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          fontSize: 12,
+                                                          color:
+                                                              Color(0xFF8A5300),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                              if (date != null) ...[
+                                                const SizedBox(height: 5),
+                                                Text(
+                                                  MaterialLocalizations.of(
+                                                          context)
+                                                      .formatShortDate(date),
                                                   style: const TextStyle(
-                                                    fontWeight:
-                                                        FontWeight.w700,
-                                                    fontSize: 12,
-                                                    color: Color(0xFF8A5300),
+                                                      color: CgColors
+                                                          .textSecondary,
+                                                      fontSize: 12),
+                                                ),
+                                              ],
+                                              if (content is String &&
+                                                  content.isNotEmpty) ...[
+                                                const SizedBox(height: 8),
+                                                Text(content),
+                                              ],
+                                              if (reply is String &&
+                                                  reply.isNotEmpty) ...[
+                                                const SizedBox(height: 10),
+                                                Container(
+                                                  width: double.infinity,
+                                                  padding:
+                                                      const EdgeInsets.all(12),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFFFAF6F5),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            12),
+                                                    border: Border.all(
+                                                        color: const Color(
+                                                            0xFFEDE2DF)),
+                                                  ),
+                                                  child: Text(
+                                                    context.tr('商戶回覆：$reply',
+                                                        'Merchant reply: $reply'),
+                                                    style: const TextStyle(
+                                                        fontSize: 13),
                                                   ),
                                                 ),
-                                              ),
-                                          ],
+                                              ],
+                                            ],
+                                          ),
                                         ),
-                                        if (date != null) ...[
-                                          const SizedBox(height: 5),
-                                          Text(
-                                            MaterialLocalizations.of(context)
-                                                .formatShortDate(date),
-                                            style: const TextStyle(
-                                                color: CgColors.textSecondary,
-                                                fontSize: 12),
-                                          ),
-                                        ],
-                                        if (content is String &&
-                                            content.isNotEmpty) ...[
-                                          const SizedBox(height: 8),
-                                          Text(content),
-                                        ],
-                                        if (reply is String &&
-                                            reply.isNotEmpty) ...[
-                                          const SizedBox(height: 10),
-                                          Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.all(12),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFFAF6F5),
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              border: Border.all(
-                                                  color: const Color(
-                                                      0xFFEDE2DF)),
-                                            ),
-                                            child: Text(
-                                              context.tr('商戶回覆：$reply',
-                                                  'Merchant reply: $reply'),
-                                              style: const TextStyle(
-                                                  fontSize: 13),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 );

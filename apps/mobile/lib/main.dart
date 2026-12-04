@@ -906,20 +906,26 @@ class _HomeShellState extends State<HomeShell> {
           heightFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 880),
-            child: BottomNavigationBar(
-              currentIndex: _index,
-              type: BottomNavigationBarType.fixed,
-              backgroundColor: Colors.white,
-              elevation: 0,
-              selectedItemColor: CgColors.primary,
-              unselectedItemColor: CgColors.textSecondary,
-              selectedFontSize: 12,
-              unselectedFontSize: 11,
-              selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
-              onTap: (i) {
-                _selectCustomerTab(i);
-              },
-              items: [
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                splashFactory: NoSplash.splashFactory,
+                splashColor: Colors.transparent,
+                highlightColor: CgColors.primary.withValues(alpha: 0.06),
+              ),
+              child: BottomNavigationBar(
+                currentIndex: _index,
+                type: BottomNavigationBarType.fixed,
+                backgroundColor: Colors.white,
+                elevation: 0,
+                selectedItemColor: CgColors.primary,
+                unselectedItemColor: CgColors.textSecondary,
+                selectedFontSize: 12,
+                unselectedFontSize: 11,
+                selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
+                onTap: (i) {
+                  _selectCustomerTab(i);
+                },
+                items: [
                 BottomNavigationBarItem(
                   icon: const _NavVectorIcon(
                       kind: _NavIconKind.home,
@@ -1020,6 +1026,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -1413,6 +1420,19 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   bool _hasError = false;
   int _request = 0;
   int _tab = 0; // 0=all, 1=coupons, 2=shops
+  bool _availableNowOnly = false;
+
+  double _couponSavings(Coupon c) {
+    if (c.type == 'Cash' && c.cashAmount != null && c.cashAmount! > 0) {
+      return c.cashAmount!;
+    }
+    final orig = c.comparableOriginalPrice;
+    final disc = c.discountPrice;
+    if (orig != null && disc != null && orig > disc) {
+      return orig - disc;
+    }
+    return 0;
+  }
 
   @override
   void initState() {
@@ -1473,6 +1493,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   Widget build(BuildContext context) {
     final showCoupons = _tab == 0 || _tab == 1;
     final showShops = _tab == 0 || _tab == 2;
+    final displayedCoupons = _availableNowOnly
+        ? _coupons.where((c) => isCouponAvailableNowHk(c)).toList()
+        : _coupons;
+    final totalSavings =
+        _coupons.fold<double>(0, (sum, c) => sum + _couponSavings(c));
+    final liveCount =
+        _coupons.where((c) => isCouponAvailableNowHk(c)).length;
     Widget tabPill(int id, String label) {
       final active = _tab == id;
       return Padding(
@@ -1643,8 +1670,115 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                               2,
                               context.tr('常去商戶 (${_shops.length})',
                                   'Stores (${_shops.length})')),
+                          if (_coupons.isNotEmpty)
+                            Material(
+                              key: const ValueKey('favorites-available-now'),
+                              color: _availableNowOnly
+                                  ? const Color(0xFFE5F4E9)
+                                  : Colors.white,
+                              shape: StadiumBorder(
+                                side: BorderSide(
+                                  color: _availableNowOnly
+                                      ? const Color(0xFF176836)
+                                      : CgColors.cardBorder,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => setState(
+                                    () => _availableNowOnly = !_availableNowOnly),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 7),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.schedule_rounded,
+                                        size: 14,
+                                        color: _availableNowOnly
+                                            ? const Color(0xFF176836)
+                                            : CgColors.textSecondary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        context.tr('現在可用', 'Available now'),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: _availableNowOnly
+                                              ? const Color(0xFF176836)
+                                              : CgColors.textPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
+                    ),
+                  ),
+                if (!widget.guest && !_loading && _coupons.isNotEmpty)
+                  Container(
+                    key: const ValueKey('favorites-savings-strip'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E8),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFF0D9A7)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.savings_outlined,
+                            size: 18, color: Color(0xFF8A5300)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            totalSavings > 0
+                                ? context.tr(
+                                    '已收藏 ${_coupons.length} 張券 · 估計共可省 HK\$${totalSavings.toStringAsFixed(0)}',
+                                    '${_coupons.length} saved · est. HK\$${totalSavings.toStringAsFixed(0)} savings',
+                                  )
+                                : context.tr(
+                                    '已收藏 ${_coupons.length} 張優惠券',
+                                    '${_coupons.length} saved coupons',
+                                  ),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF704200),
+                            ),
+                          ),
+                        ),
+                        if (liveCount > 0) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE5F4E9),
+                              borderRadius: BorderRadius.circular(999),
+                              border:
+                                  Border.all(color: const Color(0xFFA9DBB9)),
+                            ),
+                            child: Text(
+                              context.tr(
+                                '$liveCount 張現正可用',
+                                '$liveCount live now',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF176836),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 if (_loading && _coupons.isEmpty && _shops.isEmpty)
@@ -1671,8 +1805,33 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             : context.tr('暫時沒有收藏的優惠券。', 'No saved coupons yet.'),
                         style: const TextStyle(color: CgColors.textSecondary),
                       ),
+                    )
+                  else if (!_loading &&
+                      !_hasError &&
+                      _availableNowOnly &&
+                      displayedCoupons.isEmpty &&
+                      _coupons.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.tr('現時未有即時可用嘅收藏券',
+                                  'No saved coupons available right now.'),
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary, fontSize: 13),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _availableNowOnly = false),
+                            child: Text(context.tr('顯示全部', 'Show all')),
+                          ),
+                        ],
+                      ),
                     ),
-                  for (final c in _coupons)
+                  for (final c in displayedCoupons)
                     CouponCard(
                       coupon: c,
                       compact: true,
@@ -1707,13 +1866,19 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       ),
                     ),
                   for (final s in _shops)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: const BorderSide(color: CgColors.cardBorder),
-                      ),
+                    RepaintBoundary(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: CgHoverSurface(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            elevation: 0,
+                            clipBehavior: Clip.antiAlias,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: CgColors.cardBorder),
+                            ),
                       child: InkWell(
                         onTap: () async {
                           await widget.onOpenShop(s);
@@ -1817,6 +1982,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                                   color: CgColors.textSecondary),
                             ],
                           ),
+                        ),
+                      ),
+                    ),
                         ),
                       ),
                     ),

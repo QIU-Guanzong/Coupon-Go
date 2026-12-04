@@ -204,43 +204,49 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
               ),
             ],
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 880),
-              child: Wrap(
-                alignment: WrapAlignment.spaceEvenly,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  _filterPill(
-                    label: t('地區', 'Region'),
-                    active: regionPanel == true || area != null,
-                    hasDropdown: true,
-                    icon: Icons.place_outlined,
-                    onTap: () => open(true),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.start,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _filterPill(
+                        label: t('地區', 'Region'),
+                        active: regionPanel == true || area != null,
+                        hasDropdown: true,
+                        icon: Icons.place_outlined,
+                        onTap: () => open(true),
+                      ),
+                      _filterPill(
+                        label: t('分類', 'Category'),
+                        active: regionPanel == false || category != null,
+                        hasDropdown: true,
+                        icon: Icons.category_outlined,
+                        onTap: () => open(false),
+                      ),
+                      _filterPill(
+                        label: t('附近', 'Nearby'),
+                        active: false,
+                        icon: Icons.near_me_outlined,
+                        onTap: () => Navigator.pushNamed(context, '/nearby'),
+                      ),
+                      if (widget.onOpenLimited case final openLimited?)
+                        _filterPill(
+                          label: t('限時', 'Limited time'),
+                          active: false,
+                          icon: Icons.access_time,
+                          onTap: openLimited,
+                        ),
+                    ],
                   ),
-                  _filterPill(
-                    label: t('分類', 'Category'),
-                    active: regionPanel == false || category != null,
-                    hasDropdown: true,
-                    icon: Icons.category_outlined,
-                    onTap: () => open(false),
-                  ),
-                  _filterPill(
-                    label: t('附近', 'Nearby'),
-                    active: false,
-                    icon: Icons.near_me_outlined,
-                    onTap: () => Navigator.pushNamed(context, '/nearby'),
-                  ),
-                  if (widget.onOpenLimited case final openLimited?)
-                    _filterPill(
-                      label: t('限時', 'Limited time'),
-                      active: false,
-                      icon: Icons.access_time,
-                      onTap: openLimited,
-                    ),
-                ],
+                ),
               ),
             ),
           ),
@@ -260,6 +266,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                   selectedStation: _mtrStation,
                   onSelectStation: (s) => setState(() => _mtrStation = s),
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  fadeColor: const Color(0xFFFFFBFA),
                 ),
               ),
             ),
