@@ -370,9 +370,43 @@ class CouponCard extends StatelessWidget {
             ),
           )
         : null;
+    final openNowBadge =
+        (coupon.timeSlots.isNotEmpty && isCouponAvailableNowHk(coupon))
+            ? Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: const Color(0xE6126A3A),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF86EFAC),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      context.tr('現在可用', 'Open now'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : null;
 
-    return Padding(
-      padding: const EdgeInsets.all(4),
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.all(4),
       child: CgHoverSurface(
         borderRadius: BorderRadius.circular(16),
         child: Card(
@@ -405,6 +439,12 @@ class CouponCard extends StatelessWidget {
                                         tag: heroTag!,
                                         child: CatalogPhoto(url: coupon.image),
                                       ),
+                                if (openNowBadge != null)
+                                  Positioned(
+                                    left: 5,
+                                    top: 5,
+                                    child: openNowBadge,
+                                  ),
                                 if (lowStockBadge != null)
                                   Positioned(
                                     left: 5,
@@ -481,6 +521,12 @@ class CouponCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (openNowBadge != null)
+                            Positioned(
+                              left: 8,
+                              top: 7,
+                              child: openNowBadge,
+                            ),
                           if (lowStockBadge != null)
                             Positioned(
                               left: 8,
@@ -562,6 +608,7 @@ class CouponCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

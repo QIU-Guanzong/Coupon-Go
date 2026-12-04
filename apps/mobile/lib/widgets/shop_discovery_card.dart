@@ -59,6 +59,9 @@ class ShopDiscoveryCard extends StatelessWidget {
     final address = branch?.address ?? shop.address;
     final map = branch == null ? shopMapsUri(shop) : branch.mapUri;
     final km = shop.distanceKm;
+    final walkMins = (km != null && km > 0 && km <= 2.5)
+        ? (km / 0.075).round().clamp(1, 35)
+        : null;
     final distance = km == null
         ? null
         : t(
@@ -82,7 +85,10 @@ class ShopDiscoveryCard extends StatelessWidget {
           t('分店直線距離 $distance', 'Branch straight-line distance $distance'),
     ];
 
-    return Card(
+    return RepaintBoundary(
+      child: CgHoverSurface(
+        borderRadius: BorderRadius.circular(16),
+        child: Card(
       margin: EdgeInsets.zero,
       elevation: 0,
       color: selected ? const Color(0xFFFFF6F5) : Colors.white,
@@ -212,6 +218,7 @@ class ShopDiscoveryCard extends StatelessWidget {
                     ],
                     if (shop.hasCoupon ||
                         shop.hasPackage ||
+                        walkMins != null ||
                         onOpenBranches != null) ...[
                       const SizedBox(height: 6),
                       Wrap(
@@ -219,6 +226,32 @@ class ShopDiscoveryCard extends StatelessWidget {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (walkMins != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEDF7F0),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.directions_walk_rounded,
+                                      size: 12, color: Color(0xFF176836)),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    t('步行約 $walkMins 分鐘',
+                                        '~$walkMins min walk'),
+                                    style: const TextStyle(
+                                      color: Color(0xFF176836),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (shop.hasCoupon)
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -301,6 +334,8 @@ class ShopDiscoveryCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }

@@ -73,6 +73,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   bool _loading = false, _moreBusy = false, _pendingReviews = false, _usedComplete = false;
   int _request = 0, _overviewRequest = 0, _page = 1, _pages = 1, _status = 1;
   String _useFilter = 'all';
+  String _useQuery = '';
+  final _useSearchCtrl = TextEditingController();
   bool _error = false;
   late int _session;
 
@@ -107,6 +109,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       _page = _pages = 1;
       _status = widget.initialStatus;
       _useFilter = 'all';
+      _useQuery = '';
+      _useSearchCtrl.clear();
       _pendingReviews = widget.initialPendingReviews;
       _loading = _moreBusy = _usedComplete = _error = false;
     });
@@ -129,6 +133,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
 
   @override
   void dispose() {
+    _useSearchCtrl.dispose();
     widget.api.removeListener(_sessionChanged);
     super.dispose();
   }
@@ -1667,7 +1672,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       final pkgCount = _items.where((i) => i.isPackage).length;
       final couponCount = _items.where((i) => !i.isPackage).length;
       final expiringCount = _items.where(isExpiringSoon).length;
-      final visibleItems = !forUse || _useFilter == 'all'
+      final filterQuery = _useQuery.trim().toLowerCase();
+      final filteredByTab = !forUse || _useFilter == 'all'
           ? _items
           : switch (_useFilter) {
               'package' => _items.where((i) => i.isPackage).toList(),
@@ -1675,6 +1681,34 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               'expiring' => _items.where(isExpiringSoon).toList(),
               _ => _items,
             };
+      final visibleItems = (!forUse || filterQuery.isEmpty)
+          ? filteredByTab
+          : filteredByTab
+              .where((i) =>
+                  i.couponName.toLowerCase().contains(filterQuery) ||
+                  i.shopName.toLowerCase().contains(filterQuery))
+              .toList();
+
+      WalletItem? expressItem;
+      if (forUse && !widget.guest && !_loading && !_error) {
+        final redeemable = _items
+            .where((i) =>
+                i.status == 1 &&
+                !i.orderNeedsReview &&
+                !const {'requested', 'refunded'}.contains(i.refundStatus))
+            .toList();
+        if (redeemable.isNotEmpty) {
+          redeemable.sort((a, b) {
+            final ad = a.validTo;
+            final bd = b.validTo;
+            if (ad == null && bd == null) return 0;
+            if (ad == null) return 1;
+            if (bd == null) return -1;
+            return ad.compareTo(bd);
+          });
+          expressItem = redeemable.first;
+        }
+      }
 
       Widget filterPill(String key, String label) {
         final active = _useFilter == key;
@@ -1872,6 +1906,143 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                       ),
                     ),
                     const SizedBox(height: 12),
+                    if (expressItem != null)
+                      Builder(builder: (context) {
+                        final urgentItem = expressItem!;
+                        final daysLeft =
+                            urgentItem.validTo?.toLocal().difference(now).inDays;
+                        final expiryHint = daysLeft == null
+                            ? context.tr('到店即可掃碼核銷', 'Ready to scan at counter')
+                            : daysLeft <= 0
+                                ? context.tr('今天到期，記得使用', 'Expires today')
+                                : context.tr('剩 $daysLeft 日到期',
+                                    'Expires in $daysLeft days');
+                        return Container(
+                          key: const ValueKey('wallet-express-qr'),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFFBF2), Color(0xFFFFF2DF)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFEBD29A)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFE5B4),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.qr_code_2_rounded,
+                                    color: Color(0xFF7D4900), size: 22),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      context.tr('最急待用 · 一鍵亮碼',
+                                          'Express QR · Use next'),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF9A640A),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      urgentItem.couponName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: CgColors.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${urgentItem.shopName} · $expiryHint',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: CgColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: CgColors.primary,
+                                  minimumSize: const Size(84, 38),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                ),
+                                onPressed: () async {
+                                  final api = widget.api, session = _session;
+                                  await widget.onShowQr(urgentItem);
+                                  if (_current(api, session)) await _refresh();
+                                },
+                                child: Text(
+                                  context.tr('立即出示', 'Show QR'),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    if (!widget.guest && !_loading && !_error && _items.length >= 4)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: TextField(
+                          key: const ValueKey('wallet-use-search'),
+                          controller: _useSearchCtrl,
+                          onChanged: (v) => setState(() => _useQuery = v),
+                          decoration: InputDecoration(
+                            hintText: context.tr('搜尋商戶或優惠券名稱…',
+                                'Search shop or coupon…'),
+                            prefixIcon:
+                                const Icon(Icons.search_rounded, size: 19),
+                            suffixIcon: _useQuery.isNotEmpty
+                                ? IconButton(
+                                    onPressed: () {
+                                      _useSearchCtrl.clear();
+                                      setState(() => _useQuery = '');
+                                    },
+                                    icon: const Icon(Icons.close_rounded,
+                                        size: 18),
+                                  )
+                                : null,
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide:
+                                  const BorderSide(color: CgColors.warmBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide:
+                                  const BorderSide(color: CgColors.warmBorder),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (!widget.guest && !_loading && !_error && _items.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
@@ -2003,8 +2174,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                 '此分類暫無待使用優惠券', 'No vouchers in this filter')),
                             const SizedBox(height: 8),
                             TextButton(
-                              onPressed: () =>
-                                  setState(() => _useFilter = 'all'),
+                              onPressed: () {
+                                _useSearchCtrl.clear();
+                                setState(() {
+                                  _useFilter = 'all';
+                                  _useQuery = '';
+                                });
+                              },
                               child: Text(context.tr('查看全部', 'Show all')),
                             ),
                           ],

@@ -756,16 +756,21 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
   Widget _dimRow(String label, int value, void Function(int) onPick) {
     return Row(
       children: [
-        SizedBox(
-          width: 60,
-          child: Text(label,
-              style: const TextStyle(fontWeight: FontWeight.w700)),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
         ...List.generate(5, (i) {
           final n = i + 1;
           return IconButton(
+            visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 34),
+            iconSize: 20,
             icon: Icon(n <= value ? Icons.star : Icons.star_border,
                 color: CgColors.amber),
             onPressed: () => setState(() => onPick(n)),
@@ -849,9 +854,11 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               Card(
                 elevation: 0,
                 color: Colors.white,
@@ -1041,6 +1048,7 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

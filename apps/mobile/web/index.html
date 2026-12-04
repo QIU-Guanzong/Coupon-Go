@@ -30,7 +30,7 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <link rel="preload" href="main.dart.js" as="script">
+  <link rel="preload" href="main.dart.js" as="script" fetchpriority="high">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     html, body {
@@ -296,6 +296,27 @@
         launch.querySelector('.launch-card')?.append(retry);
       }
     }, true);
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      let swReloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloaded || sessionStorage.getItem('cg_sw_reloaded') === '1') return;
+        swReloaded = true;
+        sessionStorage.setItem('cg_sw_reloaded', '1');
+        location.reload();
+      });
+      window.addEventListener('load', () => {
+        setTimeout(() => sessionStorage.removeItem('cg_sw_reloaded'), 10000);
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          navigator.serviceWorker.getRegistration()
+              ?.then(reg => reg?.update())
+              .catch(() => {});
+        }
+      });
+    }
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

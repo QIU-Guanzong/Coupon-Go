@@ -30,6 +30,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     '沙田': (22.3828, 114.1882),
     '尖沙咀': (22.2976, 114.1722),
     '銅鑼灣': (22.2804, 114.1858),
+    '灣仔': (22.2775, 114.1731),
     '觀塘': (22.3121, 114.2263),
   };
 
@@ -173,31 +174,33 @@ class _NearbyScreenState extends State<NearbyScreen> {
     ));
   }
 
-  Widget _shopCard(Shop shop) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        child: ShopDiscoveryCard(
-          shop: shop,
-          apiBaseUrl: widget.api.baseUrl,
-          nearby: true,
-          onOpen: () {
-            if (shop.nearbyBranch case final branch?) {
-              _openBranch(shop, branch);
-            } else {
-              _openShop(shop);
-            }
-          },
-          onOpenBranches: shop.nearbyBranch == null && shop.branchCount > 0
-              ? () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => BranchResults(
-                      api: widget.api,
-                      shopId: shop.id,
-                      keyword: shop.name,
-                      openShop: () => _openShop(shop),
-                      onOpenCoupon: _openCoupon,
-                    ),
-                  ))
-              : null,
-          selected: shop.nearbyKey == _selectedLocation,
+  Widget _shopCard(Shop shop) => RepaintBoundary(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          child: ShopDiscoveryCard(
+            shop: shop,
+            apiBaseUrl: widget.api.baseUrl,
+            nearby: true,
+            onOpen: () {
+              if (shop.nearbyBranch case final branch?) {
+                _openBranch(shop, branch);
+              } else {
+                _openShop(shop);
+              }
+            },
+            onOpenBranches: shop.nearbyBranch == null && shop.branchCount > 0
+                ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => BranchResults(
+                        api: widget.api,
+                        shopId: shop.id,
+                        keyword: shop.name,
+                        openShop: () => _openShop(shop),
+                        onOpenCoupon: _openCoupon,
+                      ),
+                    ))
+                : null,
+            selected: shop.nearbyKey == _selectedLocation,
+          ),
         ),
       );
 
@@ -442,6 +445,30 @@ class _NearbyScreenState extends State<NearbyScreen> {
                           ),
                         ),
                         const SizedBox(height: 6),
+                  if (!_loading && _error == null && shops.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.radar_rounded,
+                              size: 14, color: CgColors.primary),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              t(
+                                '找到 ${shops.length} 間附近商戶 · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} 間有優惠',
+                                '${shops.length} nearby shops · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} with offers',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           child: Wrap(
@@ -556,6 +583,30 @@ class _NearbyScreenState extends State<NearbyScreen> {
                         ),
                         if (categories.isNotEmpty) ...[
                           const SizedBox(height: 6),
+                  if (!_loading && _error == null && shops.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.radar_rounded,
+                              size: 14, color: CgColors.primary),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              t(
+                                '找到 ${shops.length} 間附近商戶 · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} 間有優惠',
+                                '${shops.length} nearby shops · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} with offers',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                           SizedBox(
                             height: 38,
                             child: ListView(
@@ -607,6 +658,30 @@ class _NearbyScreenState extends State<NearbyScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
+                  if (!_loading && _error == null && shops.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.radar_rounded,
+                              size: 14, color: CgColors.primary),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              t(
+                                '找到 ${shops.length} 間附近商戶 · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} 間有優惠',
+                                '${shops.length} nearby shops · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} with offers',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: _loading
                         ? _loadingState()
