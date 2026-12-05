@@ -210,6 +210,8 @@ void main() {
     addTearDown(api.dispose);
     await _phone(tester, ScanScreen(api: api));
     await tester.pump();
+    expect(find.byKey(const ValueKey('scan-pin-cells')), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-pos-keypad')), findsOneWidget);
     await tester.enterText(find.byType(TextField), '123456');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();

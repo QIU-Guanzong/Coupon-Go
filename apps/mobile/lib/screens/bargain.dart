@@ -52,8 +52,22 @@ class BargainListScreen extends StatefulWidget {
 class _BargainListScreenState extends State<BargainListScreen> {
   List<BargainCampaign> _campaigns = [];
   List<BargainSession> _mine = [];
+  String _filter = 'all';
   bool _loading = true;
   bool _error = false;
+
+  List<BargainCampaign> get _filteredCampaigns {
+    return switch (_filter) {
+      'deep' => _campaigns
+          .where((c) =>
+              c.originalPrice > 0 && (c.floorPrice / c.originalPrice) <= 0.65)
+          .toList(),
+      'group' => _campaigns.where((c) => c.personCount >= 2).toList(),
+      'ending' =>
+          _campaigns.where((c) => !c.isSoldOut && c.stockLeft <= 5).toList(),
+      _ => _campaigns,
+    };
+  }
 
   @override
   void initState() {
@@ -111,6 +125,7 @@ class _BargainListScreenState extends State<BargainListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleCampaigns = _filteredCampaigns;
     return Scaffold(
       backgroundColor: CgColors.pageBg,
       appBar: AppBar(
@@ -407,6 +422,76 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                             style: const TextStyle(
                                                 color: CgColors.textSecondary,
                                                 fontSize: 12)),
+                                        if (_campaigns.isNotEmpty) ...[
+                                          const SizedBox(height: 10),
+                                          SizedBox(
+                                            key: const ValueKey(
+                                                'bargain-quick-filters'),
+                                            height: 32,
+                                            child: ListView(
+                                              scrollDirection: Axis.horizontal,
+                                              children: [
+                                                for (final (code, zh, en)
+                                                    in const [
+                                                  ('all', '全部砍價', 'All'),
+                                                  ('deep', '底價 ≤65折', 'Deep cut'),
+                                                  ('group', '多人聚餐', 'Group'),
+                                                  ('ending', '庫存緊張', 'Low stock'),
+                                                ])
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                            right: 7),
+                                                    child: InkWell(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                      onTap: () => setState(
+                                                          () => _filter = code),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 11,
+                                                                vertical: 5),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: _filter == code
+                                                              ? CgColors.orange
+                                                              : Colors.white,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(
+                                                                      999),
+                                                          border: Border.all(
+                                                            color: _filter ==
+                                                                    code
+                                                                ? CgColors
+                                                                    .orange
+                                                                : const Color(
+                                                                    0xFFF0D5CA),
+                                                          ),
+                                                        ),
+                                                        child: Text(
+                                                          context.tr(zh, en),
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: _filter ==
+                                                                    code
+                                                                ? Colors.white
+                                                                : CgColors
+                                                                    .textPrimary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -414,17 +499,35 @@ class _BargainListScreenState extends State<BargainListScreen> {
                               ),
                             ),
                           ),
-                          if (_campaigns.isEmpty)
+                          if (visibleCampaigns.isEmpty)
                             SliverToBoxAdapter(
                               child: Center(
                                 child: ConstrainedBox(
                                   constraints:
                                       const BoxConstraints(maxWidth: 880),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Text('暫時沒有砍價活動。',
-                                        style: TextStyle(
-                                            color: CgColors.textSecondary)),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          _campaigns.isEmpty
+                                              ? '暫時沒有砍價活動。'
+                                              : context.tr(
+                                                  '此分類暫無砍價活動。',
+                                                  'No bargains in this filter.'),
+                                          style: const TextStyle(
+                                              color: CgColors.textSecondary),
+                                        ),
+                                        if (_campaigns.isNotEmpty &&
+                                            _filter != 'all')
+                                          TextButton(
+                                            onPressed: () =>
+                                                setState(() => _filter = 'all'),
+                                            child: Text(context.tr(
+                                                '查看全部砍價', 'Show all')),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -463,11 +566,11 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                     ),
                                     delegate: SliverChildBuilderDelegate(
                                       (_, i) => _BargainCard(
-                                        campaign: _campaigns[i],
+                                        campaign: visibleCampaigns[i],
                                         onTap: () =>
-                                            _openCampaign(_campaigns[i]),
+                                            _openCampaign(visibleCampaigns[i]),
                                       ),
-                                      childCount: _campaigns.length,
+                                      childCount: visibleCampaigns.length,
                                     ),
                                   ),
                                 );
@@ -725,9 +828,11 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: SizedBox(
@@ -783,43 +888,69 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
                           style:
                               const TextStyle(color: CgColors.textSecondary)),
                       const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFFF4F0), Color(0xFFFFFBF4)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFF3D5C8)),
+                      ClipPath(
+                        clipper: const CgTicketClipper(
+                          borderRadius: 16,
+                          notchRadius: 7,
+                          verticalSplitFraction: 0.56,
                         ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            const Text('底價 ',
-                                style: TextStyle(
-                                    color: CgColors.primary,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14)),
-                            Text(formatHkd(c.floorPrice),
-                                style: const TextStyle(
-                                    color: CgColors.primary,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 28,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures()
-                                    ])),
-                            const SizedBox(width: 10),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text('原價 ${formatHkd(c.originalPrice)}',
-                                  style: const TextStyle(
-                                      decoration: TextDecoration.lineThrough,
-                                      color: CgColors.textSecondary)),
+                        child: CustomPaint(
+                          foregroundPainter: const CgTicketBorderPainter(
+                            borderRadius: 16,
+                            notchRadius: 7,
+                            verticalSplitFraction: 0.56,
+                            borderColor: Color(0xFFF3D5C8),
+                            perforationColor: Color(0xFFEBC8B8),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFFFFF4F0), Color(0xFFFFFBF4)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
                             ),
-                          ],
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    const Text('底價 ',
+                                        style: TextStyle(
+                                            color: CgColors.primary,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14)),
+                                    Text(formatHkd(c.floorPrice),
+                                        style: const TextStyle(
+                                            color: CgColors.primary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 28,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures()
+                                            ])),
+                                    const SizedBox(width: 10),
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Text(
+                                          '原價 ${formatHkd(c.originalPrice)}',
+                                          style: const TextStyle(
+                                              decoration:
+                                                  TextDecoration.lineThrough,
+                                              color: CgColors.textSecondary)),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                _BargainMilestoneGauge(
+                                  stage: 0,
+                                  helperLimit: c.helperLimit,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       if (timeLeft != null)
@@ -908,9 +1039,68 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
                   style: const TextStyle(
                       color: CgColors.textSecondary, fontSize: 12)),
             ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _BargainMilestoneGauge extends StatelessWidget {
+  const _BargainMilestoneGauge({
+    required this.stage,
+    required this.helperLimit,
+  });
+
+  final int stage;
+  final int helperLimit;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    final steps = [
+      (0, t('① 原價鎖位', '1. Reserved')),
+      (1, t('② $helperLimit人助砍', '2. $helperLimit cuts')),
+      (2, t('③ 底價成交', '3. Floor price')),
+    ];
+    return Row(
+      key: const ValueKey('bargain-milestone-gauge'),
+      children: [
+        for (var i = 0; i < steps.length; i++) ...[
+          if (i > 0)
+            Container(
+              width: 12,
+              height: 1.5,
+              color: stage >= i ? CgColors.orange : const Color(0xFFE7CFC6),
+            ),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              decoration: BoxDecoration(
+                color: stage >= i ? CgColors.orange : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: stage >= i
+                      ? CgColors.orange
+                      : const Color(0xFFEBD6CD),
+                ),
+              ),
+              child: Text(
+                steps[i].$2,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: stage >= i ? Colors.white : CgColors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -1332,6 +1522,16 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 10),
+                              _BargainMilestoneGauge(
+                                stage: s.status == 'success' ||
+                                        s.remainingToFloor <= 0
+                                    ? 2
+                                    : s.helperCount > 0
+                                        ? 1
+                                        : 0,
+                                helperLimit: s.helperLimit,
+                              ),
                             ],
                           ),
                         ),
@@ -1448,6 +1648,51 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                             style: TextStyle(fontWeight: FontWeight.w800)),
                       ),
                     ),
+                  if (isOwner != false) ...[
+                    const SizedBox(height: 8),
+                    Material(
+                      color: const Color(0xFFFFF8F2),
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                            color: CgColors.orange.withValues(alpha: 0.45)),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('bargain-whatsapp-rally'),
+                        onTap: () {
+                          Clipboard.setData(ClipboardData(
+                              text: '🔪 【Coupon GO! 幫我砍一刀】${s.campaign?.name ?? ''}\n'
+                                  '現價 ${formatHkd(s.currentPrice)}，還差 ${formatHkd(s.remainingToFloor)} 到底價 ${formatHkd(s.floorPrice)}！\n'
+                                  '點開即減價 👉 ${s.shareLink}'));
+                          showCgToast(
+                              context,
+                              context.tr('已複製 WhatsApp 助砍召集令！',
+                                  'WhatsApp rally invite copied!'));
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 11),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.forum_outlined,
+                                  size: 16, color: CgColors.orange),
+                              const SizedBox(width: 6),
+                              Text(
+                                context.tr('一鍵複製 WhatsApp 助砍召集令',
+                                    'Copy WhatsApp rally invite'),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: CgColors.orange,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (isOwner != true) ...[
                     if (isOwner != false) const SizedBox(height: 10),
                     SizedBox(

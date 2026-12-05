@@ -514,79 +514,101 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
     final goal = _minWithdraw > 0 ? _minWithdraw : CashbackLimits.minWithdrawHkd;
     final ratio = (_withdrawable / goal).clamp(0.0, 1.0);
     final gap = (goal - _withdrawable).clamp(0.0, goal);
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: CgColors.warmBorder),
+    return ClipPath(
+      key: const ValueKey('cashback-vault-ticket'),
+      clipper: const CgTicketClipper(
+        borderRadius: 18,
+        notchRadius: 8,
+        verticalSplitFraction: 0.60,
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.tr('可提現', 'Available to withdraw'),
-                          style: const TextStyle(color: CgColors.textSecondary)),
-                      const SizedBox(height: 2),
-                      Text(formatHkd(_withdrawable),
-                          style: amountStyle(_positiveColor(context))),
-                    ],
-                  ),
-                ),
-                const SizedBox(
-                  height: 44,
-                  child: VerticalDivider(width: 32),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.tr('待確認或解鎖', 'Pending or locked'),
-                          style: const TextStyle(color: CgColors.textSecondary)),
-                      const SizedBox(height: 2),
-                      Text(formatHkd(_pending),
-                          style: amountStyle(_pendingColor(context))),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ClipRRect(
-              key: const ValueKey('cashback-threshold-progress'),
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: ratio,
-                minHeight: 5,
-                backgroundColor: const Color(0xFFF3ECEA),
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  _canWithdraw
-                      ? _positiveColor(context)
-                      : const Color(0xFFE5851A),
+      child: CustomPaint(
+        foregroundPainter: const CgTicketBorderPainter(
+          borderRadius: 18,
+          notchRadius: 8,
+          verticalSplitFraction: 0.60,
+          borderColor: CgColors.warmBorder,
+          perforationColor: Color(0xFFDDCFC4),
+        ),
+        child: Container(
+          color: Colors.white,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(context.tr('可提現', 'Available to withdraw'),
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary, fontSize: 12.5)),
+                          const SizedBox(height: 2),
+                          Text(formatHkd(_withdrawable),
+                              style: amountStyle(_positiveColor(context))),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(
+                      height: 44,
+                      child: VerticalDivider(width: 32),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(context.tr('待確認或解鎖', 'Pending or locked'),
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary, fontSize: 12.5)),
+                          const SizedBox(height: 2),
+                          Text(formatHkd(_pending),
+                              style: amountStyle(_pendingColor(context))),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _canWithdraw
-                  ? context.tr('已達提現門檻，隨時可提現！',
-                      'Minimum reached — ready to withdraw!')
-                  : context.tr('距離提現門檻還差 ${formatHkd(gap)}',
-                      '${formatHkd(gap)} away from withdrawal threshold'),
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: CgColors.textSecondary,
+              Container(
+                color: const Color(0xFFFFFBF3),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ClipRRect(
+                      key: const ValueKey('cashback-threshold-progress'),
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 5,
+                        backgroundColor: const Color(0xFFF3ECEA),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          _canWithdraw
+                              ? _positiveColor(context)
+                              : const Color(0xFFE5851A),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      _canWithdraw
+                          ? context.tr('已達提現門檻，隨時可提現！',
+                              'Minimum reached — ready to withdraw!')
+                          : context.tr('距離提現門檻還差 ${formatHkd(gap)}',
+                              '${formatHkd(gap)} away from withdrawal threshold'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: CgColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

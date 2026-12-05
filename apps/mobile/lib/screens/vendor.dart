@@ -1583,12 +1583,42 @@ class _ScanScreenState extends State<ScanScreen> {
   Widget _successPage() {
     final left = _revokeLeft;
     final showRevoke = _lastRedemptionId != null && left > 0;
+    final revoked = _revokedMessage != null;
     return Container(
       color: Theme.of(context).colorScheme.surface,
       padding: const EdgeInsets.all(CgTheme.space24),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          Transform.rotate(
+            angle: -0.06,
+            child: Container(
+              key: const ValueKey('scan-redeemed-seal'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: revoked
+                    ? const Color(0xFFF3F0EE)
+                    : const Color(0xFFFFF4F2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: revoked ? CgColors.textSecondary : CgColors.primary,
+                  width: 2,
+                ),
+              ),
+              child: Text(
+                revoked
+                    ? context.tr('已撤銷 · REVERSED', 'REVERSED')
+                    : context.tr('已核銷 · VERIFIED', 'VERIFIED'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                  color: revoked ? CgColors.textSecondary : CgColors.primary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: CgTheme.space12),
           Icon(_revokedMessage == null ? Icons.check_circle : Icons.undo,
               size: 72,
               color: _revokedMessage == null
@@ -1664,6 +1694,67 @@ class _ScanScreenState extends State<ScanScreen> {
         child: Padding(padding: const EdgeInsets.all(18), child: child),
       );
 
+  void _tapKey(String key) {
+    if (_handled) return;
+    final current = _code.text;
+    if (key == 'clear') {
+      _code.clear();
+      return;
+    }
+    if (key == 'back') {
+      if (current.isNotEmpty) {
+        final next = current.substring(0, current.length - 1);
+        _code.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: next.length),
+        );
+      }
+      return;
+    }
+    if (current.length >= 6) return;
+    final next = '$current$key';
+    _code.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    if (next.length == 6) {
+      _prepare(next);
+    }
+  }
+
+  Widget _posKeypadButton(String label, String value, {bool muted = false}) {
+    return Expanded(
+      child: Material(
+        color: muted ? const Color(0xFFF6F1E9) : const Color(0xFFFFFCF7),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: CgColors.vendorBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('scan-key-$value'),
+          onTap: _handled ? null : () => _tapKey(value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: muted ? 13 : 17,
+                  fontWeight: FontWeight.w800,
+                  color: muted ? CgColors.vendorLink : CgColors.vendorInk,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _manualEntry() => _panel(
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1674,6 +1765,89 @@ class _ScanScreenState extends State<ScanScreen> {
                 child: Text(context.tr('輸入兌換碼', 'Enter a code'),
                     style: Theme.of(context).textTheme.titleLarge)),
           ]),
+          const SizedBox(height: 12),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _code,
+            builder: (context, value, _) {
+              final text = value.text;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    key: const ValueKey('scan-pin-cells'),
+                    children: [
+                      for (var i = 0; i < 6; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        Expanded(
+                          child: Container(
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: i < text.length
+                                  ? const Color(0xFFFFF8E8)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: i == text.length
+                                    ? CgColors.vendorGold
+                                    : i < text.length
+                                        ? CgColors.vendorLink
+                                        : CgColors.vendorBorder,
+                                width: i == text.length ? 1.8 : 1.0,
+                              ),
+                            ),
+                            child: Text(
+                              i < text.length ? text[i] : '•',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: i < text.length
+                                    ? CgColors.vendorInk
+                                    : const Color(0xFFC8BFB2),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Column(
+                    key: const ValueKey('scan-pos-keypad'),
+                    children: [
+                      for (final row in const [
+                        [('1', '1'), ('2', '2'), ('3', '3')],
+                        [('4', '4'), ('5', '5'), ('6', '6')],
+                        [('7', '7'), ('8', '8'), ('9', '9')],
+                        [('清空', 'clear'), ('0', '0'), ('⌫', 'back')],
+                      ]) ...[
+                        Row(
+                          children: [
+                            _posKeypadButton(
+                              row[0].$1 == '清空'
+                                  ? context.tr('清空', 'Clear')
+                                  : row[0].$1,
+                              row[0].$2,
+                              muted: row[0].$2 == 'clear',
+                            ),
+                            const SizedBox(width: 6),
+                            _posKeypadButton(row[1].$1, row[1].$2),
+                            const SizedBox(width: 6),
+                            _posKeypadButton(row[2].$1, row[2].$2,
+                                muted: row[2].$2 == 'back'),
+                          ],
+                        ),
+                        if (row[0].$2 != 'clear') const SizedBox(height: 6),
+                      ],
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _code,
@@ -1828,8 +2002,24 @@ class _ScanScreenState extends State<ScanScreen> {
 
   Widget _preparedCard(Map<String, dynamic> prepared) {
     final text = Theme.of(context).textTheme;
-    return _panel(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return ClipPath(
+      clipper: const CgTicketClipper(
+        borderRadius: 16,
+        notchRadius: 8,
+        verticalSplitFraction: 0.22,
+      ),
+      child: CustomPaint(
+        foregroundPainter: const CgTicketBorderPainter(
+          borderRadius: 16,
+          notchRadius: 8,
+          verticalSplitFraction: 0.22,
+          borderColor: CgColors.vendorBorder,
+          perforationColor: Color(0xFFDDCBB2),
+        ),
+        child: Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.tr('核銷確認', 'Review redemption'),
             style: text.labelLarge?.copyWith(
                 color: CgColors.vendorLink, fontWeight: FontWeight.w700)),
@@ -1890,6 +2080,8 @@ class _ScanScreenState extends State<ScanScreen> {
           ],
         ),
       ]),
+        ),
+      ),
     );
   }
 

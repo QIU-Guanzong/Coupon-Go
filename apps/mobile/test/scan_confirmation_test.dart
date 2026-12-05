@@ -137,6 +137,7 @@ void main() {
     expect(api.singles, hasLength(2));
     expect(api.singles.last, api.singles.first);
     expect(find.text('Redeemed'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-redeemed-seal')), findsOneWidget);
   });
 
   testWidgets(

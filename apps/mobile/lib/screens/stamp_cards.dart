@@ -434,23 +434,28 @@ class _StampCardSummary extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         child: CgHoverSurface(
           borderRadius: BorderRadius.circular(20),
-          child: Card(
-            margin: EdgeInsets.zero,
-            elevation: 0,
-            color: Colors.white,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(
-                color: collected >= target
-                    ? const Color(0xFFB3E2C7)
-                    : const Color(0xFFEDE2DF),
-              ),
+          child: ClipPath(
+            clipper: const CgTicketClipper(
+              borderRadius: 20,
+              notchRadius: 8,
+              verticalSplitFraction: 0.36,
             ),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          children: [
+            child: CustomPaint(
+              foregroundPainter: CgTicketBorderPainter(
+                borderRadius: 20,
+                notchRadius: 8,
+                verticalSplitFraction: 0.36,
+                borderColor: collected >= target
+                    ? const Color(0xFFB3E2C7)
+                    : CgColors.warmBorder,
+                perforationColor: const Color(0xFFDDCFC4),
+              ),
+              child: Material(
+                color: Colors.white,
+                child: InkWell(
+                  onTap: onTap,
+                  child: Column(
+                    children: [
             SizedBox(
               height: 88,
               child: Stack(
@@ -555,7 +560,12 @@ class _StampCardSummary extends StatelessWidget {
                           runSpacing: 6,
                           children: [
                             for (var i = 0; i < target; i++)
-                              _StampCircle(filled: i < collected, size: 29),
+                              _StampCircle(
+                                filled: i < collected,
+                                size: 29,
+                                index: i,
+                                isFinalReward: i == target - 1,
+                              ),
                           ],
                         ),
                       ),
@@ -627,50 +637,95 @@ class _StampCardSummary extends StatelessWidget {
     ),
     ),
     ),
+    ),
+    ),
     );
   }
 }
 
 class _StampCircle extends StatelessWidget {
-  const _StampCircle({required this.filled, this.size = 30});
+  const _StampCircle({
+    required this.filled,
+    this.size = 30,
+    this.index = 0,
+    this.isFinalReward = false,
+  });
   final bool filled;
   final double size;
+  final int index;
+  final bool isFinalReward;
 
   @override
   Widget build(BuildContext context) {
-    final child = Container(
+    final tilt = filled ? ((index % 3) - 1) * 0.08 : 0.0;
+    final stampBody = Container(
       width: size,
       height: size,
+      padding: filled ? const EdgeInsets.all(2.2) : EdgeInsets.zero,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: filled
             ? const LinearGradient(
-                colors: [Color(0xFFE03A46), Color(0xFFB51E28)],
+                colors: [CgColors.primary, CgColors.primaryDark],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               )
             : null,
-        color: filled ? null : const Color(0xFFF6F2F1),
+        color: filled ? null : CgColors.warmSurface,
         border: Border.all(
-          color: filled ? const Color(0xFFF6C667) : const Color(0xFFDFD5D3),
+          color: filled ? const Color(0xFFF6C667) : const Color(0xFFDDD0C4),
           width: 1.5,
         ),
         boxShadow: filled
             ? const [
                 BoxShadow(
-                  color: Color(0x22CE2E39),
-                  blurRadius: 4,
+                  color: Color(0x26C82832),
+                  blurRadius: 5,
                   offset: Offset(0, 2),
                 ),
               ]
             : null,
       ),
-      child: Icon(
-        Icons.pets_rounded,
-        size: size * 0.55,
-        color: filled ? Colors.white : const Color(0xFFC2B7B6),
-      ),
+      child: filled
+          ? Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.42),
+                  width: 0.9,
+                ),
+              ),
+              child: Center(
+                child: Icon(
+                  isFinalReward
+                      ? Icons.card_giftcard_rounded
+                      : Icons.pets_rounded,
+                  size: size * 0.48,
+                  color: Colors.white,
+                ),
+              ),
+            )
+          : Center(
+              child: isFinalReward
+                  ? Icon(
+                      Icons.card_giftcard_rounded,
+                      size: size * 0.48,
+                      color: CgColors.brassGold,
+                    )
+                  : Text(
+                      '${index + 1}',
+                      style: TextStyle(
+                        fontSize: size * 0.36,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFFA7988A),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+            ),
     );
+    final child = tilt == 0.0
+        ? stampBody
+        : Transform.rotate(angle: tilt, child: stampBody);
     if (MediaQuery.disableAnimationsOf(context)) return child;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: filled ? 0.85 : 1.0, end: 1.0),
@@ -868,53 +923,72 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
               ],
             ),
           ),
-          Card(
-            margin: const EdgeInsets.all(16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: Color(0xFFF2D7A4)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    alignment: WrapAlignment.center,
+          Padding(
+            key: const ValueKey('stamp-detail-ticket'),
+            padding: const EdgeInsets.all(16),
+            child: ClipPath(
+              clipper: const CgTicketClipper(
+                borderRadius: 20,
+                notchRadius: 8,
+                verticalSplitFraction: 0.68,
+              ),
+              child: CustomPaint(
+                foregroundPainter: const CgTicketBorderPainter(
+                  borderRadius: 20,
+                  notchRadius: 8,
+                  verticalSplitFraction: 0.68,
+                  borderColor: Color(0xFFF2D7A4),
+                  perforationColor: Color(0xFFE6C88C),
+                ),
+                child: Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
                     children: [
-                      for (var i = 0; i < target; i++)
-                        _StampCircle(filled: i < collected, size: 42),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (var i = 0; i < target; i++)
+                            _StampCircle(
+                              filled: i < collected,
+                              size: 42,
+                              index: i,
+                              isFinalReward: i == target - 1,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        t('集齊 $target 個印花 · 換領 ${c['reward_title'] ?? ''}',
+                            'Collect $target stamps for ${c['reward_title'] ?? ''}'),
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        status == 'claimed'
+                            ? t('已換領優惠券，可隨時到卡包出示使用',
+                                'Reward claimed and ready in Q Wallet')
+                            : remaining == 0
+                                ? t('已集齊全部印花！立即換領優惠券',
+                                    'All stamps collected! Claim your reward now')
+                                : t('尚差 $remaining 個印花即可換領獎賞',
+                                    '$remaining more stamp(s) to unlock reward'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: remaining == 0
+                              ? CgColors.success
+                              : CgColors.textSecondary,
+                          fontWeight: remaining == 0
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    t('集齊 $target 個印花 · 換領 ${c['reward_title'] ?? ''}',
-                        'Collect $target stamps for ${c['reward_title'] ?? ''}'),
-                    style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    status == 'claimed'
-                        ? t('已換領優惠券，可隨時到卡包出示使用',
-                            'Reward claimed and ready in Q Wallet')
-                        : remaining == 0
-                            ? t('已集齊全部印花！立即換領優惠券',
-                                'All stamps collected! Claim your reward now')
-                            : t('尚差 $remaining 個印花即可換領獎賞',
-                                '$remaining more stamp(s) to unlock reward'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: remaining == 0
-                          ? CgColors.success
-                          : CgColors.textSecondary,
-                      fontWeight: remaining == 0
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

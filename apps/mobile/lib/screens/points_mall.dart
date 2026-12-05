@@ -426,6 +426,76 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                             ),
                           ),
                         ),
+                    if (_balance != null && _items.isNotEmpty)
+                      Builder(builder: (context) {
+                        final bal = _balance!;
+                        final locked = _items
+                            .where((it) =>
+                                ((it['points_cost'] as num?)?.toInt() ?? 0) >
+                                bal)
+                            .toList()
+                          ..sort((a, b) =>
+                              (((a['points_cost'] as num?)?.toInt() ?? 0))
+                                  .compareTo(
+                                      ((b['points_cost'] as num?)?.toInt() ??
+                                          0)));
+                        final nextItem = locked.firstOrNull;
+                        final nextCost =
+                            (nextItem?['points_cost'] as num?)?.toInt() ?? bal;
+                        final progress = nextItem == null || nextCost <= 0
+                            ? 1.0
+                            : (bal / nextCost).clamp(0.05, 0.99);
+                        final nextTitle = nextItem == null
+                            ? ''
+                            : t('${nextItem['title'] ?? ''}',
+                                '${nextItem['title_en'] ?? nextItem['title'] ?? ''}');
+                        return Container(
+                          key: const ValueKey('mall-unlock-meter'),
+                          margin: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.18)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                nextItem == null
+                                    ? t('已解鎖全部 $affordableCount 款心水獎賞',
+                                        'All $affordableCount rewards unlocked')
+                                    : t(
+                                        '已解鎖 $affordableCount 款 · 再賺 ${_fmtPts(nextCost - bal)} 分換「$nextTitle」',
+                                        '$affordableCount unlocked · ${_fmtPts(nextCost - bal)} more pts for $nextTitle',
+                                      ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFFFEAB5),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: progress,
+                                  minHeight: 4.5,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.2),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                          Color(0xFFFFD54F)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                     if (_featured.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       SizedBox(

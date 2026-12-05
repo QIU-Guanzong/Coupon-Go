@@ -206,6 +206,7 @@ void main() {
 
     expect(find.text('Q Point 商城'), findsOneWidget);
     expect(find.text('5,869'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mall-unlock-meter')), findsOneWidget);
     expect(find.text('珍珠奶茶（大杯）'), findsOneWidget);
     expect(find.text('1,200'), findsOneWidget);
   });

@@ -119,6 +119,7 @@ void main() {
     final api = _CustomerApi();
     await tester.pumpWidget(MaterialApp(home: CashbackScreen(api: api)));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cashback-vault-ticket')), findsOneWidget);
     final cta = find.text('查看同商戶優惠');
     await tester.scrollUntilVisible(cta, 120,
         scrollable: find.byType(Scrollable).first);

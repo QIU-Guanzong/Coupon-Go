@@ -22,6 +22,7 @@ void main() {
     expect(action, findsOneWidget);
     expect(tester.widget<ElevatedButton>(action).onPressed, isNotNull);
     expect(find.textContaining('不會扣款'), findsOneWidget);
+    expect(find.byKey(const ValueKey('bargain-milestone-gauge')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     language.dispose();
     api.dispose();
