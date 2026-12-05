@@ -4237,57 +4237,230 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
       if (mounted) _load();
     }
 
+    Widget stepNode(
+      String label, {
+      required bool done,
+      required bool active,
+      Color activeColor = CgColors.primary,
+      Color doneColor = const Color(0xFF176836),
+    }) {
+      final dotColor = done
+          ? doneColor
+          : active
+              ? activeColor
+              : const Color(0xFFD5C8C5);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: done
+                  ? dotColor
+                  : active
+                      ? dotColor.withValues(alpha: 0.14)
+                      : const Color(0xFFF6F2F1),
+              shape: BoxShape.circle,
+              border: Border.all(color: dotColor, width: 1.6),
+            ),
+            child: done
+                ? const Icon(Icons.check_rounded, size: 13, color: Colors.white)
+                : Center(
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: dotColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: (done || active) ? FontWeight.w700 : FontWeight.w500,
+              color: done
+                  ? doneColor
+                  : active
+                      ? activeColor
+                      : CgColors.textSecondary,
+            ),
+          ),
+        ],
+      );
+    }
+
+    final step2Paid = o.paymentStatus == 'paid';
+    final step2Pending = o.paymentStatus == 'pending';
+    final step2Label = o.demoPayment
+        ? context.tr('已確認', 'Confirmed')
+        : context.tr('已付款', 'Paid');
+    final (step3Label, step3Done, step3Active, step3Color) =
+        o.refundStatus == 'refunded'
+            ? (
+                context.tr('已退款', 'Refunded'),
+                true,
+                false,
+                CgColors.textSecondary
+              )
+            : o.refundStatus == 'requested'
+                ? (
+                    context.tr('退款審核中', 'Refunding'),
+                    false,
+                    true,
+                    const Color(0xFFD97706)
+                  )
+                : o.voucherRedeemed
+                    ? (
+                        context.tr('已到店核銷', 'Redeemed'),
+                        true,
+                        false,
+                        const Color(0xFF176836)
+                      )
+                    : o.walletStatus == 3
+                        ? (
+                            context.tr('券已過期', 'Expired'),
+                            false,
+                            false,
+                            CgColors.textSecondary
+                          )
+                        : step2Paid
+                            ? (
+                                context.tr('待到店核銷', 'Ready to use'),
+                                false,
+                                true,
+                                CgColors.primary
+                              )
+                            : (
+                                context.tr('待完成', 'Pending'),
+                                false,
+                                false,
+                                CgColors.textSecondary
+                              );
+
     return Scaffold(
       backgroundColor: CgColors.pageBg,
       appBar: _orderAppBar('訂單詳情'),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFEDE2DF)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(o.packageName,
-                          style: const TextStyle(
-                              fontSize: 20, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 4),
-                      Text(o.shopName,
-                          style: const TextStyle(color: CgColors.textSecondary)),
-                      if (canUseVoucher) ...[
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFFEDE2DF)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(o.packageName,
+                            style: const TextStyle(
+                                fontSize: 20, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Text(o.shopName,
+                            style:
+                                const TextStyle(color: CgColors.textSecondary)),
                         const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              elevation: 0,
-                              shape: const StadiumBorder(),
-                            ),
-                            onPressed: openVoucher,
-                            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                            label: Text(
-                              context.tr('去用券', 'Use voucher'),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 15),
-                            ),
+                        Container(
+                          key: const ValueKey('order-lifecycle-stepper'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFAF6F5),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFEDE2DF)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: stepNode(
+                                  context.tr('已下單', 'Ordered'),
+                                  done: true,
+                                  active: false,
+                                ),
+                              ),
+                              Expanded(
+                                child: Container(
+                                  height: 2,
+                                  margin: const EdgeInsets.only(bottom: 18),
+                                  color: (step2Paid || step2Pending)
+                                      ? const Color(0xFF176836)
+                                          .withValues(alpha: 0.45)
+                                      : const Color(0xFFE0D4D1),
+                                ),
+                              ),
+                              Expanded(
+                                child: stepNode(
+                                  step2Label,
+                                  done: step2Paid,
+                                  active: step2Pending,
+                                  activeColor: const Color(0xFFD97706),
+                                ),
+                              ),
+                              Expanded(
+                                child: Container(
+                                  height: 2,
+                                  margin: const EdgeInsets.only(bottom: 18),
+                                  color: (step3Done || step3Active)
+                                      ? step3Color.withValues(alpha: 0.45)
+                                      : const Color(0xFFE0D4D1),
+                                ),
+                              ),
+                              Expanded(
+                                child: stepNode(
+                                  step3Label,
+                                  done: step3Done,
+                                  active: step3Active,
+                                  activeColor: step3Color,
+                                  doneColor: step3Color,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        if (canUseVoucher) ...[
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 46,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                shape: const StadiumBorder(),
+                              ),
+                              onPressed: openVoucher,
+                              icon:
+                                  const Icon(Icons.qr_code_2_rounded, size: 18),
+                              label: Text(
+                                context.tr('去用券', 'Use voucher'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 15),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(height: 12),
               Card(
                 elevation: 0,
@@ -4399,6 +4572,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
             ],
           ),
         ),
+      ),
+      ),
       ),
     );
   }

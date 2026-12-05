@@ -4547,10 +4547,51 @@ class CouponGoAboutScreen extends StatelessWidget {
 }
 
 /// Guide + FAQ (local, behaviour-based).
-class GuideScreen extends StatelessWidget {
+class GuideScreen extends StatefulWidget {
   const GuideScreen({super.key, this.api});
 
   final ApiClient? api;
+
+  @override
+  State<GuideScreen> createState() => _GuideScreenState();
+}
+
+class _GuideScreenState extends State<GuideScreen> {
+  String _faqQuery = '';
+  String _topic = 'all';
+
+  Future<void> _openFaqSearch() async {
+    final ctrl = TextEditingController(text: _faqQuery);
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(context.tr('搜尋常見問題', 'Search FAQs')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: context.tr(
+                '輸入關鍵字（如 QR、積分、退款）', 'Keyword (e.g. QR, points)'),
+          ),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ''),
+            child: Text(context.tr('清除', 'Clear')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: Text(context.tr('搜尋', 'Search')),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (res != null && mounted) {
+      setState(() => _faqQuery = res);
+    }
+  }
 
   String _qrLifetime(BuildContext context, int seconds) => seconds % 60 == 0
       ? context.tr('兌換碼最長有效期：${seconds ~/ 60} 分鐘。',
@@ -4593,7 +4634,7 @@ class GuideScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final config = api?.appConfig;
+    final config = widget.api?.appConfig;
     if (config == null) return _guide(context, const AppConfig());
     return ValueListenableBuilder<AppConfig>(
       valueListenable: config,
@@ -4601,64 +4642,228 @@ class GuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _guide(BuildContext context, AppConfig rules) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('新手指南 / 常見問題', 'Guide and FAQs'))),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 880),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: const BorderSide(color: CgColors.cardBorder),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.tr('消費三步', 'Three steps to use an offer'),
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 16)),
-                        const SizedBox(height: 4),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.search,
-                              color: CgColors.primary),
-                          title: Text(context.tr('1. 搜尋或瀏覽優惠券', '1. Find a coupon')),
-                        ),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.local_offer,
-                              color: CgColors.primary),
-                          title: Text(context.tr('2. 領取存入 Q Wallet', '2. Claim it in Q Wallet')),
-                        ),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.qr_code,
-                              color: CgColors.primary),
-                          title: Text(context.tr('3. 到店出示 QR 碼核銷', '3. Show the QR code in store')),
-                        ),
-                      ],
-                    ),
+  Widget _stepRow(IconData icon, int step, String title) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: CgColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$step',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Icon(icon, size: 18, color: CgColors.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _guide(BuildContext context, AppConfig rules) {
+    final query = _faqQuery.trim().toLowerCase();
+    var filtered = _faqs.toList();
+    if (_topic != 'all') {
+      filtered = switch (_topic) {
+        'use' => [_faqs[0], _faqs[1]],
+        'points' => [_faqs[2]],
+        'qr' => [_faqs[3]],
+        'account' => [_faqs[4], _faqs[5]],
+        _ => filtered,
+      };
+    }
+    if (query.isNotEmpty) {
+      filtered = filtered
+          .where((item) =>
+              item.$1.toLowerCase().contains(query) ||
+              item.$2.toLowerCase().contains(query) ||
+              item.$3.toLowerCase().contains(query) ||
+              item.$4.toLowerCase().contains(query))
+          .toList();
+    }
+    return Scaffold(
+      backgroundColor: CgColors.pageBg,
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFD93440), Color(0xFFB3222D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Text(context.tr('新手指南 / 常見問題', 'Guide and FAQs'),
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(
+            key: const ValueKey('guide-faq-search'),
+            tooltip: context.tr('搜尋常見問題', 'Search FAQs'),
+            icon: const Icon(Icons.search_rounded),
+            onPressed: _openFaqSearch,
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.tr('消費三步', 'Three steps to use an offer'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 16)),
+                      const SizedBox(height: 8),
+                      _stepRow(Icons.search_rounded, 1,
+                          context.tr('1. 搜尋或瀏覽優惠券', '1. Find a coupon')),
+                      _stepRow(Icons.local_offer_outlined, 2,
+                          context.tr('2. 領取存入 Q Wallet', '2. Claim it in Q Wallet')),
+                      _stepRow(Icons.qr_code_2_rounded, 3,
+                          context.tr('3. 到店出示 QR 碼核銷', '3. Show the QR code in store')),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                Text(context.tr('常見問題', 'FAQs'),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 16)),
-                const SizedBox(height: 8),
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(context.tr('常見問題', 'FAQs'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 16)),
+                  ),
+                  if (query.isNotEmpty)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => setState(() => _faqQuery = ''),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        child: Text(
+                          context.tr('「$_faqQuery」✕', '"$_faqQuery" ✕'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: CgColors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                key: const ValueKey('guide-faq-topics'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (id, zh, en) in const [
+                    ('all', '全部', 'All'),
+                    ('use', '領取與用券', 'Claim & Use'),
+                    ('points', '積分', 'Points'),
+                    ('qr', 'QR 碼', 'QR Code'),
+                    ('account', '商戶與帳戶', 'Merchant & Account'),
+                  ])
+                    InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => setState(() => _topic = id),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 11, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _topic == id
+                              ? CgColors.primary
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _topic == id
+                                ? CgColors.primary
+                                : const Color(0xFFEDE2DF),
+                          ),
+                        ),
+                        child: Text(
+                          context.tr(zh, en),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _topic == id
+                                ? Colors.white
+                                : CgColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (filtered.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    side: const BorderSide(color: CgColors.cardBorder),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
                   ),
                   child: Column(
                     children: [
-                      for (final item in _faqs)
+                      Text(
+                        context.tr('找不到相關問題', 'No matching FAQs'),
+                        style: const TextStyle(
+                            color: CgColors.textSecondary,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _faqQuery = '';
+                          _topic = 'all';
+                        }),
+                        child: Text(context.tr('清除搜尋', 'Clear search')),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: Color(0xFFEDE2DF)),
+                  ),
+                  child: Column(
+                    children: [
+                      for (final item in filtered)
                         ExpansionTile(
                           title: Text(context.tr(item.$1, item.$2),
                               style:
@@ -4688,9 +4893,49 @@ class GuideScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-              ],
-            ),
+              const SizedBox(height: 14),
+              Container(
+                key: const ValueKey('guide-ask-qbot'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E8),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF0D9A7)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.auto_awesome_rounded,
+                        size: 20, color: Color(0xFF8A5300)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                            '仲有疑問？直接問 Q 仔幫手', 'Still have questions? Ask QBot'),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF704200),
+                        ),
+                      ),
+                    ),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(84, 38),
+                        shape: const StadiumBorder(),
+                        backgroundColor: Colors.white,
+                      ),
+                      onPressed: () =>
+                          Navigator.of(context).pushNamed('/qbot'),
+                      child: Text(context.tr('問 Q 仔', 'Ask QBot')),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }

@@ -642,10 +642,21 @@ class _MerchantReviewCardState extends State<_MerchantReviewCard> {
     final withReply = review.replyText.isNotEmpty;
     final disputed = review.status == 'disputed';
     final photos = review.images.map(_imageUri).whereType<Uri>().toList();
-    return Card(
-      margin: const EdgeInsets.only(bottom: CgTheme.space12),
+    return RepaintBoundary(
       child: Padding(
-        padding: const EdgeInsets.all(CgTheme.space16),
+        padding: const EdgeInsets.only(bottom: CgTheme.space12),
+        child: CgHoverSurface(
+          borderRadius: BorderRadius.circular(14),
+          child: Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: CgColors.vendorBorder),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(CgTheme.space16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -806,6 +817,9 @@ class _MerchantReviewCardState extends State<_MerchantReviewCard> {
           ],
         ),
       ),
+    ),
+        ),
+      ),
     );
   }
 }
@@ -924,6 +938,124 @@ class _ReviewActionSheetState extends State<_ReviewActionSheet> {
                             Text(context.tr('申訴期間此評價暫不計入星級。',
                                 'This review will not count toward the rating during the dispute.')),
                             const SizedBox(height: CgTheme.space12),
+                          ] else ...[
+                            Container(
+                              key: const ValueKey('merchant-reply-templates'),
+                              margin:
+                                  const EdgeInsets.only(bottom: CgTheme.space12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    context.tr('快捷回覆範本（一點代入）',
+                                        'Quick reply templates'),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: CgColors.vendorLink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final (title, body)
+                                          in (widget.review.overall > 3
+                                              ? [
+                                                  (
+                                                    context.tr(
+                                                        '多謝好評', 'Thank you'),
+                                                    context.tr(
+                                                      '多謝閣下支持同好評！我哋會繼續保持水準，期待您下次再臨！',
+                                                      'Thank you for your kind review! We look forward to welcoming you again soon.',
+                                                    ),
+                                                  ),
+                                                  (
+                                                    context.tr(
+                                                        '誠邀再臨', 'Welcome back'),
+                                                    context.tr(
+                                                      '感謝惠顧！歡迎下次帶埋朋友一齊再來享用我哋嘅精選套餐優惠。',
+                                                      'Thanks for dining with us! Hope to see you and your friends back soon.',
+                                                    ),
+                                                  ),
+                                                  (
+                                                    context.tr(
+                                                        '多謝回饋', 'Appreciate it'),
+                                                    context.tr(
+                                                      '多謝您嘅真實分享，團隊收到您嘅鼓勵好開心，下次見！',
+                                                      'Thank you for sharing your experience! Our team truly appreciates your support.',
+                                                    ),
+                                                  ),
+                                                ]
+                                              : [
+                                                  (
+                                                    context.tr(
+                                                        '誠摯致歉', 'Apologize'),
+                                                    context.tr(
+                                                      '非常抱歉未能令您滿意！我哋已即時向店長及團隊反映跟進，期待有機會為您提供更好體驗。',
+                                                      'We sincerely apologize for falling short. We have shared this with our team to improve immediately.',
+                                                    ),
+                                                  ),
+                                                  (
+                                                    context.tr(
+                                                        '跟進出品', 'Follow up'),
+                                                    context.tr(
+                                                      '多謝閣下寶貴意見，我哋已與廚房團隊檢討出品流程，感謝您幫我哋做得更好。',
+                                                      'Thank you for the honest feedback. Our kitchen team is reviewing this right away.',
+                                                    ),
+                                                  ),
+                                                  (
+                                                    context.tr(
+                                                        '歡迎再試', 'Try again'),
+                                                    context.tr(
+                                                      '很抱歉今次體驗未如理想，我哋正積極改善服務細節，誠邀您下次再給我們一次機會。',
+                                                      'Sorry your visit was not ideal. We are working to improve and hope to serve you better next time.',
+                                                    ),
+                                                  ),
+                                                ]))
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          onTap: _sending
+                                              ? null
+                                              : () {
+                                                  _text.value =
+                                                      TextEditingValue(
+                                                    text: body,
+                                                    selection:
+                                                        TextSelection.collapsed(
+                                                            offset:
+                                                                body.length),
+                                                  );
+                                                  setState(() {});
+                                                },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 5),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF8E8),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                  color:
+                                                      const Color(0xFFF0D9A7)),
+                                            ),
+                                            child: Text(
+                                              title,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF7A4E00),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                           TextField(
                             controller: _text,
