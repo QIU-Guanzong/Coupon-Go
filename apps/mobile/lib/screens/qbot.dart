@@ -1361,8 +1361,10 @@ class _QBotScreenState extends State<QBotScreen> {
                           ),
                           _activeContextStrip(),
                           if (_messages.isNotEmpty) const SizedBox(height: 6),
-                          for (final m in _messages)
-                            Align(
+                          for (var idx = 0; idx < _messages.length; idx++) ...[
+                            Builder(builder: (context) {
+                              final m = _messages[idx];
+                              return Align(
                                 alignment: m.$1 == 'user'
                                     ? Alignment.centerRight
                                     : Alignment.centerLeft,
@@ -1453,6 +1455,82 @@ class _QBotScreenState extends State<QBotScreen> {
                                           ),
                                         for (final offer in m.$4)
                                           _offerTile(offer),
+                                        if (m.$1 != 'user' &&
+                                            m.$2.trim().isNotEmpty)
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 8),
+                                            child: InkWell(
+                                              key: ValueKey(
+                                                  'qbot-copy-reply-$idx'),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              onTap: () {
+                                                final buf = StringBuffer(
+                                                    m.$2.trim());
+                                                if (m.$4.isNotEmpty) {
+                                                  buf.writeln();
+                                                  for (final o in m.$4) {
+                                                    final details = [
+                                                      if (o.shop.isNotEmpty)
+                                                        o.shop,
+                                                      if (o.price != null)
+                                                        'HK\$${o.price!.toStringAsFixed(0)}',
+                                                    ].join(' · ');
+                                                    buf.writeln(details.isEmpty
+                                                        ? '• ${o.name}'
+                                                        : '• ${o.name} ($details)');
+                                                  }
+                                                }
+                                                Clipboard.setData(ClipboardData(
+                                                    text:
+                                                        buf.toString().trim()));
+                                                showCgToast(
+                                                  context,
+                                                  t('已複製 Q仔 推薦內容',
+                                                      'Copied QBot recommendation'),
+                                                );
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 9,
+                                                        vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFFAF6F5),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFEDE2DF)),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.copy_rounded,
+                                                      size: 12,
+                                                      color: CgColors
+                                                          .textSecondary,
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      t('複製建議', 'Copy'),
+                                                      style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: CgColors
+                                                            .textSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         if (m.$1 != 'user' && m.$4.length >= 2)
                                           Padding(
                                             padding:
@@ -1529,7 +1607,10 @@ class _QBotScreenState extends State<QBotScreen> {
                                             ),
                                           ),
                                       ]),
-                                )),
+                                ),
+                              );
+                            }),
+                          ],
                           if (_latestLookup case final lookup?
                               when lookup.needsLocation || lookup.empty)
                             Wrap(spacing: 8, children: [

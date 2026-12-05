@@ -1077,6 +1077,7 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
   String? _error;
   String _sort = 'latest'; // latest | helpful
   String? _selectedTag;
+  int? _selectedStar;
   final Map<int, int> _helpfulCountOverrides = {};
   final Map<int, bool> _helpedOverrides = {};
 
@@ -1163,43 +1164,69 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
   }
 
   List<Review> get _filteredReviews {
+    var list = _reviews;
+    if (_selectedStar case final star?) {
+      list = list.where((r) => r.overall.round() == star).toList();
+    }
     final tag = _selectedTag;
-    if (tag == null || tag.isEmpty) return _reviews;
-    return _reviews.where((r) => r.tags.contains(tag)).toList();
+    if (tag != null && tag.isNotEmpty) {
+      list = list.where((r) => r.tags.contains(tag)).toList();
+    }
+    return list;
   }
 
   Widget _distributionBar(int star, int count, int total) {
     final frac = total == 0 ? 0.0 : count / total;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          SizedBox(
-              width: 34,
-              child: Text(context.tr('$star 星', '$star ★'),
-                  style: const TextStyle(
-                      fontSize: 12, color: CgColors.textSecondary))),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: frac,
-                backgroundColor: const Color(0xFFF0E8E6),
-                color: CgColors.amber,
-                minHeight: 7,
+    final selected = _selectedStar == star;
+    return InkWell(
+      key: ValueKey('review-star-filter-$star'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: count == 0 && !selected
+          ? null
+          : () => setState(() => _selectedStar = selected ? null : star),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFFFF1F1) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+                width: 34,
+                child: Text(context.tr('$star 星', '$star ★'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                      color:
+                          selected ? CgColors.primary : CgColors.textSecondary,
+                    ))),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: frac,
+                  backgroundColor: const Color(0xFFF0E8E6),
+                  color: selected ? CgColors.primary : CgColors.amber,
+                  minHeight: 7,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-              width: 26,
-              child: Text('$count',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                      fontSize: 11.5,
-                      color: CgColors.textSecondary,
-                      fontFeatures: [FontFeature.tabularFigures()]))),
-        ],
+            const SizedBox(width: 8),
+            SizedBox(
+                width: 26,
+                child: Text('$count',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w500,
+                        color: selected
+                            ? CgColors.primary
+                            : CgColors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()]))),
+          ],
+        ),
       ),
     );
   }
@@ -1446,6 +1473,18 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
                             _load();
                           },
                         ),
+                        if (_selectedStar != null)
+                          InputChip(
+                            key: const ValueKey('review-active-star-chip'),
+                            label: Text(context.tr('只看 $_selectedStar 星',
+                                '$_selectedStar★ only')),
+                            selected: true,
+                            selectedColor: const Color(0xFFFFEAE8),
+                            onDeleted: () =>
+                                setState(() => _selectedStar = null),
+                            onPressed: () =>
+                                setState(() => _selectedStar = null),
+                          ),
                       ],
                     ),
                     if (tags.isNotEmpty) ...[
@@ -1532,22 +1571,29 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Text(_selectedTag != null
-                                        ? context.tr('暫無包含此標籤的評價。',
-                                            'No reviews match this tag.')
+                                    Text((_selectedTag != null ||
+                                            _selectedStar != null)
+                                        ? context.tr('暫無符合條件的評價。',
+                                            'No reviews match this filter.')
                                         : context.tr(
                                             '暫時沒有評價。', 'No reviews yet.')),
                                     const SizedBox(height: 12),
                                     ElevatedButton(
                                         onPressed: () {
-                                          if (_selectedTag != null) {
-                                            setState(() => _selectedTag = null);
+                                          if (_selectedTag != null ||
+                                              _selectedStar != null) {
+                                            setState(() {
+                                              _selectedTag = null;
+                                              _selectedStar = null;
+                                            });
                                           } else {
                                             _load();
                                           }
                                         },
-                                        child: Text(_selectedTag != null
-                                            ? context.tr('清除標籤篩選', 'Clear tag')
+                                        child: Text((_selectedTag != null ||
+                                                _selectedStar != null)
+                                            ? context.tr(
+                                                '清除篩選條件', 'Clear filters')
                                             : context.tr('重新載入', 'Reload'))),
                                   ],
                                 ),
@@ -1566,18 +1612,25 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
                                     final dateStr = rev.createdAt != null
                                         ? reviewLocalDate(rev.createdAt!)
                                         : '';
-                                    return Card(
-                                      elevation: 0,
-                                      color: Colors.white,
-                                      margin: const EdgeInsets.fromLTRB(
-                                          12, 8, 12, 0),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(18),
-                                        side: const BorderSide(
-                                            color: Color(0xFFEDE2DF)),
-                                      ),
+                                    return RepaintBoundary(
                                       child: Padding(
-                                        padding: const EdgeInsets.all(14),
+                                        padding: const EdgeInsets.fromLTRB(
+                                            12, 8, 12, 0),
+                                        child: CgHoverSurface(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          child: Card(
+                                            elevation: 0,
+                                            color: Colors.white,
+                                            margin: EdgeInsets.zero,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                              side: const BorderSide(
+                                                  color: Color(0xFFEDE2DF)),
+                                            ),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(14),
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
@@ -1774,12 +1827,15 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
                                                 ),
                                               ],
                                             ),
-                                            if (rev.replyText.isNotEmpty)
-                                              _replyBox(rev),
-                                          ],
+                                              if (rev.replyText.isNotEmpty)
+                                                _replyBox(rev),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    );
+                                    ),
+                                  ),
+                                );
                                   },
                                 ),
                               ),

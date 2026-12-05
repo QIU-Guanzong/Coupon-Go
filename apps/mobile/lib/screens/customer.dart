@@ -2192,6 +2192,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _ctrl = TextEditingController();
   String _query = '';
+  String _resultKind = 'all';
   bool _clearingHistory = false;
   int _historyRevision = 0;
   int _resultSelection = 0;
@@ -2207,7 +2208,10 @@ class _SearchScreenState extends State<SearchScreen> {
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    setState(() => _query = text.trim());
+    setState(() {
+      _query = text.trim();
+      _resultKind = 'all';
+    });
   }
 
   Future<void> _clearHistory() async {
@@ -2436,7 +2440,10 @@ class _SearchScreenState extends State<SearchScreen> {
                         onPressed: () => _useSearchText(''),
                       ),
               ),
-              onChanged: (value) => setState(() => _query = value.trim()),
+              onChanged: (value) => setState(() {
+                _query = value.trim();
+                _resultKind = 'all';
+              }),
             ),
           ),
         ),
@@ -2663,8 +2670,11 @@ class _SearchScreenState extends State<SearchScreen> {
               : RequestView(
                   key: ValueKey(_query),
                   load: () => widget.api.suggestions(_query),
-                  content: (rows) => rows.isEmpty
-                      ? Center(
+                  content: (rows) {
+                    if (rows.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -2690,113 +2700,270 @@ class _SearchScreenState extends State<SearchScreen> {
                                   color: CgColors.textSecondary,
                                 ),
                               ),
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: rows.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 8),
-                          itemBuilder: (_, idx) {
-                            final row = rows[idx];
-                            final kind = row['kind'];
-                            final isCoupon = kind == 'coupon';
-                            final isBranch =
-                                kind == 'branch' || row['has_branch'] == 1;
-                            final icon = isCoupon
-                                ? Icons.confirmation_number_outlined
-                                : isBranch
-                                    ? Icons.place_outlined
-                                    : Icons.storefront_outlined;
-                            final badgeLabel = isCoupon
-                                ? t('優惠券', 'Coupon')
-                                : isBranch
-                                    ? t('分店', 'Branch')
-                                    : t('商戶', 'Shop');
-                            final badgeBg = isCoupon
-                                ? const Color(0xFFFFF0EE)
-                                : isBranch
-                                    ? const Color(0xFFFFF7E6)
-                                    : const Color(0xFFF3F5F8);
-                            final badgeFg = isCoupon
-                                ? CgColors.primary
-                                : isBranch
-                                    ? const Color(0xFF9A5B00)
-                                    : CgColors.textSecondary;
-                            final subtitle = (row['subtitle'] ?? '').toString();
-                            return Material(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                      color: const Color(0xFFEDE2DF)),
+                              const SizedBox(height: 14),
+                              Text(
+                                t('試試熱門關鍵字', 'Try popular searches'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: CgColors.textSecondary,
                                 ),
-                                child: ListTile(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  leading: Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: badgeBg,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Icon(icon, size: 20, color: badgeFg),
-                                  ),
-                                  title: Text(
-                                    row['title'],
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: CgColors.textPrimary,
-                                    ),
-                                  ),
-                                  subtitle: subtitle.isEmpty
-                                      ? null
-                                      : Text(
-                                          subtitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            color: CgColors.textSecondary,
-                                          ),
-                                        ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  for (final (zh, en) in const [
+                                    ('銅鑼灣', 'Causeway Bay'),
+                                    ('火鍋', 'Hotpot'),
+                                    ('咖啡', 'Coffee'),
+                                  ])
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(18),
+                                      onTap: () => _useSearchText(t(zh, en)),
+                                      child: Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
+                                            horizontal: 12, vertical: 6),
                                         decoration: BoxDecoration(
-                                          color: badgeBg,
+                                          color: Colors.white,
                                           borderRadius:
-                                              BorderRadius.circular(999),
+                                              BorderRadius.circular(18),
+                                          border: Border.all(
+                                              color: CgColors.warmBorder),
                                         ),
                                         child: Text(
-                                          badgeLabel,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          t(zh, en),
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
                                             fontWeight: FontWeight.w700,
-                                            color: badgeFg,
+                                            color: CgColors.textPrimary,
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
-                                      const Icon(Icons.chevron_right_rounded,
-                                          size: 18,
-                                          color: CgColors.textSecondary),
-                                    ],
-                                  ),
-                                  onTap: () => _openResult(row),
-                                ),
+                                    ),
+                                ],
                               ),
-                            );
-                          },
+                              const SizedBox(height: 14),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(150, 42),
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: () =>
+                                    Navigator.of(context).pushNamed('/qbot'),
+                                icon: const Icon(Icons.auto_awesome_outlined,
+                                    size: 17),
+                                label: Text(t('問 Q 仔幫手搵', 'Ask QBot')),
+                              ),
+                            ],
+                          ),
                         ),
+                      );
+                    }
+                    String rowKind(Map row) {
+                      final k = row['kind'];
+                      if (k == 'coupon') return 'coupon';
+                      if (k == 'branch' || row['has_branch'] == 1) {
+                        return 'branch';
+                      }
+                      return 'shop';
+                    }
+                    final couponCount =
+                        rows.where((r) => rowKind(r as Map) == 'coupon').length;
+                    final branchCount =
+                        rows.where((r) => rowKind(r as Map) == 'branch').length;
+                    final shopCount = rows.length - couponCount - branchCount;
+                    final activeKind = switch (_resultKind) {
+                      'coupon' when couponCount > 0 => 'coupon',
+                      'shop' when shopCount > 0 => 'shop',
+                      'branch' when branchCount > 0 => 'branch',
+                      _ => 'all',
+                    };
+                    final visibleRows = activeKind == 'all'
+                        ? rows
+                        : rows
+                            .where((r) => rowKind(r as Map) == activeKind)
+                            .toList();
+                    return Column(
+                      children: [
+                        Container(
+                          key: const ValueKey('search-result-filters'),
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final (id, label) in [
+                                  ('all', t('全部 (${rows.length})', 'All (${rows.length})')),
+                                  if (couponCount > 0)
+                                    ('coupon', t('優惠券 ($couponCount)', 'Coupons ($couponCount)')),
+                                  if (shopCount > 0)
+                                    ('shop', t('商戶 ($shopCount)', 'Stores ($shopCount)')),
+                                  if (branchCount > 0)
+                                    ('branch', t('分店 ($branchCount)', 'Branches ($branchCount)')),
+                                ])
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(18),
+                                      onTap: () =>
+                                          setState(() => _resultKind = id),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: activeKind == id
+                                              ? CgColors.primary
+                                              : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          border: Border.all(
+                                            color: activeKind == id
+                                                ? CgColors.primary
+                                                : CgColors.warmBorder,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          label,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: activeKind == id
+                                                ? Colors.white
+                                                : CgColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: visibleRows.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, idx) {
+                              final row = visibleRows[idx];
+                              final kind = row['kind'];
+                              final isCoupon = kind == 'coupon';
+                              final isBranch =
+                                  kind == 'branch' || row['has_branch'] == 1;
+                              final icon = isCoupon
+                                  ? Icons.confirmation_number_outlined
+                                  : isBranch
+                                      ? Icons.place_outlined
+                                      : Icons.storefront_outlined;
+                              final badgeLabel = isCoupon
+                                  ? t('優惠券', 'Coupon')
+                                  : isBranch
+                                      ? t('分店', 'Branch')
+                                      : t('商戶', 'Shop');
+                              final badgeBg = isCoupon
+                                  ? const Color(0xFFFFF0EE)
+                                  : isBranch
+                                      ? const Color(0xFFFFF7E6)
+                                      : const Color(0xFFF3F5F8);
+                              final badgeFg = isCoupon
+                                  ? CgColors.primary
+                                  : isBranch
+                                      ? const Color(0xFF9A5B00)
+                                      : CgColors.textSecondary;
+                              final subtitle =
+                                  (row['subtitle'] ?? '').toString();
+                              return RepaintBoundary(
+                                child: CgHoverSurface(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Material(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                            color: const Color(0xFFEDE2DF)),
+                                      ),
+                                      child: ListTile(
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                        ),
+                                        leading: Container(
+                                          width: 40,
+                                          height: 40,
+                                          decoration: BoxDecoration(
+                                            color: badgeBg,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Icon(icon,
+                                              size: 20, color: badgeFg),
+                                        ),
+                                        title: Text(
+                                          row['title'],
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: CgColors.textPrimary,
+                                          ),
+                                        ),
+                                        subtitle: subtitle.isEmpty
+                                            ? null
+                                            : Text(
+                                                subtitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  color: CgColors.textSecondary,
+                                                ),
+                                              ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: badgeBg,
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                badgeLabel,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: badgeFg,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            const Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 18,
+                                                color: CgColors.textSecondary),
+                                          ],
+                                        ),
+                                        onTap: () => _openResult(row),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
         ),
       ),
@@ -5451,6 +5618,9 @@ class LimitedTimeScreen extends StatefulWidget {
 
 class _LimitedTimeScreenState extends State<LimitedTimeScreen> {
   String _waveTab = 'all';
+  bool _availableNowOnly = false;
+  String _sortBy = 'default';
+  bool _freeOnly = false;
 
   Future<List<dynamic>> _loadFilteredLimited() async {
     final rows = await widget.api.limitedTime();
@@ -5514,6 +5684,130 @@ class _LimitedTimeScreenState extends State<LimitedTimeScreen> {
               selectedTab: _waveTab,
               onSelectTab: (t) => setState(() => _waveTab = t),
             ),
+            Container(
+              key: const ValueKey('limited-quick-filters'),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => setState(
+                            () => _availableNowOnly = !_availableNowOnly),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: _availableNowOnly
+                                ? const Color(0xFFE5F4E9)
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: _availableNowOnly
+                                  ? const Color(0xFF176836)
+                                  : CgColors.warmBorder,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 13,
+                                color: _availableNowOnly
+                                    ? const Color(0xFF176836)
+                                    : CgColors.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                context.tr('現在可用', 'Available now'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _availableNowOnly
+                                      ? const Color(0xFF176836)
+                                      : CgColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    for (final (key, zh, en) in const [
+                      ('best_value', '最抵折扣', 'Best deal'),
+                      ('low_stock', '即將搶完', 'Low stock'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => setState(() =>
+                              _sortBy = _sortBy == key ? 'default' : key),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _sortBy == key
+                                  ? const Color(0xFF3A2B29)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: _sortBy == key
+                                    ? const Color(0xFF3A2B29)
+                                    : CgColors.warmBorder,
+                              ),
+                            ),
+                            child: Text(
+                              context.tr(zh, en),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _sortBy == key
+                                    ? Colors.white
+                                    : CgColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => setState(() => _freeOnly = !_freeOnly),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _freeOnly
+                              ? const Color(0xFFFFF1F1)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _freeOnly
+                                ? CgColors.primary
+                                : CgColors.warmBorder,
+                          ),
+                        ),
+                        child: Text(
+                          context.tr('免費領取', 'Free only'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _freeOnly
+                                ? CgColors.primary
+                                : CgColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             _LimitedBargainPreview(api: widget.api),
             _LimitedNotification(
                 key: ValueKey(widget.api.isLoggedIn), api: widget.api),
@@ -5521,6 +5815,14 @@ class _LimitedTimeScreenState extends State<LimitedTimeScreen> {
                 child: CouponResults(
                     key: ValueKey(_waveTab),
                     api: widget.api,
+                    availableNowOnly: _availableNowOnly,
+                    sortBy: _sortBy,
+                    freeOnly: _freeOnly,
+                    onResetQuickFilters: () => setState(() {
+                          _availableNowOnly = false;
+                          _sortBy = 'default';
+                          _freeOnly = false;
+                        }),
                     load: _loadFilteredLimited,
                     onOpenCoupon: widget.onOpenCoupon)),
           ]),
@@ -5655,44 +5957,92 @@ class _OffPeakFlashHeaderState extends State<_OffPeakFlashHeader> {
               for (var i = 0; i < waves.length; i++) ...[
                 if (i > 0) const SizedBox(width: 6),
                 Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: i == activeIdx
-                          ? const Color(0xFFF6E3B4)
-                          : Colors.white.withValues(alpha: 0.10),
+                  child: Builder(builder: (context) {
+                    final waveKey = i == 0
+                        ? 'all'
+                        : i == 1
+                            ? 'offpeak'
+                            : 'late';
+                    final isSelected = widget.selectedTab == waveKey;
+                    final isLive = i == activeIdx;
+                    return InkWell(
                       borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          waves[i].$1,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: i == activeIdx
-                                ? const Color(0xFF6B1014)
-                                : const Color(0xFFFFE082),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                      onTap: () => widget.onSelectTab(waveKey),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(0xFFF6E3B4)
+                              : isLive
+                                  ? Colors.white.withValues(alpha: 0.18)
+                                  : Colors.white.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(10),
+                          border: isSelected
+                              ? Border.all(
+                                  color: const Color(0xFFFFD54F), width: 1.2)
+                              : null,
                         ),
-                        Text(
-                          waves[i].$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: i == activeIdx
-                                ? const Color(0xFF2B1715)
-                                : Colors.white,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  waves[i].$1,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: isSelected
+                                        ? const Color(0xFF6B1014)
+                                        : const Color(0xFFFFE082),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                                if (isLive) ...[
+                                  const SizedBox(width: 4),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 4, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? const Color(0xFFCE2E39)
+                                          : const Color(0xFFFFD54F),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      context.tr('搶購中', 'LIVE'),
+                                      style: TextStyle(
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: isSelected
+                                            ? Colors.white
+                                            : const Color(0xFF4A2000),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            Text(
+                              waves[i].$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isSelected
+                                    ? const Color(0xFF2B1715)
+                                    : Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  }),
                 ),
               ],
             ],
