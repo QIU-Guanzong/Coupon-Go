@@ -111,15 +111,21 @@ else
   echo "=== [2/5] 已按 --skip-tests 跳过测试 ==="
 fi
 
+precompress_web_dir() {
+  local dir="$1"
+  find "${dir}" -type f ! -name "*.gz" -exec gzip -9 -k -f {} +
+}
+
 mkdir -p "${RELEASE_DIR}" "${PACKAGE_DIR}"
 rm -rf "${PREVIEW_WEB_DIR}" "${TRIAL_WEB_DIR}"
 
 echo "=== [3/5] 构建公网浏览版 (/coupongo/) ==="
+rm -rf "${MOBILE_DIR}/build/web"
 if [[ "${UNIFIED_TRIAL}" -eq 1 ]]; then
   (
     cd "${MOBILE_DIR}"
-    "${FLUTTER_EXE}" pub get
-    "${FLUTTER_EXE}" build web --release --no-web-resources-cdn \
+    "${FLUTTER_EXE}" pub get --offline || "${FLUTTER_EXE}" pub get
+    "${FLUTTER_EXE}" build web --no-pub --release --wasm --pwa-strategy=none --no-web-resources-cdn \
       --base-href=/coupongo/ \
       --dart-define=PUBLIC_TRIAL=true \
       --dart-define=API_BASE_URL=/coupongo-trial \
@@ -128,8 +134,8 @@ if [[ "${UNIFIED_TRIAL}" -eq 1 ]]; then
 else
   (
     cd "${MOBILE_DIR}"
-    "${FLUTTER_EXE}" pub get
-    "${FLUTTER_EXE}" build web --release --no-web-resources-cdn \
+    "${FLUTTER_EXE}" pub get --offline || "${FLUTTER_EXE}" pub get
+    "${FLUTTER_EXE}" build web --no-pub --release --wasm --pwa-strategy=none --no-web-resources-cdn \
       --base-href=/coupongo/ \
       --dart-define=PUBLIC_DEMO=true \
       --dart-define=API_BASE_URL= \
@@ -137,17 +143,21 @@ else
   )
 fi
 cp -R "${MOBILE_DIR}/build/web" "${PREVIEW_WEB_DIR}"
+precompress_web_dir "${PREVIEW_WEB_DIR}"
 
 echo "=== [4/5] 构建模拟交互体验版 (/coupongo-trial/) ==="
+rm -rf "${MOBILE_DIR}/build/web"
 (
   cd "${MOBILE_DIR}"
-  "${FLUTTER_EXE}" build web --release --no-web-resources-cdn \
+  "${FLUTTER_EXE}" build web --no-pub --release --wasm --pwa-strategy=none --no-web-resources-cdn \
     --base-href=/coupongo-trial/ \
     --dart-define=PUBLIC_TRIAL=true \
     --dart-define=API_BASE_URL=/coupongo-trial \
     --dart-define="PUBLIC_WEB_URL=${TRIAL_WEB_URL}"
 )
 cp -R "${MOBILE_DIR}/build/web" "${TRIAL_WEB_DIR}"
+precompress_web_dir "${TRIAL_WEB_DIR}"
+rm -rf "${MOBILE_DIR}/build/web"
 
 echo "=== [5/5] 归档 tar.gz 并生成 package-receipt.jsonl ==="
 PREVIEW_TAR_NAME="coupongo-preview-${REV}${DIRTY_SUFFIX}.tar.gz"
@@ -180,7 +190,9 @@ def count_files(directory: pathlib.Path) -> int:
 preview_dir = release_dir / "preview-web"
 trial_dir = release_dir / "trial-web"
 preview_js_sha = sha256_of(preview_dir / "main.dart.js")
+preview_wasm_sha = sha256_of(preview_dir / "main.dart.wasm")
 trial_js_sha = sha256_of(trial_dir / "main.dart.js")
+trial_wasm_sha = sha256_of(trial_dir / "main.dart.wasm")
 preview_tar_sha = sha256_of(preview_tar)
 trial_tar_sha = sha256_of(trial_tar)
 
@@ -190,7 +202,9 @@ summary_record = {
     "built_at": built_at,
     "mode": "unified_trial" if unified_trial else "split_preview_and_trial",
     "preview_main_dart_js_sha256": preview_js_sha,
+    "preview_main_dart_wasm_sha256": preview_wasm_sha,
     "main_dart_js_sha256": trial_js_sha,
+    "main_dart_wasm_sha256": trial_wasm_sha,
     "preview_tar": preview_tar.name,
     "preview_tar_sha256": preview_tar_sha,
     "preview_files": count_files(preview_dir),
