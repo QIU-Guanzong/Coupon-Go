@@ -1007,6 +1007,12 @@ class _OperatingResults extends StatelessWidget {
             _rate(totals['conversion_rate'], totals['claims'])
           ),
         ]),
+        const SizedBox(height: 10),
+        _MerchantConversionFunnelBar(
+          claims: claims.toInt(),
+          redeemed: ((totals['redeemed_claims'] as num?) ?? redemptions).toInt(),
+        ),
+        const SizedBox(height: 8),
         Text(context.tr('轉化率按期內領取並在同一期間完成可對賬核銷的券計算。',
             'Conversion counts vouchers claimed and reconciled within the selected period.')),
         if (trend.isNotEmpty)
@@ -1042,6 +1048,162 @@ class _OperatingResults extends StatelessWidget {
           ),
       ],
     ]);
+  }
+}
+
+class _MerchantConversionFunnelBar extends StatelessWidget {
+  const _MerchantConversionFunnelBar({
+    required this.claims,
+    required this.redeemed,
+  });
+
+  final int claims;
+  final int redeemed;
+
+  @override
+  Widget build(BuildContext context) {
+    final safeClaims = claims > 0 ? claims : 1;
+    final ratio = (redeemed / safeClaims).clamp(0.0, 1.0);
+    final healthy = ratio >= 0.40;
+    final steady = ratio >= 0.20;
+    final statusBg = healthy
+        ? const Color(0xFFE7F6EE)
+        : steady
+            ? const Color(0xFFFFF6DE)
+            : const Color(0xFFFFEFEA);
+    final statusFg = healthy
+        ? const Color(0xFF146C3B)
+        : steady
+            ? const Color(0xFF8A5600)
+            : CgColors.primary;
+    final statusText = healthy
+        ? context.tr('高效轉化', 'High conversion')
+        : steady
+            ? context.tr('穩健轉化', 'Steady')
+            : context.tr('待提振', 'Needs boost');
+
+    return Container(
+      key: const ValueKey('merchant-conversion-funnel'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _paper,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _rule),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.filter_alt_outlined,
+                      size: 15, color: Color(0xFF9A640A)),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      context.tr('領券 → 到店轉化漏斗', 'Claim → Visit Funnel'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusText,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: statusFg,
+                  ),
+                ),
+              ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.tr('派券基數', 'Claims pool'),
+                  style: const TextStyle(
+                      fontSize: 11.5, color: CgColors.textSecondary),
+                ),
+              ),
+              Text(
+                '$claims',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: claims > 0 ? 1.0 : 0.0,
+              minHeight: 6,
+              backgroundColor: const Color(0xFFECE4D5),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                  Color(0xFFC8922A)),
+            ),
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.tr('到店核銷', 'Redeemed visits'),
+                  style: const TextStyle(
+                      fontSize: 11.5, color: CgColors.textSecondary),
+                ),
+              ),
+              Text(
+                '$redeemed / $claims',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: statusFg,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 6,
+              backgroundColor: const Color(0xFFECE4D5),
+              valueColor: AlwaysStoppedAnimation<Color>(statusFg),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

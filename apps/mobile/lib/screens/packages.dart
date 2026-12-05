@@ -2527,120 +2527,189 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                // 第 3 卡：分類團購菜單明細卡（大眾點評收據風 + 價值錨點對比）
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFEDE2DF)),
+                // 第 3 卡：港式小票式菜單明細卡（真齒孔實體票根 + 立省蓋章）
+                ClipPath(
+                  key: const ValueKey('package-editorial-receipt'),
+                  clipper: const CgTicketClipper(
+                    borderRadius: 18,
+                    notchRadius: 9,
+                    verticalSplitFraction: 0.72,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.restaurant_menu_rounded,
-                              size: 18, color: CgColors.primary),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              sharedText('套餐內容', 'Included in the package'),
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w800),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFAF6F5),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              sharedText(
-                                '共 ${p.itemLines.isNotEmpty ? p.itemLines.length : p.items.length} 項',
-                                '${p.itemLines.isNotEmpty ? p.itemLines.length : p.items.length} items',
-                              ),
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: CgColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      if (p.itemLines.isNotEmpty)
-                        ..._buildGroupedMenuLines(context, p)
-                      else
-                        ...p.items.map((i) => Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text('· $i'),
-                            )),
-                      const Divider(height: 22, color: Color(0xFFF1E8E6)),
-                      if (p.originalPrice > p.packagePrice) ...[
-                        Row(
+                  child: CustomPaint(
+                    foregroundPainter: const CgTicketBorderPainter(
+                      borderColor: Color(0xFFE7DDD2),
+                      perforationColor: Color(0xFFD5B7AC),
+                      borderRadius: 18,
+                      notchRadius: 9,
+                      verticalSplitFraction: 0.72,
+                    ),
+                    child: Material(
+                      color: Colors.white,
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              sharedText('門市總價值', 'Regular total'),
+                              sharedText('ITEMIZED MENU · 堂食明細',
+                                  'ITEMIZED MENU'),
                               style: const TextStyle(
-                                fontSize: 12.5,
-                                color: CgColors.textSecondary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.0,
+                                color: CgColors.brassGold,
                               ),
                             ),
-                            const Spacer(),
-                            Text(
-                              formatHkd(p.originalPrice),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                decoration: TextDecoration.lineThrough,
-                                color: CgColors.textSecondary,
-                                fontFeatures: [FontFeature.tabularFigures()],
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                const Icon(Icons.restaurant_menu_rounded,
+                                    size: 18, color: CgColors.primary),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    sharedText(
+                                        '套餐內容', 'Included in the package'),
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFAF6F5),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    sharedText(
+                                      '共 ${p.itemLines.isNotEmpty ? p.itemLines.length : p.items.length} 項',
+                                      '${p.itemLines.isNotEmpty ? p.itemLines.length : p.items.length} items',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: CgColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (p.itemLines.isNotEmpty)
+                              ..._buildGroupedMenuLines(context, p)
+                            else
+                              ...p.items.map((i) => Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text('· $i'),
+                                  )),
+                            const SizedBox(height: 18),
+                            if (p.originalPrice > p.packagePrice) ...[
+                              Row(
+                                children: [
+                                  Text(
+                                    sharedText('門市總價值', 'Regular total'),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: CgColors.textSecondary,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    formatHkd(p.originalPrice),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      decoration: TextDecoration.lineThrough,
+                                      color: CgColors.textSecondary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Text(
+                                    sharedText('團購優惠立減', 'Bundle discount'),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: CgColors.primary,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '-${formatHkd(p.originalPrice - p.packagePrice)}',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: CgColors.primary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            Row(
+                              children: [
+                                Text(sharedText('合計', 'Total'),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                if (p.originalPrice > p.packagePrice) ...[
+                                  const SizedBox(width: 8),
+                                  Transform.rotate(
+                                    angle: -0.05,
+                                    child: Container(
+                                      key: const ValueKey(
+                                          'package-receipt-seal'),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFFF4F2),
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: Border.all(
+                                          color: CgColors.primary
+                                              .withValues(alpha: 0.72),
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        sharedText(
+                                          '立省 ${formatHkd(p.originalPrice - p.packagePrice)}',
+                                          'SAVE ${formatHkd(p.originalPrice - p.packagePrice)}',
+                                        ),
+                                        style: const TextStyle(
+                                          color: CgColors.primary,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const Spacer(),
+                                Text(formatHkd(p.packagePrice),
+                                    style: const TextStyle(
+                                        color: CgColors.primary,
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w900,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures()
+                                        ])),
+                              ],
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Text(
-                              sharedText('團購優惠立減', 'Bundle discount'),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: CgColors.primary,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '-${formatHkd(p.originalPrice - p.packagePrice)}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: CgColors.primary,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      Row(
-                        children: [
-                          Text(sharedText('合計', 'Total'),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800)),
-                          const Spacer(),
-                          Text(formatHkd(p.packagePrice),
-                              style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w900,
-                                  fontFeatures: [FontFeature.tabularFigures()])),
-                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -5187,31 +5256,115 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
   }
 
   Widget _orderSummary() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFEDE2DF)),
+    final isIssued = _phase == _PollPhase.paid && (_order.walletItemId ?? 0) > 0;
+    return ClipPath(
+      key: const ValueKey('payment-result-ticket'),
+      clipper: const CgTicketClipper(
+        borderRadius: 18,
+        notchRadius: 8,
+        verticalSplitFraction: 0.66,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(_order.packageName,
-              style:
-                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text('${_order.shopName} · 訂單 #${_order.id}',
-              style: const TextStyle(color: CgColors.textSecondary)),
-          const SizedBox(height: 6),
-          Text(formatHkd(_order.amount),
-              style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: CgColors.primary,
-                  fontFeatures: [FontFeature.tabularFigures()])),
-        ],
+      child: CustomPaint(
+        foregroundPainter: const CgTicketBorderPainter(
+          borderColor: Color(0xFFE7DDD2),
+          perforationColor: Color(0xFFD5B7AC),
+          borderRadius: 18,
+          notchRadius: 8,
+          verticalSplitFraction: 0.66,
+        ),
+        child: Material(
+          color: Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_order.packageName,
+                              style: const TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 4),
+                          Text('${_order.shopName} · 訂單 #${_order.id}',
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary)),
+                        ],
+                      ),
+                    ),
+                    if (isIssued)
+                      Transform.rotate(
+                        angle: -0.06,
+                        child: Container(
+                          key: const ValueKey('payment-paid-seal'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF4F2),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: CgColors.primary,
+                              width: 1.4,
+                            ),
+                          ),
+                          child: Text(
+                            context.tr('已出券 · ISSUED', 'ISSUED'),
+                            style: const TextStyle(
+                              color: CgColors.primary,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(formatHkd(_order.amount),
+                    style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: CgColors.primary,
+                        fontFeatures: [FontFeature.tabularFigures()])),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    const Icon(Icons.qr_code_2_rounded,
+                        size: 16, color: CgColors.brassGold),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'Q Wallet 電子憑證 · 到店出示核銷',
+                          'Q Wallet digital voucher · present in store',
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: CgColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '× ${_order.quantity}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: CgColors.editorialInk,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

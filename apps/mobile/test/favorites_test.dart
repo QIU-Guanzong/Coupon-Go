@@ -128,6 +128,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('Favorites'), findsOneWidget);
+    expect(find.byKey(const ValueKey('favorites-share-shortlist')), findsOneWidget);
     await tester.tap(find.text('Tea House'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Remove from favorites'));

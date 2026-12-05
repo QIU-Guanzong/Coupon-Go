@@ -132,6 +132,7 @@ class BrowsingHistoryScreen extends StatefulWidget {
 class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
   late Future<List<RecentVisit>> _rows = widget.load(widget.storageKey);
   bool _opening = false;
+  VisitKind? _kindFilter;
   late final int _revision;
 
   void _identityChanged() {
@@ -173,6 +174,57 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
     }
   }
 
+  Widget _historyCard(BuildContext context, RecentVisit row) => RepaintBoundary(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: CgHoverSurface(
+            borderRadius: BorderRadius.circular(18),
+            child: Card(
+              elevation: 0,
+              color: Colors.white,
+              margin: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFEDE2DF)),
+              ),
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                leading: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFF1EF), Color(0xFFFFE5E0)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    row.kind == VisitKind.coupon
+                        ? Icons.local_offer_outlined
+                        : Icons.storefront_outlined,
+                    color: CgColors.primary,
+                    size: 20,
+                  ),
+                ),
+                title: Text(row.name,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(
+                  row.kind == VisitKind.coupon
+                      ? context.tr('優惠券 · 點擊查看詳情', 'Coupon · Tap to view')
+                      : context.tr('商戶 · 點擊逛店', 'Store · Tap to browse'),
+                  style: const TextStyle(
+                      color: CgColors.textSecondary, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded,
+                    color: CgColors.textSecondary),
+                onTap: _opening ? null : () => _open(row),
+              ),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: CgColors.pageBg,
@@ -198,74 +250,102 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
                         child: Text(context.tr(
                             '暫時沒有瀏覽記錄。', 'No recently viewed items.')));
                   }
+                  final couponCount =
+                      rows.where((r) => r.kind == VisitKind.coupon).length;
+                  final shopCount =
+                      rows.where((r) => r.kind == VisitKind.shop).length;
+                  final visibleRows = _kindFilter == null
+                      ? rows
+                      : rows.where((r) => r.kind == _kindFilter).toList();
+                  Widget filterPill(VisitKind? kind, String label) {
+                    final active = _kindFilter == kind;
+                    return ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
+                      label: Text(label),
+                      selected: active,
+                      selectedColor: CgColors.primary,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(
+                        color: active
+                            ? CgColors.primary
+                            : const Color(0xFFE6D8D5),
+                      ),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: active ? Colors.white : CgColors.textPrimary,
+                      ),
+                      onSelected: (_) => setState(() => _kindFilter = kind),
+                    );
+                  }
+
                   return Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 880),
-                      child: ListView.builder(
+                      child: ListView(
                         padding: const EdgeInsets.all(14),
-                        itemCount: rows.length,
-                        itemBuilder: (_, index) {
-                          final row = rows[index];
-                          return RepaintBoundary(
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: CgHoverSurface(
-                                borderRadius: BorderRadius.circular(18),
-                                child: Card(
-                                  elevation: 0,
-                                  color: Colors.white,
-                                  margin: EdgeInsets.zero,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                    side: const BorderSide(
-                                        color: Color(0xFFEDE2DF)),
-                                  ),
-                                  child: ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 14, vertical: 6),
-                                    leading: Container(
-                                      width: 42,
-                                      height: 42,
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFFFFF1EF),
-                                            Color(0xFFFFE5E0)
-                                          ],
-                                        ),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Icon(
-                                        row.kind == VisitKind.coupon
-                                            ? Icons.local_offer_outlined
-                                            : Icons.storefront_outlined,
-                                        color: CgColors.primary,
-                                        size: 20,
-                                      ),
-                                    ),
-                                    title: Text(row.name,
+                        children: [
+                          Padding(
+                            key: const ValueKey('history-kind-filters'),
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                filterPill(
+                                  null,
+                                  context.tr('全部 (${rows.length})',
+                                      'All (${rows.length})'),
+                                ),
+                                filterPill(
+                                  VisitKind.coupon,
+                                  context.tr('優惠券 ($couponCount)',
+                                      'Coupons ($couponCount)'),
+                                ),
+                                filterPill(
+                                  VisitKind.shop,
+                                  context.tr('商戶 ($shopCount)',
+                                      'Stores ($shopCount)'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (visibleRows.isEmpty)
+                            Card(
+                              elevation: 0,
+                              color: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                side: const BorderSide(
+                                    color: Color(0xFFEDE2DF)),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        context.tr('此分類暫無瀏覽記錄',
+                                            'No history in this category'),
                                         style: const TextStyle(
-                                            fontWeight: FontWeight.w800)),
-                                    subtitle: Text(
-                                      row.kind == VisitKind.coupon
-                                          ? context.tr('優惠券 · 點擊查看詳情',
-                                              'Coupon · Tap to view')
-                                          : context.tr('商戶 · 點擊逛店',
-                                              'Store · Tap to browse'),
-                                      style: const TextStyle(
-                                          color: CgColors.textSecondary,
-                                          fontSize: 12),
+                                            color: CgColors.textSecondary),
+                                      ),
                                     ),
-                                    trailing: const Icon(
-                                        Icons.chevron_right_rounded,
-                                        color: CgColors.textSecondary),
-                                    onTap: _opening ? null : () => _open(row),
-                                  ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          setState(() => _kindFilter = null),
+                                      child: Text(
+                                          context.tr('查看全部', 'View all')),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            )
+                          else
+                            for (final row in visibleRows)
+                              _historyCard(context, row),
+                        ],
                       ),
                     ),
                   );

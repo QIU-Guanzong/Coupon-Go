@@ -3987,19 +3987,27 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
             children: [
-              // 第 1 卡：打孔票根主視覺卡 + 可點擊商戶名片條
-              Card(
-                margin: EdgeInsets.zero,
-                clipBehavior: Clip.antiAlias,
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFEDE4E2)),
+              // 第 1 卡：真齒孔實體票根主視覺卡 + 可點擊商戶名片條
+              ClipPath(
+                key: const ValueKey('coupon-detail-ticket'),
+                clipper: CgTicketClipper(
+                  borderRadius: 18,
+                  notchRadius: 9,
+                  verticalSplitFraction: c.image.isNotEmpty ? 0.80 : 0.72,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+                child: CustomPaint(
+                  foregroundPainter: CgTicketBorderPainter(
+                    borderColor: const Color(0xFFE7DDD2),
+                    perforationColor: const Color(0xFFD5B7AC),
+                    borderRadius: 18,
+                    notchRadius: 9,
+                    verticalSplitFraction: c.image.isNotEmpty ? 0.80 : 0.72,
+                  ),
+                  child: Material(
+                    color: Colors.white,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                     if (c.image.isNotEmpty)
                       GestureDetector(
                         onTap: () => showReviewPhotoLightbox(
@@ -4224,47 +4232,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                         ],
                       ),
                     ),
-                    // 打孔票根分割線
-                    SizedBox(
-                      height: 18,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: LayoutBuilder(
-                              builder: (_, box) {
-                                final count =
-                                    (box.maxWidth / 10).floor().clamp(8, 80);
-                                return Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: List.generate(
-                                    count,
-                                    (_) => const SizedBox(
-                                      width: 5,
-                                      height: 1.2,
-                                      child: ColoredBox(
-                                          color: Color(0xFFE6D8D5)),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          const Positioned(
-                            left: -9,
-                            child: CircleAvatar(
-                                radius: 9, backgroundColor: CgColors.pageBg),
-                          ),
-                          const Positioned(
-                            right: -9,
-                            child: CircleAvatar(
-                                radius: 9, backgroundColor: CgColors.pageBg),
-                          ),
-                        ],
-                      ),
-                    ),
+                    // 預留票根齒孔透氣間距（由 CgTicketClipper + CgTicketBorderPainter 繪製真實半圓缺口與撕線）
+                    const SizedBox(height: 16),
                     // 可點擊商戶名片條
                     InkWell(
                       onTap: canOpenShop ? openShopPage : null,
@@ -4412,7 +4381,9 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                         ),
                       ),
                     ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -7004,6 +6975,7 @@ class _ShopSavingsCalculator extends StatefulWidget {
 class _ShopSavingsCalculatorState extends State<_ShopSavingsCalculator> {
   double _spend = 200;
   int _party = 2;
+  bool _includeServiceCharge = false;
 
   @override
   Widget build(BuildContext context) {
@@ -7052,6 +7024,11 @@ class _ShopSavingsCalculatorState extends State<_ShopSavingsCalculator> {
     final pickPackage = bestPackage != null && bestPkgSave >= bestCouponSave;
     final bestSavings = pickPackage ? bestPkgSave : bestCouponSave;
     final hasWinner = pickPackage || bestCpn != null;
+    final svcFactor = _includeServiceCharge ? 1.1 : 1.0;
+    final netSpend = pickPackage
+        ? (bestPackage.packagePrice * svcFactor)
+        : ((_spend * svcFactor) - bestCouponSave).clamp(0.0, double.infinity);
+    final perHead = _party > 0 ? netSpend / _party : netSpend;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -7148,6 +7125,27 @@ class _ShopSavingsCalculatorState extends State<_ShopSavingsCalculator> {
                   ),
                   onSelected: (_) => setState(() => _party = n),
                 ),
+              FilterChip(
+                key: const ValueKey('shop-allin-toggle'),
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+                selected: _includeServiceCharge,
+                selectedColor: const Color(0xFF1F1815),
+                backgroundColor: Colors.white,
+                side: BorderSide(
+                  color: _includeServiceCharge
+                      ? const Color(0xFF1F1815)
+                      : CgColors.warmBorder,
+                ),
+                label: Text(t('含加一 +10%', '+10% Svc')),
+                labelStyle: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color:
+                      _includeServiceCharge ? Colors.white : CgColors.textPrimary,
+                ),
+                onSelected: (v) => setState(() => _includeServiceCharge = v),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -7179,13 +7177,14 @@ class _ShopSavingsCalculatorState extends State<_ShopSavingsCalculator> {
                             const SizedBox(height: 2),
                             Text(
                               pickPackage
-                                  ? t('套餐價 ${formatHkd(bestPackage.packagePrice)} · 較門市立省 ${formatHkd(bestPkgSave)}',
-                                      '${formatHkd(bestPackage.packagePrice)} · saves ${formatHkd(bestPkgSave)}')
-                                  : t('預計折後省 ${formatHkd(bestCouponSave)}（門檻 ${formatHkd(bestCpn!.minSpend)}）',
-                                      'Est. savings ${formatHkd(bestCouponSave)}'),
+                                  ? t('套餐價 ${formatHkd(bestPackage.packagePrice)} · 折後人均 HK\$${perHead.round()}/位',
+                                      '${formatHkd(bestPackage.packagePrice)} · HK\$${perHead.round()}/pax')
+                                  : t('折後實付 ${formatHkd(netSpend)} · 人均 HK\$${perHead.round()}/位',
+                                      'Net ${formatHkd(netSpend)} · HK\$${perHead.round()}/pax'),
                               style: const TextStyle(
                                   fontSize: 11.5,
-                                  color: CgColors.textSecondary),
+                                  color: CgColors.textSecondary,
+                                  fontFeatures: [FontFeature.tabularFigures()]),
                             ),
                           ],
                         ),
@@ -7667,23 +7666,81 @@ class _MustEatRankingSection extends StatelessWidget {
   }
 }
 
-class _CouponEarningsEstimateBar extends StatelessWidget {
+class _CouponEarningsEstimateBar extends StatefulWidget {
   const _CouponEarningsEstimateBar({required this.coupon});
 
   final Coupon coupon;
 
   @override
+  State<_CouponEarningsEstimateBar> createState() =>
+      _CouponEarningsEstimateBarState();
+}
+
+class _CouponEarningsEstimateBarState extends State<_CouponEarningsEstimateBar> {
+  late double _bill;
+  int _party = 2;
+
+  @override
+  void initState() {
+    super.initState();
+    _bill = _defaultBill(widget.coupon);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CouponEarningsEstimateBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.coupon.id != widget.coupon.id ||
+        oldWidget.coupon.minSpend != widget.coupon.minSpend) {
+      _bill = _defaultBill(widget.coupon);
+    }
+  }
+
+  double _defaultBill(Coupon c) {
+    final orig = c.comparableOriginalPrice;
+    if (orig != null && orig > 0) return orig.ceilToDouble();
+    return c.minSpend > 0 ? c.minSpend.ceilToDouble() : 200;
+  }
+
+  List<double> _billPresets(Coupon c) {
+    final base = c.minSpend > 0 ? c.minSpend.ceilToDouble() : 200.0;
+    return [base, base + 100, base + 250];
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.coupon;
     final t = context.tr;
-    final orig = coupon.comparableOriginalPrice;
-    final disc = coupon.discountPrice;
+    final orig = c.comparableOriginalPrice;
+    final disc = c.discountPrice;
     final headline = (orig != null && disc != null && orig > disc)
         ? t('預計立省 ${formatHkd(orig - disc)}',
             'Est. save ${formatHkd(orig - disc)}')
-        : (coupon.type == 'Cash' && coupon.cashAmount != null)
-            ? t('預計立省 ${formatHkd(coupon.cashAmount!)}',
-                'Est. save ${formatHkd(coupon.cashAmount!)}')
-            : t('享 ${coupon.amountText}', 'Enjoy ${coupon.amountTextEnglish}');
+        : (c.type == 'Cash' && c.cashAmount != null)
+            ? t('預計立省 ${formatHkd(c.cashAmount!)}',
+                'Est. save ${formatHkd(c.cashAmount!)}')
+            : t('享 ${c.amountText}', 'Enjoy ${c.amountTextEnglish}');
+
+    final isCash = c.type == 'Cash' && (c.cashAmount ?? 0) > 0;
+    final isDiscount = c.type == 'Discount' &&
+        (c.percentage ?? 0) > 0 &&
+        (c.percentage ?? 100) < 100;
+    final isPrice = orig != null && disc != null && orig > disc;
+    final showCalculator = isCash || isDiscount || isPrice;
+
+    final qualifies = _bill >= c.minSpend;
+    double save = 0;
+    if (qualifies) {
+      if (isCash) {
+        save = c.cashAmount!;
+      } else if (isDiscount) {
+        save = _bill * (100 - c.percentage!) / 100.0;
+      } else if (isPrice) {
+        save = orig - disc;
+      }
+    }
+    final netPay = (_bill - save).clamp(0.0, double.infinity);
+    final perPax = _party > 0 ? netPay / _party : netPay;
+
     return Container(
       key: const ValueKey('coupon-savings-estimate'),
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
@@ -7696,54 +7753,143 @@ class _CouponEarningsEstimateBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE7DDD2)),
       ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(Icons.savings_outlined,
-                  size: 16, color: Color(0xFF9A640A)),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  headline,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF5A3700),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.savings_outlined,
+                      size: 16, color: Color(0xFF9A640A)),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      headline,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF5A3700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                t('· 領券核銷賺 Q Point 積分', '· Earn Q Points on redeem'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: CgColors.textSecondary,
+                ),
+              ),
+              if (cashbackEnabled && c.cashbackEligible)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE7F6EE),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0xFFB3E2C7)),
+                  ),
+                  child: Text(
+                    t('合資格回贈', 'Cashback eligible'),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF116435),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
-          Text(
-            t('· 領券核銷賺 Q Point 積分', '· Earn Q Points on redeem'),
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: CgColors.textSecondary,
-            ),
-          ),
-          if (cashbackEnabled && coupon.cashbackEligible)
+          if (showCalculator) ...[
+            const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              key: const ValueKey('coupon-bill-calculator'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFFE7F6EE),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: const Color(0xFFB3E2C7)),
+                color: Colors.white.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE9DFD3)),
               ),
-              child: Text(
-                t('合資格回贈', 'Cashback eligible'),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF116435),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        t('模擬買單', 'Bill sim'),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: CgColors.textSecondary,
+                        ),
+                      ),
+                      for (final amt in _billPresets(c))
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                          label: Text('\$${amt.round()}'),
+                          selected: _bill == amt,
+                          selectedColor: CgColors.primary,
+                          labelStyle: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _bill == amt
+                                ? Colors.white
+                                : CgColors.textPrimary,
+                          ),
+                          onSelected: (_) => setState(() => _bill = amt),
+                        ),
+                      for (final n in const [1, 2, 4])
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                          label: Text(t('$n人', '${n}p')),
+                          selected: _party == n,
+                          selectedColor: CgColors.editorialInk,
+                          labelStyle: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _party == n
+                                ? Colors.white
+                                : CgColors.textPrimary,
+                          ),
+                          onSelected: (_) => setState(() => _party = n),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    qualifies
+                        ? t(
+                            '折後實付 HK\$${netPay.round()} · 人均 HK\$${perPax.round()}/位',
+                            'Pay HK\$${netPay.round()} · HK\$${perPax.round()}/pax',
+                          )
+                        : t(
+                            '再加點 HK\$${(c.minSpend - _bill).ceil()} 即達使用門檻',
+                            'Add HK\$${(c.minSpend - _bill).ceil()} to reach min spend',
+                          ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: CgColors.editorialInk,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ),
+          ],
         ],
       ),
     );

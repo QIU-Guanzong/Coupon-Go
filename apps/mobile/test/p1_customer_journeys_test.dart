@@ -167,6 +167,11 @@ void main() {
                 ))));
     await tester.pumpAndSettle();
     expect(find.text('暫無評價'), findsOneWidget);
+    final allInToggle = find.byKey(const ValueKey('shop-allin-toggle'));
+    await tester.ensureVisible(allInToggle);
+    await tester.tap(allInToggle);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('咖啡券'));
     await tester.tap(find.text('咖啡券'));
     await tester.pumpAndSettle();
     expect(find.byType(VerifiedUseBadge), findsOneWidget);

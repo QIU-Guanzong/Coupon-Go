@@ -51,6 +51,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: PaymentResultScreen(
         api: api, initialOrder: PackageOrder.fromJson({'id': 13}))));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('payment-result-ticket')), findsOneWidget);
+    expect(find.byKey(const ValueKey('payment-paid-seal')), findsOneWidget);
     await tester.tap(find.text('出示優惠券'));
     await tester.pumpAndSettle();
     expect(api.codes, [88]);

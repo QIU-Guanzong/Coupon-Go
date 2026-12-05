@@ -376,6 +376,7 @@ void main() {
           api: api, shopId: 5, shopName: '測試店', days: 30),
     ));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('merchant-conversion-funnel')), findsOneWidget);
     expect(find.text('同批領券已核銷'), findsOneWidget);
     final scrollable = find.byType(Scrollable).first;
     Future<void> reveal(String label) async {

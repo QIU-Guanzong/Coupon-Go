@@ -148,6 +148,8 @@ void main() {
       await _boot(tester, first);
       expect(find.text('麻辣火鍋四人特價套餐'), findsOneWidget);
       expect(find.text('HK\$588.00'), findsWidgets);
+      expect(find.byKey(const ValueKey('package-editorial-receipt')), findsOneWidget);
+      expect(find.byKey(const ValueKey('package-receipt-seal')), findsOneWidget);
       expect(find.text('蜀香麻辣火鍋城 · Serves 4'), findsOneWidget);
       expect(find.text('Refunds: Non-refundable'), findsOneWidget);
       expect(find.text('This link is for viewing package details'),

@@ -68,6 +68,13 @@ void main() {
       },
     )));
     await tester.pumpAndSettle();
+    final filters = find.byKey(const ValueKey('history-kind-filters'));
+    expect(filters, findsOneWidget);
+    await tester.tap(find.descendant(of: filters, matching: find.text('商戶 (0)')));
+    await tester.pumpAndSettle();
+    expect(find.text('此分類暫無瀏覽記錄'), findsOneWidget);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tea voucher'));
     expect(clicked, [12]);
     api.leaveAccount();

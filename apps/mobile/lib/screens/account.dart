@@ -3380,25 +3380,30 @@ class _QrShowScreenState extends State<QrShowScreen> {
                                     .withValues(alpha: 0.45)),
                           ),
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.verified_user_rounded,
-                                      size: 14, color: Color(0xFF7D4900)),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    context.tr('LIVE PASS · 動態防偽核驗中',
-                                        'LIVE PASS · Verified'),
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFF6A3D00),
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.verified_user_rounded,
+                                        size: 14, color: Color(0xFF7D4900)),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        context.tr('LIVE PASS · 動態防偽核驗中',
+                                            'LIVE PASS · Verified'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF6A3D00),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 6),
                               InkWell(
                                 key: const ValueKey(
                                     'qr-high-contrast-toggle'),

@@ -1492,6 +1492,32 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     return 0;
   }
 
+  Future<void> _copyShortlist() async {
+    final buf = StringBuffer();
+    buf.writeln(context.tr('【Coupon!Go 心水約飯清單】', '【Coupon!Go Dining Shortlist】'));
+    var idx = 1;
+    for (final s in _shops.take(3)) {
+      final area = s.areaName.isNotEmpty ? ' · ${s.areaName}' : '';
+      buf.writeln('${idx++}. ${s.name}$area');
+    }
+    for (final c in _coupons.take(4)) {
+      buf.writeln('${idx++}. ${c.shopName} - ${c.name}');
+    }
+    buf.write(context.tr('邊間最啱食？覆個數字一齊去！', 'Which one looks best? Reply with a number!'));
+    try {
+      await Clipboard.setData(ClipboardData(text: buf.toString()));
+      if (!mounted) return;
+      showCgToast(
+        context,
+        context.tr('已複製約飯清單，可貼到 WhatsApp 約朋友',
+            'Shortlist copied — ready to paste in WhatsApp'),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showCgToast(context, context.tr('暫時未能複製清單', 'Could not copy shortlist'));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1778,7 +1804,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       ),
                     ),
                   ),
-                if (!widget.guest && !_loading && _coupons.isNotEmpty)
+                if (!widget.guest &&
+                    !_loading &&
+                    (_coupons.isNotEmpty || _shops.isNotEmpty))
                   Container(
                     key: const ValueKey('favorites-savings-strip'),
                     margin: const EdgeInsets.only(bottom: 12),
@@ -1789,53 +1817,103 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFF0D9A7)),
                     ),
-                    child: Row(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
                       children: [
-                        const Icon(Icons.savings_outlined,
-                            size: 18, color: Color(0xFF8A5300)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            totalSavings > 0
-                                ? context.tr(
-                                    '已收藏 ${_coupons.length} 張券 · 估計共可省 HK\$${totalSavings.toStringAsFixed(0)}',
-                                    '${_coupons.length} saved · est. HK\$${totalSavings.toStringAsFixed(0)} savings',
-                                  )
-                                : context.tr(
-                                    '已收藏 ${_coupons.length} 張優惠券',
-                                    '${_coupons.length} saved coupons',
-                                  ),
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF704200),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.savings_outlined,
+                                size: 18, color: Color(0xFF8A5300)),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                _coupons.isEmpty
+                                    ? context.tr(
+                                        '已收藏 ${_shops.length} 間心水商戶',
+                                        '${_shops.length} saved stores',
+                                      )
+                                    : totalSavings > 0
+                                        ? context.tr(
+                                            '已收藏 ${_coupons.length} 張券 · 估計共可省 HK\$${totalSavings.toStringAsFixed(0)}',
+                                            '${_coupons.length} saved · est. HK\$${totalSavings.toStringAsFixed(0)} savings',
+                                          )
+                                        : context.tr(
+                                            '已收藏 ${_coupons.length} 張優惠券',
+                                            '${_coupons.length} saved coupons',
+                                          ),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF704200),
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                        if (liveCount > 0) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE5F4E9),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (liveCount > 0) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE5F4E9),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: const Color(0xFFA9DBB9)),
+                                ),
+                                child: Text(
+                                  context.tr(
+                                    '$liveCount 張現正可用',
+                                    '$liveCount live now',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF176836),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            InkWell(
+                              key: const ValueKey('favorites-share-shortlist'),
+                              onTap: _copyShortlist,
                               borderRadius: BorderRadius.circular(999),
-                              border:
-                                  Border.all(color: const Color(0xFFA9DBB9)),
-                            ),
-                            child: Text(
-                              context.tr(
-                                '$liveCount 張現正可用',
-                                '$liveCount live now',
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: const Color(0xFFD9BC7E)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.ios_share_rounded,
+                                        size: 12.5, color: Color(0xFF704200)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      context.tr('複製約飯清單', 'Copy shortlist'),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF704200),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF176836),
-                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ],
                     ),
                   ),
