@@ -667,14 +667,14 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
       elevation: 0,
-      color: Colors.white,
+      color: CgColors.warmSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(
           color: activeTicket
               ? (item.isPackage
                   ? const Color(0xFFF0D9B5)
-                  : const Color(0xFFEDE2DF))
+                  : CgColors.warmBorder)
               : const Color(0xFFE6E6E6),
         ),
       ),
@@ -686,7 +686,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               color: !activeTicket
                   ? const Color(0xFFBDBDBD)
                   : item.isPackage
-                      ? const Color(0xFFD9901A)
+                      ? CgColors.brassGold
                       : CgColors.primary,
             ),
           ),
@@ -1816,6 +1816,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               .toList();
 
       WalletItem? expressItem;
+      int redeemableCount = 0;
       if (forUse && !widget.guest && !_loading && !_error) {
         final redeemable = _items
             .where((i) =>
@@ -1823,6 +1824,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                 !i.orderNeedsReview &&
                 !const {'requested', 'refunded'}.contains(i.refundStatus))
             .toList();
+        redeemableCount = redeemable.length;
         if (redeemable.isNotEmpty) {
           redeemable.sort((a, b) {
             final ad = a.validTo;
@@ -2043,86 +2045,149 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                 ? context.tr('今天到期，記得使用', 'Expires today')
                                 : context.tr('剩 $daysLeft 日到期',
                                     'Expires in $daysLeft days');
-                        return Container(
+                        return Padding(
                           key: const ValueKey('wallet-express-qr'),
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFFFFBF2), Color(0xFFFFF2DF)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFEBD29A)),
-                          ),
-                          child: Row(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFE5B4),
-                                  borderRadius: BorderRadius.circular(10),
+                              if (redeemableCount >= 3)
+                                Container(
+                                  height: 7,
+                                  margin: const EdgeInsets.symmetric(
+                                      horizontal: 22),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF0D7B4),
+                                    borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(10)),
+                                    border: Border.all(
+                                        color: const Color(0xFFE2C38E),
+                                        width: 0.7),
+                                  ),
                                 ),
-                                child: const Icon(Icons.qr_code_2_rounded,
-                                    color: Color(0xFF7D4900), size: 22),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      context.tr('最急待用 · 一鍵亮碼',
-                                          'Express QR · Use next'),
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF9A640A),
+                              if (redeemableCount >= 2)
+                                Container(
+                                  height: 8,
+                                  margin: const EdgeInsets.symmetric(
+                                      horizontal: 11),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFE7C8),
+                                    borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(12)),
+                                    border: Border.all(
+                                        color: const Color(0xFFE8CA96),
+                                        width: 0.8),
+                                  ),
+                                ),
+                              ClipPath(
+                                clipper: const CgTicketClipper(
+                                  borderRadius: 18,
+                                  notchRadius: 8,
+                                  horizontalStubWidth: 106,
+                                ),
+                                child: CustomPaint(
+                                  foregroundPainter:
+                                      const CgTicketBorderPainter(
+                                    borderRadius: 18,
+                                    notchRadius: 8,
+                                    horizontalStubWidth: 106,
+                                    borderColor: Color(0xFFE6C88C),
+                                    perforationColor: Color(0xFFE2BF7D),
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(13),
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Color(0xFFFFFCF5),
+                                          Color(0xFFFFF2DF)
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      urgentItem.couponName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: CgColors.textPrimary,
-                                      ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 40,
+                                          height: 40,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFE5B4),
+                                            borderRadius:
+                                                BorderRadius.circular(11),
+                                          ),
+                                          child: const Icon(
+                                              Icons.qr_code_2_rounded,
+                                              color: Color(0xFF7D4900),
+                                              size: 22),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                context.tr(
+                                                    redeemableCount >= 2
+                                                        ? '活體票夾 · 最急待用 ($redeemableCount)'
+                                                        : '最急待用 · 一鍵亮碼',
+                                                    'Express QR · Use next'),
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Color(0xFF9A640A),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                urgentItem.couponName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: CgColors.textPrimary,
+                                                ),
+                                              ),
+                                              Text(
+                                                '${urgentItem.shopName} · $expiryHint',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: CgColors.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: CgColors.primary,
+                                            minimumSize: const Size(84, 38),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 8),
+                                          ),
+                                          onPressed: () async {
+                                            final api = widget.api,
+                                                session = _session;
+                                            await widget.onShowQr(urgentItem);
+                                            if (_current(api, session)) {
+                                              await _refresh();
+                                            }
+                                          },
+                                          child: Text(
+                                            context.tr('立即出示', 'Show QR'),
+                                            style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      '${urgentItem.shopName} · $expiryHint',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: CgColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: CgColors.primary,
-                                  minimumSize: const Size(84, 38),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 8),
-                                ),
-                                onPressed: () async {
-                                  final api = widget.api, session = _session;
-                                  await widget.onShowQr(urgentItem);
-                                  if (_current(api, session)) await _refresh();
-                                },
-                                child: Text(
-                                  context.tr('立即出示', 'Show QR'),
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800),
+                                  ),
                                 ),
                               ),
                             ],
@@ -3073,6 +3138,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
   Timer? _timer;
   Timer? _pollTimer;
   bool _justRefreshed = false;
+  bool _highContrast = false;
   ({int? id, bool revoked, int status})? _receipt;
   bool _generating = false, _polling = false, _expired = false;
   String? _qrError;
@@ -3200,144 +3266,194 @@ class _QrShowScreenState extends State<QrShowScreen> {
         _payload != null && _secondsLeft > 0 && _secondsLeft <= 15;
     final timerColor =
         expiringSoon ? const Color(0xFFD97706) : CgColors.primary;
+    final foilPhase = ((_secondsLeft % 12) / 12.0) * 2 - 1;
     return Scaffold(
-      backgroundColor: CgColors.primary,
+      backgroundColor: _highContrast ? Colors.white : CgColors.primary,
       appBar: AppBar(title: Text(context.tr('出示優惠券', 'Show coupon'))),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x2E000000),
-                    blurRadius: 20,
-                    offset: Offset(0, 8),
-                  ),
-                ],
+            child: ClipPath(
+              clipper: const CgTicketClipper(
+                borderRadius: 22,
+                notchRadius: 11,
+                verticalSplitFraction: 0.24,
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 票頭：商戶 + 券名 + 有效期
-                  Container(
-                    width: double.infinity,
-                    color: const Color(0xFFFFF8F7),
-                    padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
-                    child: Column(
-                      children: [
-                        if (_justRefreshed)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE8F5E9),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                                context.tr('QR 碼已更新', 'QR code refreshed'),
+              child: CustomPaint(
+                foregroundPainter: CgTicketBorderPainter(
+                  borderRadius: 22,
+                  notchRadius: 11,
+                  verticalSplitFraction: 0.24,
+                  borderColor: _highContrast
+                      ? const Color(0xFFD6CEC7)
+                      : Colors.white.withValues(alpha: 0.35),
+                  perforationColor: const Color(0xFFD6C8BE),
+                ),
+                child: Container(
+                  color: Colors.white,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 票頭：商戶 + 券名 + 有效期 + 高對比亮碼開關
+                      Container(
+                        width: double.infinity,
+                        color: const Color(0xFFFFF8F5),
+                        padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+                        child: Column(
+                          children: [
+                            if (_justRefreshed)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE8F5E9),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                    context.tr(
+                                        'QR 碼已更新', 'QR code refreshed'),
+                                    style: const TextStyle(
+                                        color: CgColors.success,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12)),
+                              ),
+                            if (widget.item.shopName.isNotEmpty)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFEAE8),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  widget.item.shopName,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: CgColors.primary,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12),
+                                ),
+                              ),
+                            Text(widget.item.couponName,
+                                textAlign: TextAlign.center,
                                 style: const TextStyle(
-                                    color: CgColors.success,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12)),
-                          ),
-                        if (widget.item.shopName.isNotEmpty)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFEAE8),
-                              borderRadius: BorderRadius.circular(12),
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: CgColors.editorialInk)),
+                            if (_validToText case final validTo?) ...[
+                              const SizedBox(height: 4),
+                              Text(validTo,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: CgColors.textSecondary,
+                                      fontSize: 12)),
+                            ],
+                          ],
+                        ),
+                      ),
+                      // 動態防截圖防偽光柵條（每秒隨 _secondsLeft 自然流轉，無無限 AnimationController）
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+                        child: Container(
+                          key: const ValueKey('qr-live-foil-strip'),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            gradient: LinearGradient(
+                              begin: Alignment(foilPhase - 0.8, -0.4),
+                              end: Alignment(foilPhase + 0.8, 0.4),
+                              colors: const [
+                                Color(0xFFFFF4E3),
+                                Color(0xFFFFE0A6),
+                                Color(0xFFFDE9E7),
+                                Color(0xFFFFF4E3),
+                              ],
                             ),
-                            child: Text(
-                              widget.item.shopName,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  color: CgColors.primary,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12),
-                            ),
+                            border: Border.all(
+                                color: CgColors.brassGold
+                                    .withValues(alpha: 0.45)),
                           ),
-                        Text(widget.item.couponName,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                fontSize: 19, fontWeight: FontWeight.w800)),
-                        if (_validToText case final validTo?) ...[
-                          const SizedBox(height: 4),
-                          Text(validTo,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  color: CgColors.textSecondary, fontSize: 12)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  // 打孔票根分割線
-                  SizedBox(
-                    height: 22,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          child: LayoutBuilder(
-                            builder: (_, c) {
-                              final count = (c.maxWidth / 10).floor().clamp(8, 60);
-                              return Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: List.generate(
-                                  count,
-                                  (_) => const SizedBox(
-                                    width: 5,
-                                    height: 1.5,
-                                    child: ColoredBox(
-                                        color: CgColors.cardBorder),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.verified_user_rounded,
+                                      size: 14, color: Color(0xFF7D4900)),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    context.tr('LIVE PASS · 動態防偽核驗中',
+                                        'LIVE PASS · Verified'),
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF6A3D00),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              InkWell(
+                                key: const ValueKey(
+                                    'qr-high-contrast-toggle'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => setState(
+                                    () => _highContrast = !_highContrast),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: _highContrast
+                                        ? CgColors.editorialInk
+                                        : Colors.white.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    context.tr('高對比亮碼', 'Bright QR'),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: _highContrast
+                                          ? Colors.white
+                                          : CgColors.editorialInk,
+                                    ),
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                            ],
                           ),
                         ),
-                        const Positioned(
-                          left: -11,
-                          child: CircleAvatar(
-                              radius: 11, backgroundColor: CgColors.primary),
-                        ),
-                        const Positioned(
-                          right: -11,
-                          child: CircleAvatar(
-                              radius: 11, backgroundColor: CgColors.primary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // 核銷二維碼與一鍵複製驗證碼區
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_payload != null)
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: CgColors.cardBorder),
-                            ),
-                            child: QrImageView(
-                                data: _payload!,
-                                size: 212,
-                                backgroundColor: Colors.white),
-                          )
+                      ),
+                      // 核銷二維碼與一鍵複製驗證碼區
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 6, 22, 20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_payload != null)
+                              Container(
+                                padding: EdgeInsets.all(_highContrast ? 14 : 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: _highContrast
+                                        ? CgColors.editorialInk
+                                        : CgColors.cardBorder,
+                                    width: _highContrast ? 1.8 : 1.0,
+                                  ),
+                                ),
+                                child: QrImageView(
+                                    data: _payload!,
+                                    size: _highContrast ? 226 : 212,
+                                    backgroundColor: Colors.white),
+                              )
                         else if (_qrError != null)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 20),
@@ -3506,6 +3622,8 @@ class _QrShowScreenState extends State<QrShowScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
               ),
             ),
           ),

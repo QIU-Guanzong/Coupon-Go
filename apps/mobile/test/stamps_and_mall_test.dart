@@ -240,6 +240,12 @@ void main() {
     expect(find.text('最低人均'), findsOneWidget);
     expect(find.text('HK\$120 / 位'), findsOneWidget);
     expect(find.text('HK\$130 / 位'), findsOneWidget);
+    expect(find.byKey(const ValueKey('package-pk-allin-bar')), findsOneWidget);
+    expect(find.text('真實全包人均'), findsOneWidget);
+    expect(find.byKey(const ValueKey('package-pk-whatsapp-poll')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('package-pk-toggle-tea')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('全包約'), findsNWidgets(2));
   });
 
   testWidgets('ShopDetailScreen renders unified stamp card banner and inline packages',

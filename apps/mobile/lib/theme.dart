@@ -1,23 +1,24 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens — colours recovered from the Coupon GO! 1.2.6 APK
-/// (REVERSE.md §4.2): screenshot-measured red #CE2E39, code literals
-/// #c32d36 / #ce2b37, orange #FF6C22, amber #FFB025, page #F5F5F6.
+/// Design tokens — 「港式食誌 × 實體票根」美學色盤（對比度嚴守 WCAG AA >= 4.5:1）。
 class CgColors {
-  static const primary = Color(0xFFCE2E39);
-  static const primaryDark = Color(0xFF9C3B41);
+  static const primary = Color(0xFFC82832); // 朱砂印泥紅
+  static const primaryDark = Color(0xFF931E26);
   static const orange = Color(0xFFFF6C22);
   static const amber = Color(0xFFFFB025);
+  static const brassGold = Color(0xFFC8922A); // 黃銅票根金
+  static const editorialInk = Color(0xFF1C1715); // 濃墨標題黑
+  static const harbourBlue = Color(0xFFDCEBF5); // 維港水色
   static const vendorGold = Color(0xFFFFB025);
   static const vendorInk = Color(0xFF30200A);
   static const vendorLink = Color(0xFF805000);
   static const vendorPage = Color(0xFFFAF7F1);
   static const vendorBorder = Color(0xFFE9E1D5);
   static const vendorDark = Color(0xFF26221C);
-  static const pageBg = Color(0xFFF5F5F6);
-  static const cardBorder = Color(0xFFE0E0E0);
-  static const warmBorder = Color(0xFFEDE2DF);
-  static const warmSurface = Color(0xFFFFFBF9);
+  static const pageBg = Color(0xFFFAF7F2); // 暖米食誌宣紙底
+  static const cardBorder = Color(0xFFE4DCD5);
+  static const warmBorder = Color(0xFFE8DDD5);
+  static const warmSurface = Color(0xFFFFFCF8);
   static const textPrimary = Color(0xFF1A1A1A);
   static const textSecondary = Color(0xFF737373);
   static const success = Color(0xFF1E9E5A);

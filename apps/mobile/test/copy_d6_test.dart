@@ -42,6 +42,11 @@ void main() {
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.text('00:02:17'), findsOneWidget);
     expect(find.text('00:15:00'), findsNothing);
+    expect(find.byKey(const ValueKey('qr-live-foil-strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('qr-high-contrast-toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('qr-high-contrast-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

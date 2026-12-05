@@ -51,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _area = '全部地區';
   String? _mtrStation;
   bool _availableNowOnly = false;
+  int _yieldWaveIndex = 0;
   bool _loading = true;
   bool _error = false;
   bool _packagesPending = false;
@@ -323,6 +324,31 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => BargainCampaignScreen(api: widget.api, campaign: c)));
   }
 
+  List<Coupon> _applyYieldWave(List<Coupon> items) {
+    if (_yieldWaveIndex == 0 || items.isEmpty) return items;
+    const slotKeywords = {
+      1: ['午', '11:', '12:', '13:', '14:00', 'lunch'],
+      2: ['茶', '14:', '15:', '16:', '17:', 'tea'],
+      3: ['晚', '18:', '19:', '20:', 'dinner'],
+      4: ['宵', '尾', '20:', '21:', '22:', 'night'],
+    };
+    final keys = slotKeywords[_yieldWaveIndex] ?? const <String>[];
+    final matched = items.where((c) {
+      final hay = '${c.name} ${c.timeSlots.join(' ')}'.toLowerCase();
+      return keys.any(hay.contains);
+    }).toList();
+    if (matched.isNotEmpty) return matched;
+    final ranked = List<Coupon>.of(items)
+      ..sort((a, b) {
+        final aScore = a.percentage ?? (a.isPaid ? 90.0 : 40.0);
+        final bScore = b.percentage ?? (b.isPaid ? 90.0 : 40.0);
+        final pctCmp = aScore.compareTo(bScore);
+        if (pctCmp != 0) return pctCmp;
+        return (a.salePrice ?? 0).compareTo(b.salePrice ?? 0);
+      });
+    return ranked;
+  }
+
   @override
   Widget build(BuildContext context) {
     final categories = (_home?['categories'] as List?) ?? [];
@@ -331,10 +357,11 @@ class _HomeScreenState extends State<HomeScreen> {
             .map((row) => Coupon.fromJson(row))
             .toList()
         : _areaCoupons;
-    final areaCoupons = rawAreaCoupons
+    final filteredAreaCoupons = rawAreaCoupons
         .where((c) => !_availableNowOnly || isCouponAvailableNowHk(c))
         .where((c) => _mtrStation == null || matchesMtrStation(c, _mtrStation!))
         .toList();
+    final areaCoupons = _applyYieldWave(filteredAreaCoupons);
     final lunchPassCoupons = rawAreaCoupons
         .where((c) => !c.isPaid && c.remaining > 0)
         .take(3)
@@ -932,13 +959,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ),
-                  // V4.0 三頁互動主題輪播橫幅 + 港式消費保障條
+                  // V15.0 Editorial Bento 首屏畫報矩陣 + 港式消費保障條
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                    child: _HomeHeroCarousel(
-                      slides: [
+                    child: LayoutBuilder(builder: (context, constraints) {
+                      final slides = [
                         _HeroSlide(
-                          kicker: context.tr('精選餐飲優惠', 'Featured Dining'),
+                          kicker: context.tr('主廚精選 · 本週食誌', 'Editorial Pick'),
                           title: context.tr('領券即減 \$50', 'Save \$50 instantly'),
                           cta: context.tr('立即領取 >', 'Claim now >'),
                           image: 'assets/images/mvp-offer-nigiri-selection.jpg',
@@ -965,8 +992,67 @@ class _HomeScreenState extends State<HomeScreen> {
                           image: 'assets/images/v4_hero_hotpot.jpg',
                           onTap: _openBargainList,
                         ),
-                      ],
-                    ),
+                      ];
+                      final yieldCard = _BentoSideCard(
+                        cardKey: const ValueKey('home-bento-yield-card'),
+                        darkCrimson: true,
+                        tag: context.tr('閒時波峰閃購', 'Yield Flash'),
+                        title: context.tr('下午茶低至 5 折', 'Off-peak from 50% off'),
+                        subtitle: context.tr('14:30 / 20:30 波段', 'Tap to grab deals'),
+                        icon: Icons.bolt_rounded,
+                        onTap: widget.onOpenLimited,
+                      );
+                      final pkCard = _BentoSideCard(
+                        cardKey: const ValueKey('home-bento-pk-card'),
+                        darkCrimson: false,
+                        tag: context.tr('絕無隱形消費', 'All-in PK'),
+                        title: context.tr('全包人均比價台', 'True per-person PK'),
+                        subtitle: context.tr('計清加一茶芥', 'Service & tea included'),
+                        icon: Icons.compare_arrows_rounded,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PackageListScreen(
+                              api: widget.api,
+                              initialCompareMode: true,
+                            ),
+                          ),
+                        ),
+                      );
+                      if (constraints.maxWidth >= 680) {
+                        return KeyedSubtree(
+                          key: const ValueKey('home-editorial-bento'),
+                          child: SizedBox(
+                            height: 172,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 62,
+                                  child: _HomeHeroCarousel(
+                                    height: 172,
+                                    slides: slides,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 38,
+                                  child: Column(
+                                    children: [
+                                      Expanded(child: yieldCard),
+                                      const SizedBox(height: 8),
+                                      Expanded(child: pkCard),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+                      return KeyedSubtree(
+                        key: const ValueKey('home-editorial-bento'),
+                        child: _HomeHeroCarousel(height: 132, slides: slides),
+                      );
+                    }),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
@@ -1046,6 +1132,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     selectedStation: _mtrStation,
                     onSelectStation: (s) => setState(() => _mtrStation = s),
                   ),
+                  if (!_areaPending &&
+                      !_areaError &&
+                      filteredAreaCoupons.isNotEmpty)
+                    _HomeYieldTimeBar(
+                      key: const ValueKey('home-yield-time-bar'),
+                      selectedIndex: _yieldWaveIndex,
+                      onSelect: (idx) => setState(() => _yieldWaveIndex = idx),
+                      onOpenLimited: widget.onOpenLimited,
+                    ),
                   SectionHeader(
                       title: _area == '全部地區'
                           ? context.tr('熱門優惠', 'Popular offers')
@@ -1132,6 +1227,44 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       );
                     }),
+                  if (MediaQuery.sizeOf(context).width < 680)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _BentoSideCard(
+                              cardKey: const ValueKey('home-bento-yield-card'),
+                              darkCrimson: true,
+                              tag: context.tr('閒時波峰閃購', 'Yield Flash'),
+                              title: context.tr('下午茶低至 5 折', 'Off-peak 50% off'),
+                              subtitle: context.tr('14:30 / 20:30 波段', 'Tap to grab deals'),
+                              icon: Icons.bolt_rounded,
+                              onTap: widget.onOpenLimited,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _BentoSideCard(
+                              cardKey: const ValueKey('home-bento-pk-card'),
+                              darkCrimson: false,
+                              tag: context.tr('絕無隱形消費', 'All-in PK'),
+                              title: context.tr('全包人均比價台', 'All-in PK'),
+                              subtitle: context.tr('計清加一茶芥', 'Service & tea'),
+                              icon: Icons.compare_arrows_rounded,
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => PackageListScreen(
+                                    api: widget.api,
+                                    initialCompareMode: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (!_areaPending && lunchPassCoupons.length >= 2)
                     _LunchPassBanner(
                       api: widget.api,
@@ -1496,9 +1629,10 @@ class _HeroSlide {
 }
 
 class _HomeHeroCarousel extends StatefulWidget {
-  const _HomeHeroCarousel({required this.slides});
+  const _HomeHeroCarousel({required this.slides, this.height = 138});
 
   final List<_HeroSlide> slides;
+  final double height;
 
   @override
   State<_HomeHeroCarousel> createState() => _HomeHeroCarouselState();
@@ -1602,7 +1736,7 @@ class _HomeHeroCarouselState extends State<_HomeHeroCarousel> {
             final showArrows =
                 constraints.maxWidth >= 560 && widget.slides.length > 1;
             return Container(
-              height: 138,
+              height: widget.height,
               decoration: BoxDecoration(
                 color: const Color(0xFF7E1111),
                 borderRadius: BorderRadius.circular(18),
@@ -1666,16 +1800,31 @@ class _HomeHeroCarouselState extends State<_HomeHeroCarousel> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        slide.kicker,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            color: Color(0xFFFFE5B4),
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 2.5),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.28),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: const Color(0xFFF7D47A)
+                                                .withValues(alpha: 0.55),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          slide.kicker,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Color(0xFFFFE5B4),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700),
+                                        ),
                                       ),
-                                      const SizedBox(height: 3),
+                                      const SizedBox(height: 5),
                                       Text(
                                         slide.title,
                                         maxLines: 1,
@@ -1788,6 +1937,272 @@ class _HomeHeroCarouselState extends State<_HomeHeroCarousel> {
             );
           }),
         ),
+      ),
+    );
+  }
+}
+
+class _BentoSideCard extends StatelessWidget {
+  const _BentoSideCard({
+    required this.cardKey,
+    required this.darkCrimson,
+    required this.tag,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final Key cardKey;
+  final bool darkCrimson;
+  final String tag;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = darkCrimson ? Colors.white : CgColors.editorialInk;
+    final sub = darkCrimson ? const Color(0xFFFFE0B2) : CgColors.textSecondary;
+    return Material(
+      key: cardKey,
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: darkCrimson
+                  ? const [CgColors.primary, CgColors.primaryDark]
+                  : const [Color(0xFFFFFCF6), Color(0xFFF8F1E5)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: darkCrimson
+                  ? CgColors.brassGold.withValues(alpha: 0.45)
+                  : const Color(0xFFE5D4B8),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tag,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: darkCrimson
+                              ? const Color(0xFFF7D47A)
+                              : CgColors.brassGold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: fg,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: sub),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: darkCrimson
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : CgColors.brassGold.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 16,
+                    color: darkCrimson
+                        ? const Color(0xFFF7D47A)
+                        : CgColors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeYieldTimeBar extends StatelessWidget {
+  const _HomeYieldTimeBar({
+    super.key,
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.onOpenLimited,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onOpenLimited;
+
+  static const _waves = [
+    (time: '全天', labelZh: '精選', labelEn: 'All', discountZh: '多款熱領', discountEn: 'All deals', level: 0.45),
+    (time: '12:00', labelZh: '午市', labelEn: 'Lunch', discountZh: '85折', discountEn: '15% off', level: 0.62),
+    (time: '14:30', labelZh: '下午茶', labelEn: 'Tea', discountZh: '低至5折', discountEn: '50% off', level: 1.00),
+    (time: '18:30', labelZh: '晚市', labelEn: 'Dinner', discountZh: '75折', discountEn: '25% off', level: 0.72),
+    (time: '20:30', labelZh: '尾市', labelEn: 'Late', discountZh: '盲袋6折', discountEn: '40% off', level: 0.88),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tr;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      child: Material(
+        color: CgColors.warmSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: CgColors.warmBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.auto_graph_rounded,
+                    size: 16, color: CgColors.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    t('今日時段折扣波峰 · 錯峰堂食最抵', 'Live Yield Time-Bar · Off-peak savings'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: CgColors.editorialInk,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: onOpenLimited,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Text(
+                      t('限時專場 >', 'Flash >'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: CgColors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 54,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i < _waves.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        key: ValueKey('home-yield-slot-$i'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => onSelect(i),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: selectedIndex == i
+                                ? CgColors.primary
+                                : Color.lerp(
+                                    const Color(0xFFFFFBF4),
+                                    const Color(0xFFFFEBE7),
+                                    _waves[i].level,
+                                  ),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: selectedIndex == i
+                                  ? CgColors.primaryDark
+                                  : CgColors.warmBorder,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '${_waves[i].time} ${t(_waves[i].labelZh, _waves[i].labelEn)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: selectedIndex == i
+                                      ? const Color(0xFFFFE5B4)
+                                      : CgColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                t(_waves[i].discountZh, _waves[i].discountEn),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: selectedIndex == i
+                                      ? Colors.white
+                                      : CgColors.primary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
       ),
     );
   }

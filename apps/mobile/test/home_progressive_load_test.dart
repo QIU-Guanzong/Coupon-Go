@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/language.dart';
 import 'package:coupon_go/main.dart';
+import 'package:coupon_go/screens/customer.dart';
 import 'package:coupon_go/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -343,5 +344,41 @@ void main() {
     await refresh(tester);
     expect(api.homeCoordinates.last, (22.281, 114.165));
     expect(location.checks, 1);
+  });
+
+  testWidgets('editorial bento and live yield time-bar filter without dropping deals',
+      (tester) async {
+    tester.view.physicalSize = const Size(920, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({'home_qbot_hint_seen_v1': true});
+    GeolocatorPlatform.instance = DeniedLocation();
+    final api = HomeApi();
+    await tester.pumpWidget(MaterialApp(
+      theme: CgTheme.light(),
+      home: Scaffold(
+        body: HomeScreen(
+          api: api,
+          onOpenCoupon: (_) {},
+          onOpenShop: (_) {},
+          onOpenSearch: () {},
+          onOpenLimited: () {},
+          onNotifications: () {},
+        ),
+      ),
+    ));
+    api.homeCalls.single.complete(homeData('v15'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.byKey(const ValueKey('home-editorial-bento')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-yield-time-bar')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('home-yield-slot-2')));
+    await tester.tap(find.byKey(const ValueKey('home-yield-slot-2')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.text('Coupon v15'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

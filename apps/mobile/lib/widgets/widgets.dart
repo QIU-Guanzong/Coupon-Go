@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
@@ -476,16 +478,34 @@ class CouponCard extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(child: summary),
                         const SizedBox(width: 8),
+                        const SizedBox(
+                          height: 76,
+                          width: 12,
+                          child: CustomPaint(
+                            painter: _TicketVerticalStubPainter(
+                              lineColor: CgColors.warmBorder,
+                              notchColor: CgColors.pageBg,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 7),
+                              horizontal: 13, vertical: 8),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFFD9352E), Color(0xFFB81D24)],
+                              colors: [
+                                CgColors.primary,
+                                CgColors.primaryDark,
+                              ],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
                             borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: CgColors.brassGold.withValues(alpha: 0.45),
+                              width: 0.9,
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: CgColors.primary.withValues(alpha: 0.22),
@@ -501,7 +521,7 @@ class CouponCard extends StatelessWidget {
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
@@ -1203,4 +1223,158 @@ class _QuickFilterPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 裁切真實半圓咬合缺口的實體票根外框，支援上下分體（[verticalSplitFraction]）或左右分體（[horizontalStubWidth]）。
+class CgTicketClipper extends CustomClipper<Path> {
+  const CgTicketClipper({
+    this.borderRadius = 20,
+    this.notchRadius = 10,
+    this.verticalSplitFraction,
+    this.horizontalStubWidth,
+  });
+
+  final double borderRadius;
+  final double notchRadius;
+  final double? verticalSplitFraction;
+  final double? horizontalStubWidth;
+
+  @override
+  Path getClip(Size size) {
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        Offset.zero & size,
+        Radius.circular(borderRadius),
+      ));
+    final holes = Path();
+    if (verticalSplitFraction case final frac?) {
+      final minY = borderRadius + notchRadius;
+      final maxY = math.max<double>(minY, size.height - minY);
+      final y = (size.height * frac).clamp(minY, maxY).toDouble();
+      holes
+        ..addOval(Rect.fromCircle(center: Offset(0, y), radius: notchRadius))
+        ..addOval(
+            Rect.fromCircle(center: Offset(size.width, y), radius: notchRadius));
+    }
+    if (horizontalStubWidth case final stubW?) {
+      final minX = borderRadius + notchRadius;
+      final maxX = math.max<double>(minX, size.width - minX);
+      final x = (size.width - stubW).clamp(minX, maxX).toDouble();
+      holes
+        ..addOval(Rect.fromCircle(center: Offset(x, 0), radius: notchRadius))
+        ..addOval(Rect.fromCircle(
+            center: Offset(x, size.height), radius: notchRadius));
+    }
+    return Path.combine(PathOperation.difference, path, holes);
+  }
+
+  @override
+  bool shouldReclip(CgTicketClipper oldClipper) =>
+      oldClipper.borderRadius != borderRadius ||
+      oldClipper.notchRadius != notchRadius ||
+      oldClipper.verticalSplitFraction != verticalSplitFraction ||
+      oldClipper.horizontalStubWidth != horizontalStubWidth;
+}
+
+/// 沿票根裁切邊界繪製暖砂/黃銅細框線與等距撕票齒孔線。
+class CgTicketBorderPainter extends CustomPainter {
+  const CgTicketBorderPainter({
+    this.borderColor = CgColors.warmBorder,
+    this.perforationColor = const Color(0xFFDDCFC4),
+    this.borderRadius = 20,
+    this.notchRadius = 10,
+    this.verticalSplitFraction,
+    this.horizontalStubWidth,
+    this.strokeWidth = 1.1,
+  });
+
+  final Color borderColor;
+  final Color perforationColor;
+  final double borderRadius;
+  final double notchRadius;
+  final double? verticalSplitFraction;
+  final double? horizontalStubWidth;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final clipPath = CgTicketClipper(
+      borderRadius: borderRadius,
+      notchRadius: notchRadius,
+      verticalSplitFraction: verticalSplitFraction,
+      horizontalStubWidth: horizontalStubWidth,
+    ).getClip(size);
+    canvas.drawPath(
+      clipPath,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth,
+    );
+    final perfPaint = Paint()
+      ..color = perforationColor
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round;
+    if (verticalSplitFraction case final frac?) {
+      final minY = borderRadius + notchRadius;
+      final maxY = math.max<double>(minY, size.height - minY);
+      final y = (size.height * frac).clamp(minY, maxY).toDouble();
+      final startX = notchRadius + 6;
+      final endX = size.width - notchRadius - 6;
+      for (var x = startX; x < endX; x += 9) {
+        canvas.drawLine(
+            Offset(x, y), Offset(math.min<double>(x + 4, endX), y), perfPaint);
+      }
+    }
+    if (horizontalStubWidth case final stubW?) {
+      final minX = borderRadius + notchRadius;
+      final maxX = math.max<double>(minX, size.width - minX);
+      final x = (size.width - stubW).clamp(minX, maxX).toDouble();
+      final startY = notchRadius + 5;
+      final endY = size.height - notchRadius - 5;
+      for (var y = startY; y < endY; y += 8) {
+        canvas.drawLine(
+            Offset(x, y), Offset(x, math.min<double>(y + 3.5, endY)), perfPaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(CgTicketBorderPainter old) =>
+      old.borderColor != borderColor ||
+      old.perforationColor != perforationColor ||
+      old.borderRadius != borderRadius ||
+      old.notchRadius != notchRadius ||
+      old.verticalSplitFraction != verticalSplitFraction ||
+      old.horizontalStubWidth != horizontalStubWidth ||
+      old.strokeWidth != strokeWidth;
+}
+
+class _TicketVerticalStubPainter extends CustomPainter {
+  const _TicketVerticalStubPainter({
+    required this.lineColor,
+    required this.notchColor,
+  });
+
+  final Color lineColor;
+  final Color notchColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final dashPaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round;
+    for (var y = 10.0; y < size.height - 10; y += 7) {
+      canvas.drawLine(Offset(cx, y), Offset(cx, math.min(y + 3, size.height - 10)), dashPaint);
+    }
+    final notchPaint = Paint()..color = notchColor;
+    canvas.drawCircle(Offset(cx, -2), 5.5, notchPaint);
+    canvas.drawCircle(Offset(cx, size.height + 2), 5.5, notchPaint);
+  }
+
+  @override
+  bool shouldRepaint(_TicketVerticalStubPainter old) =>
+      old.lineColor != lineColor || old.notchColor != notchColor;
 }

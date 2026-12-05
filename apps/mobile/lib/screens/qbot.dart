@@ -426,6 +426,13 @@ class _QBotScreenState extends State<QBotScreen> {
     );
   }
 
+  void _relaxBudgetAndSearch() {
+    final current = int.tryParse(_ctxBudget ?? '');
+    if (current == null) return;
+    setState(() => _ctxBudget = '${current + 50}');
+    _runPlannerQuery();
+  }
+
   Widget _plannerCapsulesBar() {
     final t = context.tr;
     final hasAny = _ctxDistrict != null ||
@@ -433,150 +440,266 @@ class _QBotScreenState extends State<QBotScreen> {
         _ctxBudget != null ||
         _ctxCuisine != null ||
         _ctxSlot != null;
+    final activeCount = [
+      _ctxDistrict,
+      _ctxPeople,
+      _ctxBudget,
+      _ctxCuisine,
+      _ctxSlot,
+    ].where((v) => v != null).length;
     return Container(
+      key: const ValueKey('qbot-intent-mixer'),
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
       decoration: const BoxDecoration(
-        color: Color(0xFFFFFBFA),
-        border: Border(bottom: BorderSide(color: Color(0xFFF0E3E0))),
+        color: CgColors.warmSurface,
+        border: Border(bottom: BorderSide(color: CgColors.warmBorder)),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            _plannerCapsule(
-              capsuleKey: const ValueKey('qbot-pill-district'),
-              icon: Icons.place_outlined,
-              label: _ctxDistrict ?? t('地區', 'Area'),
-              active: _ctxDistrict != null,
-              onTap: _sending
-                  ? null
-                  : () => _pickPlannerOption<String>(
-                        title: t('選擇常逛商圈', 'Choose district'),
-                        current: _ctxDistrict,
-                        options: [
-                          (null, '不限地區', 'Any area'),
-                          for (final d in _plannerDistricts) (d.$1, d.$1, d.$2),
-                        ],
-                        onSelected: (v) => _ctxDistrict = v,
-                      ),
-            ),
-            const SizedBox(width: 6),
-            _plannerCapsule(
-              capsuleKey: const ValueKey('qbot-pill-people'),
-              icon: Icons.people_outline_rounded,
-              label: _ctxPeople != null
-                  ? t('$_ctxPeople 位', '${_ctxPeople}p')
-                  : t('人數', 'Party'),
-              active: _ctxPeople != null,
-              onTap: _sending
-                  ? null
-                  : () => _pickPlannerOption<int>(
-                        title: t('用餐人數', 'Party size'),
-                        current: _ctxPeople,
-                        options: [
-                          (null, '不限', 'Any'),
-                          (1, '1 位獨享', '1 person'),
-                          (2, '2 位雙人', '2 people'),
-                          (4, '4 位聚會', '4 people'),
-                          (6, '6 位以上', '6+ people'),
-                        ],
-                        onSelected: (v) => _ctxPeople = v,
-                      ),
-            ),
-            const SizedBox(width: 6),
-            _plannerCapsule(
-              capsuleKey: const ValueKey('qbot-pill-budget'),
-              icon: Icons.payments_outlined,
-              label: _ctxBudget != null
-                  ? '≤HK\$$_ctxBudget'
-                  : t('預算', 'Budget'),
-              active: _ctxBudget != null,
-              onTap: _sending
-                  ? null
-                  : () => _pickPlannerOption<String>(
-                        title: t('人均預算上限', 'Per-person budget'),
-                        current: _ctxBudget,
-                        options: [
-                          (null, '不限預算', 'Any budget'),
-                          ('100', 'HK\$100 內', 'Under HK\$100'),
-                          ('200', 'HK\$200 內', 'Under HK\$200'),
-                          ('350', 'HK\$350 內', 'Under HK\$350'),
-                          ('500', 'HK\$500 內', 'Under HK\$500'),
-                        ],
-                        onSelected: (v) => _ctxBudget = v,
-                      ),
-            ),
-            const SizedBox(width: 6),
-            _plannerCapsule(
-              capsuleKey: const ValueKey('qbot-pill-cuisine'),
-              icon: Icons.restaurant_outlined,
-              label: _ctxCuisine != null &&
-                      _packagePreferences.containsKey(_ctxCuisine)
-                  ? t(_packagePreferences[_ctxCuisine]!.$1,
-                      _packagePreferences[_ctxCuisine]!.$2)
-                  : t('口味', 'Cuisine'),
-              active: _ctxCuisine != null,
-              onTap: _sending
-                  ? null
-                  : () => _pickPlannerOption<String>(
-                        title: t('菜式口味', 'Cuisine preference'),
-                        current: _ctxCuisine,
-                        options: [
-                          (null, '不限口味', 'Any cuisine'),
-                          for (final entry in _packagePreferences.entries)
-                            (entry.key, entry.value.$1, entry.value.$2),
-                        ],
-                        onSelected: (v) => _ctxCuisine = v,
-                      ),
-            ),
-            const SizedBox(width: 6),
-            _plannerCapsule(
-              capsuleKey: const ValueKey('qbot-pill-slot'),
-              icon: Icons.schedule_rounded,
-              label: _ctxSlot ?? t('時段', 'Time'),
-              active: _ctxSlot != null,
-              onTap: _sending
-                  ? null
-                  : () => _pickPlannerOption<String>(
-                        title: t('用餐時段', 'Dining time'),
-                        current: _ctxSlot,
-                        options: [
-                          (null, '隨時', 'Anytime'),
-                          for (final s in _plannerSlots) (s.$1, s.$1, s.$2),
-                        ],
-                        onSelected: (v) => _ctxSlot = v,
-                      ),
-            ),
-            if (hasAny) ...[
-              const SizedBox(width: 8),
-              InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: _sending
-                    ? null
-                    : () => setState(() {
-                          _ctxDistrict = null;
-                          _ctxPeople = null;
-                          _ctxBudget = null;
-                          _ctxCuisine = null;
-                          _ctxSlot = null;
-                        }),
-                child: Padding(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(right: 8),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  child: Text(
-                    t('重設', 'Reset'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: CgColors.textSecondary,
-                    ),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4E6),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: CgColors.brassGold.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.tune_rounded,
+                          size: 13, color: Color(0xFF7D4900)),
+                      const SizedBox(width: 4),
+                      Text(
+                        t('調音台', 'Mixer'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF6B3E00),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                _plannerCapsule(
+                  capsuleKey: const ValueKey('qbot-pill-district'),
+                  icon: Icons.place_outlined,
+                  label: _ctxDistrict ?? t('地區', 'Area'),
+                  active: _ctxDistrict != null,
+                  onTap: _sending
+                      ? null
+                      : () => _pickPlannerOption<String>(
+                            title: t('選擇常逛商圈', 'Choose district'),
+                            current: _ctxDistrict,
+                            options: [
+                              (null, '不限地區', 'Any area'),
+                              for (final d in _plannerDistricts)
+                                (d.$1, d.$1, d.$2),
+                            ],
+                            onSelected: (v) => _ctxDistrict = v,
+                          ),
+                ),
+                const SizedBox(width: 6),
+                _plannerCapsule(
+                  capsuleKey: const ValueKey('qbot-pill-people'),
+                  icon: Icons.people_outline_rounded,
+                  label: _ctxPeople != null
+                      ? t('$_ctxPeople 位', '${_ctxPeople}p')
+                      : t('人數', 'Party'),
+                  active: _ctxPeople != null,
+                  onTap: _sending
+                      ? null
+                      : () => _pickPlannerOption<int>(
+                            title: t('用餐人數', 'Party size'),
+                            current: _ctxPeople,
+                            options: [
+                              (null, '不限', 'Any'),
+                              (1, '1 位獨享', '1 person'),
+                              (2, '2 位雙人', '2 people'),
+                              (4, '4 位聚會', '4 people'),
+                              (6, '6 位以上', '6+ people'),
+                            ],
+                            onSelected: (v) => _ctxPeople = v,
+                          ),
+                ),
+                const SizedBox(width: 6),
+                _plannerCapsule(
+                  capsuleKey: const ValueKey('qbot-pill-budget'),
+                  icon: Icons.payments_outlined,
+                  label: _ctxBudget != null
+                      ? '≤HK\$$_ctxBudget'
+                      : t('預算', 'Budget'),
+                  active: _ctxBudget != null,
+                  onTap: _sending
+                      ? null
+                      : () => _pickPlannerOption<String>(
+                            title: t('人均預算上限', 'Per-person budget'),
+                            current: _ctxBudget,
+                            options: [
+                              (null, '不限預算', 'Any budget'),
+                              ('100', 'HK\$100 內', 'Under HK\$100'),
+                              ('200', 'HK\$200 內', 'Under HK\$200'),
+                              ('350', 'HK\$350 內', 'Under HK\$350'),
+                              ('500', 'HK\$500 內', 'Under HK\$500'),
+                            ],
+                            onSelected: (v) => _ctxBudget = v,
+                          ),
+                ),
+                const SizedBox(width: 6),
+                _plannerCapsule(
+                  capsuleKey: const ValueKey('qbot-pill-cuisine'),
+                  icon: Icons.restaurant_outlined,
+                  label: _ctxCuisine != null &&
+                          _packagePreferences.containsKey(_ctxCuisine)
+                      ? t(_packagePreferences[_ctxCuisine]!.$1,
+                          _packagePreferences[_ctxCuisine]!.$2)
+                      : t('口味', 'Cuisine'),
+                  active: _ctxCuisine != null,
+                  onTap: _sending
+                      ? null
+                      : () => _pickPlannerOption<String>(
+                            title: t('菜式口味', 'Cuisine preference'),
+                            current: _ctxCuisine,
+                            options: [
+                              (null, '不限口味', 'Any cuisine'),
+                              for (final entry in _packagePreferences.entries)
+                                (entry.key, entry.value.$1, entry.value.$2),
+                            ],
+                            onSelected: (v) => _ctxCuisine = v,
+                          ),
+                ),
+                const SizedBox(width: 6),
+                _plannerCapsule(
+                  capsuleKey: const ValueKey('qbot-pill-slot'),
+                  icon: Icons.schedule_rounded,
+                  label: _ctxSlot ?? t('時段', 'Time'),
+                  active: _ctxSlot != null,
+                  onTap: _sending
+                      ? null
+                      : () => _pickPlannerOption<String>(
+                            title: t('用餐時段', 'Dining time'),
+                            current: _ctxSlot,
+                            options: [
+                              (null, '隨時', 'Anytime'),
+                              for (final s in _plannerSlots) (s.$1, s.$1, s.$2),
+                            ],
+                            onSelected: (v) => _ctxSlot = v,
+                          ),
+                ),
+                if (hasAny) ...[
+                  const SizedBox(width: 8),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _sending
+                        ? null
+                        : () => setState(() {
+                              _ctxDistrict = null;
+                              _ctxPeople = null;
+                              _ctxBudget = null;
+                              _ctxCuisine = null;
+                              _ctxSlot = null;
+                            }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 6),
+                      child: Text(
+                        t('重設', 'Reset'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: CgColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (hasAny) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: const ValueKey('qbot-mixer-summary'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: CgColors.warmBorder),
               ),
-            ],
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t('已鎖定 $activeCount 項篩選 · 改動單項自動保留其餘條件',
+                          '$activeCount filters active · Keeps other filters'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: CgColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (_latestLookup?.empty == true && _ctxBudget != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: _sending ? null : _relaxBudgetAndSearch,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF4DC),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            t('放寬 +\$50', '+HK\$50'),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF7D4900),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: _sending ? null : _runPlannerQuery,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFECEA),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        t('按此重算', 'Apply'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: CgColors.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

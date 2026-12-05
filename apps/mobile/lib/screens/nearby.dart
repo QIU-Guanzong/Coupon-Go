@@ -831,24 +831,143 @@ class _RadarGridPainter extends CustomPainter {
   const _RadarGridPainter({required this.center});
   final Offset center;
 
+  void _paintLabel(Canvas canvas, String text, Offset pos, Color color,
+      {double size = 9.5, FontWeight weight = FontWeight.w700}) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(color: color, fontSize: size, fontWeight: weight),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(pos.dx - tp.width / 2, pos.dy - tp.height / 2));
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // 1. 細膩地圖經緯格紋
     final gridPaint = Paint()
       ..color = const Color(0xFFE7DFD0)
-      ..strokeWidth = 0.8;
+      ..strokeWidth = 0.7;
     for (var i = 1; i < 6; i++) {
-      final x = size.width * i / 6;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+      final x = w * i / 6;
+      canvas.drawLine(Offset(x, 0), Offset(x, h), gridPaint);
     }
     for (var j = 1; j < 4; j++) {
-      final y = size.height * j / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      final y = h * j / 4;
+      canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
     }
+
+    // 2. 維多利亞港水帶（Bezier 海岸線 + 漸變水紋）
+    final harbourPath = Path()
+      ..moveTo(0, h * 0.48)
+      ..cubicTo(w * 0.28, h * 0.40, w * 0.52, h * 0.56, w, h * 0.44)
+      ..lineTo(w, h * 0.61)
+      ..cubicTo(w * 0.56, h * 0.70, w * 0.28, h * 0.54, 0, h * 0.62)
+      ..close();
+    canvas.drawPath(
+      harbourPath,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFFD6EAF7), Color(0xFFC3DFEF), Color(0xFFD6EAF7)],
+        ).createShader(Rect.fromLTWH(0, h * 0.38, w, h * 0.34)),
+    );
+    _paintLabel(
+      canvas,
+      '維多利亞港 · VICTORIA HARBOUR',
+      Offset(w * 0.54, h * 0.535),
+      const Color(0xFF4F7B97).withValues(alpha: 0.75),
+      size: 9,
+      weight: FontWeight.w700,
+    );
+
+    // 3. 港鐵幹線拓撲示意（港島線 #007DC5 · 荃灣線 #E2231A · 觀塘/東鐵線 #00A040）
+    final centralPt = Offset(w * 0.26, h * 0.71);
+    final wanchaiPt = Offset(w * 0.46, h * 0.73);
+    final cwbPt = Offset(w * 0.68, h * 0.70);
+    final tstPt = Offset(w * 0.35, h * 0.38);
+    final mkPt = Offset(w * 0.40, h * 0.22);
+    final ktPt = Offset(w * 0.80, h * 0.31);
+    final stPt = Offset(w * 0.62, h * 0.14);
+
+    final islandLine = Paint()
+      ..color = const Color(0xFF007DC5).withValues(alpha: 0.45)
+      ..strokeWidth = 2.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * 0.08, h * 0.68)
+        ..lineTo(centralPt.dx, centralPt.dy)
+        ..lineTo(wanchaiPt.dx, wanchaiPt.dy)
+        ..lineTo(cwbPt.dx, cwbPt.dy)
+        ..lineTo(w * 0.92, h * 0.66),
+      islandLine,
+    );
+
+    final tsuenWanLine = Paint()
+      ..color = const Color(0xFFE2231A).withValues(alpha: 0.42)
+      ..strokeWidth = 2.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      Path()
+        ..moveTo(centralPt.dx, centralPt.dy)
+        ..lineTo(tstPt.dx, tstPt.dy)
+        ..lineTo(mkPt.dx, mkPt.dy)
+        ..lineTo(w * 0.32, h * 0.06),
+      tsuenWanLine,
+    );
+
+    final kowloonEastLine = Paint()
+      ..color = const Color(0xFF00A040).withValues(alpha: 0.38)
+      ..strokeWidth = 2.2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      Path()
+        ..moveTo(mkPt.dx, mkPt.dy)
+        ..lineTo(stPt.dx, stPt.dy)
+        ..moveTo(mkPt.dx, mkPt.dy)
+        ..lineTo(ktPt.dx, ktPt.dy),
+      kowloonEastLine,
+    );
+
+    final stationFill = Paint()..color = Colors.white;
+    final stationRing = Paint()
+      ..color = const Color(0xFF4A3D36)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    for (final (pt, label) in [
+      (centralPt, '中環'),
+      (wanchaiPt, '灣仔'),
+      (cwbPt, '銅鑼灣'),
+      (tstPt, '尖沙咀'),
+      (mkPt, '旺角'),
+      (ktPt, '觀塘'),
+      (stPt, '沙田'),
+    ]) {
+      canvas.drawCircle(pt, 4.0, stationFill);
+      canvas.drawCircle(pt, 4.0, stationRing);
+      _paintLabel(
+        canvas,
+        label,
+        Offset(pt.dx, pt.dy + 11),
+        const Color(0xFF5D4F45).withValues(alpha: 0.85),
+        size: 9,
+        weight: FontWeight.w700,
+      );
+    }
+
+    // 4. 當前位置 8 分鐘步行圈
     final ringPaint = Paint()
-      ..color = CgColors.primary.withValues(alpha: 0.14)
+      ..color = CgColors.primary.withValues(alpha: 0.16)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.1;
-    for (final r in const [32.0, 68.0, 112.0]) {
+    for (final r in const [32.0, 68.0, 108.0]) {
       canvas.drawCircle(center, r, ringPaint);
     }
   }
@@ -857,8 +976,7 @@ class _RadarGridPainter extends CustomPainter {
   bool shouldRepaint(_RadarGridPainter old) => old.center != center;
 }
 
-/// Schematic marker view: shops as dots positioned by lat/lng within the
-/// visible bounds. Labelled as a schematic — it is not a map tile layer.
+/// 維港兩岸 × 港鐵軌道交互式美食星圖。
 class _MarkerMap extends StatelessWidget {
   const _MarkerMap(
       {required this.shops,
@@ -874,6 +992,16 @@ class _MarkerMap extends StatelessWidget {
   final bool usingDevicePosition;
   final (int, int?)? selectedLocation;
   final void Function(Shop) onSelect;
+
+  String _pinBadgeLabel(Shop s) {
+    if (s.hasPackage && s.hasCoupon) return '券·餐';
+    if (s.hasPackage) return '套餐';
+    if (s.hasCoupon) return '有券';
+    if (s.rating != null && s.rating! > 0) {
+      return '★${s.rating!.toStringAsFixed(1)}';
+    }
+    return s.name.characters.take(2).toString();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -891,25 +1019,27 @@ class _MarkerMap extends StatelessWidget {
       minLng -= 0.001;
       maxLng += 0.001;
     }
+    final offerShopCount = shops.where((s) => s.hasCoupon || s.hasPackage).length;
     return Container(
-      height: 196,
+      key: const ValueKey('nearby-harbour-star-map'),
+      height: 236,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFFFAF6EE), Color(0xFFF3ECE0)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFE3DACB)),
       ),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final w = (constraints.maxWidth - 34).clamp(1.0, double.infinity);
-          final h = (constraints.maxHeight - 40).clamp(1.0, double.infinity);
-          double px(double lng) => 12 + (lng - minLng) / (maxLng - minLng) * w;
+          final w = (constraints.maxWidth - 76).clamp(1.0, double.infinity);
+          final h = (constraints.maxHeight - 54).clamp(1.0, double.infinity);
+          double px(double lng) => 24 + (lng - minLng) / (maxLng - minLng) * w;
           double py(double lat) =>
-              14 + (1 - (lat - minLat) / (maxLat - minLat)) * h;
+              24 + (1 - (lat - minLat) / (maxLat - minLat)) * h;
           final cx = px(centerLng);
           final cy = py(centerLat);
           return Stack(
@@ -922,25 +1052,52 @@ class _MarkerMap extends StatelessWidget {
               Positioned(
                 left: 10,
                 top: 8,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE5DDD0)),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.radar_rounded,
-                          size: 13, color: CgColors.primary),
-                      SizedBox(width: 4),
-                      Text('位置示意圖（非實景地圖）',
-                          style: TextStyle(
-                              fontSize: 11.5, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
+                right: 10,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE5DDD0)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.explore_rounded,
+                              size: 13, color: CgColors.primary),
+                          const SizedBox(width: 4),
+                          Text(
+                            context.tr('維港港鐵美食星圖 · 點選氣泡預覽',
+                                'Harbour MTR Map · Tap pins'),
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (offerShopCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3.5),
+                        decoration: BoxDecoration(
+                          color: CgColors.editorialInk.withValues(alpha: 0.82),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          context.tr('$offerShopCount 間有優惠',
+                              '$offerShopCount offers'),
+                          style: const TextStyle(
+                            color: Color(0xFFF7D47A),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               Positioned(
@@ -963,37 +1120,65 @@ class _MarkerMap extends StatelessWidget {
               for (final s in shops)
                 if (s.nearbyLatitude != null && s.nearbyLongitude != null)
                   Positioned(
-                    left: px(s.nearbyLongitude!) -
-                        (s.nearbyKey == selectedLocation ? 15 : 12),
-                    top: py(s.nearbyLatitude!) -
-                        (s.nearbyKey == selectedLocation ? 15 : 12),
+                    left: (px(s.nearbyLongitude!) - 24)
+                        .clamp(4.0, constraints.maxWidth - 68),
+                    top: (py(s.nearbyLatitude!) - 14)
+                        .clamp(34.0, constraints.maxHeight - 28),
                     child: Semantics(
                       label: s.nearbyBranch?.name ?? s.name,
                       button: true,
                       child: GestureDetector(
                         onTap: () => onSelect(s),
-                        child: Container(
-                          width: s.nearbyKey == selectedLocation ? 30 : 24,
-                          height: s.nearbyKey == selectedLocation ? 30 : 24,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: s.nearbyKey == selectedLocation ? 9 : 7,
+                            vertical: s.nearbyKey == selectedLocation ? 4.5 : 3,
+                          ),
                           decoration: BoxDecoration(
                             color: s.nearbyKey == selectedLocation
                                 ? CgColors.primary
-                                : _categoryColor(s.categoryName),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
+                                : (s.hasCoupon || s.hasPackage)
+                                    ? CgColors.editorialInk
+                                    : _categoryColor(s.categoryName),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: s.nearbyKey == selectedLocation
+                                  ? const Color(0xFFF7D47A)
+                                  : Colors.white,
+                              width: s.nearbyKey == selectedLocation ? 1.8 : 1.4,
+                            ),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.20),
+                                color: Colors.black.withValues(alpha: 0.22),
                                 blurRadius:
                                     s.nearbyKey == selectedLocation ? 8 : 4,
                                 offset: const Offset(0, 2),
                               ),
                             ],
                           ),
-                          child: Icon(
-                            Icons.storefront_rounded,
-                            color: Colors.white,
-                            size: s.nearbyKey == selectedLocation ? 15 : 12,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                (s.hasCoupon || s.hasPackage)
+                                    ? Icons.confirmation_number_rounded
+                                    : Icons.storefront_rounded,
+                                color: s.nearbyKey == selectedLocation
+                                    ? const Color(0xFFF7D47A)
+                                    : Colors.white,
+                                size: s.nearbyKey == selectedLocation ? 12 : 10,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                _pinBadgeLabel(s),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

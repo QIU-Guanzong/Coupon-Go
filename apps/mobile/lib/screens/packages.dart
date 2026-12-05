@@ -898,8 +898,8 @@ class _PackageListScreenState extends State<PackageListScreen> {
   }
 }
 
-/// 套餐並排比價 PK 表（2–3 款並排，自動高亮最低人均與最高省幅）。
-class PackageCompareSheet extends StatelessWidget {
+/// 套餐並排比價 PK 表（2–3 款並排，自動高亮最低人均、含「加一／茶芥」全包試算開關與 WhatsApp 投票卡）。
+class PackageCompareSheet extends StatefulWidget {
   const PackageCompareSheet({
     super.key,
     required this.packages,
@@ -909,35 +909,77 @@ class PackageCompareSheet extends StatelessWidget {
   final List<Package> packages;
   final void Function(Package) onOpenPackage;
 
+  @override
+  State<PackageCompareSheet> createState() => _PackageCompareSheetState();
+}
+
+class _PackageCompareSheetState extends State<PackageCompareSheet> {
+  bool _includeServiceCharge = true;
+  bool _includeTeaCharge = false;
+
   double _pp(Package p) =>
       p.personCount > 0 ? p.packagePrice / p.personCount : p.packagePrice;
 
-  Future<void> _copyComparison(BuildContext context) async {
+  bool _isServiceFree(Package p) => p.excludes.any((e) {
+        final s = e.toLowerCase();
+        return s.contains('免收加一') || s.contains('免加一') || s.contains('no service');
+      });
+
+  double _allInTotal(Package p) {
+    var total = p.packagePrice;
+    if (_includeServiceCharge && !_isServiceFree(p)) {
+      total += p.packagePrice * 0.10;
+    }
+    if (_includeTeaCharge) {
+      total += 15.0 * (p.personCount > 0 ? p.personCount : 1);
+    }
+    return total;
+  }
+
+  double _allInPp(Package p) =>
+      p.personCount > 0 ? _allInTotal(p) / p.personCount : _allInTotal(p);
+
+  Future<void> _copyComparison(BuildContext context, {bool pollMode = false}) async {
     final t = context.tr;
     final buffer = StringBuffer()
-      ..writeln(t('🍽️ 【Coupon GO! 套餐並排比價 PK】',
-          '🍽️ [Coupon GO! Package Comparison]'));
-    for (var i = 0; i < packages.length; i++) {
-      final p = packages[i];
+      ..writeln(pollMode
+          ? t('🍽️ 【Coupon GO! 約飯 PK 投票卡】', '🍽️ [Coupon GO! Dining PK Poll]')
+          : t('🍽️ 【Coupon GO! 套餐並排比價 PK】',
+              '🍽️ [Coupon GO! Package Comparison]'));
+    for (var i = 0; i < widget.packages.length; i++) {
+      final p = widget.packages[i];
       final pp = _pp(p).round();
+      final allIn = _allInPp(p).round();
       final saveText =
           p.savePercent >= 1 ? ' · 省 ${p.savePercent.toStringAsFixed(0)}%' : '';
+      final bookText = p.needBooking ? t('需預約', 'Booking req.') : t('免預約', 'Walk-in');
       buffer.writeln(
-          '${i + 1}. ${p.name}（${p.shopName}）— ${formatHkd(p.packagePrice)}｜人均 HK\$$pp$saveText');
+          '${i + 1}️⃣ ${p.name}（${p.shopName}）— ${formatHkd(p.packagePrice)}｜票面人均 HK\$$pp｜全包約 HK\$$allIn｜$bookText$saveText');
+    }
+    if (pollMode) {
+      buffer.writeln(t(
+          '👉 回覆 1 / 2${widget.packages.length > 2 ? ' / 3' : ''} 投票拍板！',
+          '👉 Reply 1 / 2${widget.packages.length > 2 ? ' / 3' : ''} to vote!'));
     }
     buffer.write('https://gavin.astock.top/coupongo/');
     await Clipboard.setData(ClipboardData(text: buffer.toString()));
     if (!context.mounted) return;
     showCgToast(
       context,
-      t('已複製套餐比價清單，貼到群組一齊揀！',
-          'Comparison copied! Share it with friends.'),
+      pollMode
+          ? t('已生成 WhatsApp 約飯 PK 投票卡，貼到群組即投！',
+              'WhatsApp dining PK poll copied!')
+          : t('已複製套餐比價清單，貼到群組一齊揀！',
+              'Comparison copied! Share it with friends.'),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tr;
+    final packages = widget.packages;
     final minPp = packages.map(_pp).reduce((a, b) => a < b ? a : b);
+    final minAllInPp = packages.map(_allInPp).reduce((a, b) => a < b ? a : b);
     final maxSave =
         packages.map((p) => p.savePercent).reduce((a, b) => a > b ? a : b);
 
@@ -1033,6 +1075,99 @@ class PackageCompareSheet extends StatelessWidget {
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: Color(0xFFEDE2DF)),
+              // V15.0 絕無隱形消費 · 全包試算開關條
+              Container(
+                key: const ValueKey('package-pk-allin-bar'),
+                width: double.infinity,
+                color: CgColors.warmSurface,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.calculate_outlined,
+                            size: 14, color: CgColors.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          t('透明試算：', 'All-in calc:'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: CgColors.editorialInk,
+                          ),
+                        ),
+                      ],
+                    ),
+                    InkWell(
+                      key: const ValueKey('package-pk-toggle-sc'),
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => setState(() =>
+                          _includeServiceCharge = !_includeServiceCharge),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: _includeServiceCharge
+                              ? const Color(0xFFFFECEA)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: _includeServiceCharge
+                                ? CgColors.primary
+                                : CgColors.warmBorder,
+                          ),
+                        ),
+                        child: Text(
+                          t('計入 +10% 加一服務費', '+10% service fee'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _includeServiceCharge
+                                ? CgColors.primary
+                                : CgColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      key: const ValueKey('package-pk-toggle-tea'),
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => setState(
+                          () => _includeTeaCharge = !_includeTeaCharge),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: _includeTeaCharge
+                              ? const Color(0xFFFFECEA)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: _includeTeaCharge
+                                ? CgColors.primary
+                                : CgColors.warmBorder,
+                          ),
+                        ),
+                        child: Text(
+                          t('計入茶芥 HK\$15/位', '+HK\$15/pp tea'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _includeTeaCharge
+                                ? CgColors.primary
+                                : CgColors.textSecondary,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1172,6 +1307,55 @@ class PackageCompareSheet extends StatelessWidget {
                             }),
                         ],
                       ),
+                      // 3b. 真實全包人均（含加一 / 茶芥估算）
+                      rowBand(
+                        t('真實全包人均', 'True all-in / pp'),
+                        shaded: true,
+                        [
+                          for (final p in packages)
+                            Builder(builder: (_) {
+                              final allIn = _allInPp(p);
+                              final isBestAllIn =
+                                  (allIn - minAllInPp).abs() < 0.01;
+                              final scFree = _isServiceFree(p);
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t('全包約 HK\$${allIn.round()} / 位',
+                                        'All-in ~HK\$${allIn.round()}/pp'),
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isBestAllIn
+                                          ? CgColors.primary
+                                          : CgColors.editorialInk,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  if (scFree || isBestAllIn)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Text(
+                                        scFree
+                                            ? t('免收加一', 'No service fee')
+                                            : t('實付最抵', 'Best all-in'),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: scFree
+                                              ? CgColors.success
+                                              : CgColors.brassGold,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+                            }),
+                        ],
+                      ),
                       // 4. 立省幅度
                       rowBand(
                         context.tr('立省幅度', 'Savings'),
@@ -1299,7 +1483,7 @@ class PackageCompareSheet extends StatelessWidget {
                                           borderRadius:
                                               BorderRadius.circular(18)),
                                     ),
-                                    onPressed: () => onOpenPackage(p),
+                                    onPressed: () => widget.onOpenPackage(p),
                                     child: Text(
                                       context.tr('查看搶購', 'View deal'),
                                       style: const TextStyle(
@@ -1313,6 +1497,35 @@ class PackageCompareSheet extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ),
+              Container(
+                decoration: const BoxDecoration(
+                  color: CgColors.warmSurface,
+                  border: Border(top: BorderSide(color: CgColors.warmBorder)),
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      key: const ValueKey('package-pk-whatsapp-poll'),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(160, 46),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () => _copyComparison(context, pollMode: true),
+                      icon: const Icon(Icons.how_to_vote_rounded, size: 18),
+                      label: Text(
+                        t('一鍵生成 WhatsApp 約飯 PK 投票卡',
+                            'Copy WhatsApp dining PK poll'),
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w800),
+                      ),
+                    ),
                   ),
                 ),
               ),

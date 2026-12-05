@@ -215,4 +215,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('中環店茶飲券'), findsOneWidget);
   });
+
+  testWidgets('harbour MTR star map replaces schematic notice in map mode',
+      (tester) async {
+    final api = await open(tester);
+    api.requests.single.complete({
+      'shops': [
+        {
+          'shop_id': 1,
+          'shop_name': '海港茶記',
+          'distance_km': 0.4,
+          'has_coupons': true,
+          'latitude': 22.281,
+          'longitude': 114.185,
+        },
+      ],
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('位置圖'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nearby-harbour-star-map')), findsOneWidget);
+    expect(find.text('位置示意圖（非實景地圖）'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
