@@ -867,6 +867,109 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                             ),
                             const SizedBox(height: CgTheme.space12),
                           ],
+                          if (!_editing) ...[
+                            Container(
+                              key: const ValueKey('vendor-package-templates'),
+                              margin: const EdgeInsets.only(bottom: CgTheme.space12),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFBF4),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFFEAD8BA)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.auto_awesome_mosaic_outlined,
+                                          size: 16, color: Color(0xFF8A5600)),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          t('港式堂食場景一鍵套用',
+                                              'Quick dining package presets'),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF4A3310),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      for (final tpl in [
+                                        (
+                                          label: t('1人工作午市餐', '1p Express Lunch'),
+                                          name: '工作日單人極速午市套餐',
+                                          items: '招牌主食 ×1\n是日例湯或凍熱飲 ×1',
+                                          orig: '98',
+                                          price: '68',
+                                          stock: '50',
+                                          people: '1',
+                                        ),
+                                        (
+                                          label: t('2人精選組合餐', '2p Duo Set'),
+                                          name: '人氣雙人堂食精選套餐',
+                                          items: '精選主菜 ×2\n特色小食 ×1\n手打特飲 ×2',
+                                          orig: '298',
+                                          price: '198',
+                                          stock: '40',
+                                          people: '2',
+                                        ),
+                                        (
+                                          label: t('4人聚會分享餐', '4p Feast Set'),
+                                          name: '四人歡聚招牌分享盛宴',
+                                          items: '招牌鍋物或烤肉拼盤 ×1\n精選熱菜 ×3\n手作甜品 ×4',
+                                          orig: '788',
+                                          price: '568',
+                                          stock: '20',
+                                          people: '4',
+                                        ),
+                                      ])
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(14),
+                                          onTap: _saving
+                                              ? null
+                                              : () {
+                                                  _name.text = tpl.name;
+                                                  _items.text = tpl.items;
+                                                  _original.text = tpl.orig;
+                                                  _price.text = tpl.price;
+                                                  _stock.text = tpl.stock;
+                                                  _people.text = tpl.people;
+                                                  setState(() => _dirty = true);
+                                                },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 11, vertical: 7),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius: BorderRadius.circular(14),
+                                              border: Border.all(
+                                                  color: const Color(0xFFE3CEA8)),
+                                            ),
+                                            child: Text(
+                                              tpl.label,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: CgColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           _PackageEditorSection(
                             title: t('套餐內容', 'Package details'),
                             children: [
@@ -976,6 +1079,220 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                 ),
                               ),
                             ],
+                          ),
+                          ListenableBuilder(
+                            listenable: Listenable.merge(
+                                [_name, _items, _original, _price, _people]),
+                            builder: (context, _) {
+                              final draftTitle = _name.text.trim().isEmpty
+                                  ? t('輸入名稱後即時預覽顧客票根',
+                                      'Enter a package name for live preview')
+                                  : t('票根預覽 · ${_name.text.trim()}',
+                                      'Preview · ${_name.text.trim()}');
+                              final itemCount = _items.text
+                                  .split('\n')
+                                  .where((e) => e.trim().isNotEmpty)
+                                  .length;
+                              final origVal = double.tryParse(_original.text);
+                              final pkgVal = double.tryParse(_price.text);
+                              final pax = int.tryParse(_people.text) ?? 0;
+                              final hasValidPrices = origVal != null &&
+                                  pkgVal != null &&
+                                  pkgVal > 0 &&
+                                  origVal >= pkgVal;
+                              final saveAmt =
+                                  hasValidPrices ? (origVal - pkgVal) : 0.0;
+                              final savePct = hasValidPrices && origVal > 0
+                                  ? ((saveAmt / origVal) * 100).round()
+                                  : 0;
+                              final perPax = (pkgVal != null && pkgVal > 0 && pax > 0)
+                                  ? (pkgVal / pax).round()
+                                  : null;
+                              return Padding(
+                                padding: const EdgeInsets.only(
+                                    bottom: CgTheme.space12),
+                                child: ClipPath(
+                                  key: const ValueKey(
+                                      'vendor-package-live-preview'),
+                                  clipper: const CgTicketClipper(
+                                    borderRadius: 16,
+                                    notchRadius: 8,
+                                    verticalSplitFraction: 0.66,
+                                  ),
+                                  child: CustomPaint(
+                                    foregroundPainter:
+                                        const CgTicketBorderPainter(
+                                      borderColor: Color(0xFFE7DDD2),
+                                      perforationColor: Color(0xFFD5B7AC),
+                                      borderRadius: 16,
+                                      notchRadius: 8,
+                                      verticalSplitFraction: 0.66,
+                                    ),
+                                    child: Material(
+                                      color: Colors.white,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    t('CUSTOMER VIEW · 顧客視角票根預覽',
+                                                        'CUSTOMER VIEW · LIVE TICKET'),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      letterSpacing: 0.6,
+                                                      color: CgColors.brassGold,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (savePct > 0) ...[
+                                                  const SizedBox(width: 8),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFFFFF1F1),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                    ),
+                                                    child: Text(
+                                                      t('慳 $savePct%',
+                                                          'Save $savePct%'),
+                                                      style: const TextStyle(
+                                                        color: CgColors.primary,
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              draftTitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                                color: CgColors.editorialInk,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  pkgVal != null && pkgVal > 0
+                                                      ? 'HK\$${pkgVal.toStringAsFixed(0)}'
+                                                      : 'HK\$—',
+                                                  style: const TextStyle(
+                                                    color: CgColors.primary,
+                                                    fontSize: 18,
+                                                    fontWeight: FontWeight.w900,
+                                                    fontFeatures: [
+                                                      FontFeature
+                                                          .tabularFigures()
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (origVal != null &&
+                                                    pkgVal != null &&
+                                                    origVal > pkgVal)
+                                                  Text(
+                                                    'HK\$${origVal.toStringAsFixed(0)}',
+                                                    style: const TextStyle(
+                                                      decoration: TextDecoration
+                                                          .lineThrough,
+                                                      fontSize: 12,
+                                                      color: CgColors
+                                                          .textSecondary,
+                                                    ),
+                                                  ),
+                                                Text(
+                                                  itemCount > 0
+                                                      ? t('共 $itemCount 項餐點',
+                                                          '$itemCount menu items')
+                                                      : t('暫未填寫餐點項目',
+                                                          'No items listed yet'),
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    color:
+                                                        CgColors.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 16),
+                                            Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.people_outline_rounded,
+                                                  size: 14,
+                                                  color: perPax != null
+                                                      ? CgColors.primary
+                                                      : CgColors.textSecondary,
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Expanded(
+                                                  child: Text(
+                                                    perPax != null
+                                                        ? t('人均 HK\$$perPax / 位 · 堂食團購票聯',
+                                                            'HK\$$perPax / pax · Dine-in pass')
+                                                        : t('填寫人數後即時計算人均價',
+                                                            'Set party size to preview per-pax rate'),
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: CgColors
+                                                          .textSecondary,
+                                                      fontFeatures: [
+                                                        FontFeature
+                                                            .tabularFigures()
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (saveAmt > 0)
+                                                  Text(
+                                                    t('立省 HK\$${saveAmt.round()}',
+                                                        'Save HK\$${saveAmt.round()}'),
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: Color(0xFF176836),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                           _PackageEditorSection(
                             title: t('有效期與退款', 'Validity and refunds'),

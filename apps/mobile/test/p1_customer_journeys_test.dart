@@ -175,8 +175,11 @@ void main() {
     await tester.tap(find.text('咖啡券'));
     await tester.pumpAndSettle();
     expect(find.byType(VerifiedUseBadge), findsOneWidget);
+    expect(find.byKey(const ValueKey('redemption-receipt-ticket')), findsOneWidget);
+    expect(find.byKey(const ValueKey('redemption-verified-seal')), findsOneWidget);
     await tester.tap(find.text('去評價'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('review-form-ticket')), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '咖啡夠香');
     final submit = find.text('提交評價');
     await tester.scrollUntilVisible(submit, 160,

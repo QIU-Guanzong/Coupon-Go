@@ -3725,68 +3725,113 @@ class _ReceiptState extends State<RedemptionSuccessScreen> with WalletUpdates<Re
               child: VerifiedUseBadge(),
             ),
             if (used)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(top: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFFAF4), Color(0xFFFDF0EA)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: ClipPath(
+                  key: const ValueKey('redemption-receipt-ticket'),
+                  clipper: const CgTicketClipper(
+                    borderRadius: 16,
+                    notchRadius: 8,
+                    verticalSplitFraction: 0.62,
                   ),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: CgColors.warmBorder),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: CgColors.primary.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.receipt_long_rounded,
-                          color: CgColors.primary, size: 20),
+                  child: CustomPaint(
+                    foregroundPainter: const CgTicketBorderPainter(
+                      borderColor: CgColors.warmBorder,
+                      perforationColor: Color(0xFFD5B7AC),
+                      borderRadius: 16,
+                      notchRadius: 8,
+                      verticalSplitFraction: 0.62,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _reviewed
-                                ? context.tr('核銷收據已歸檔 · 感謝評價',
-                                    'Receipt saved · Thanks for reviewing')
-                                : context.tr('已享核銷優惠 · 10 秒評價賺積分',
-                                    'Savings unlocked · Quick review for Q Points'),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                              color: CgColors.textPrimary,
+                    child: Material(
+                      color: const Color(0xFFFFFAF4),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        CgColors.primary.withValues(alpha: 0.1),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.receipt_long_rounded,
+                                      color: CgColors.primary, size: 19),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _reviewed
+                                        ? context.tr('核銷收據已歸檔 · 感謝評價',
+                                            'Receipt saved · Thanks for reviewing')
+                                        : context.tr('已享核銷優惠 · 10 秒評價賺積分',
+                                            'Savings unlocked · Quick review for Q Points'),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: CgColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Transform.rotate(
+                                  angle: -0.06,
+                                  child: Container(
+                                    key: const ValueKey(
+                                        'redemption-verified-seal'),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF2F0),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: CgColors.primary,
+                                        width: 1.3,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      context.tr('已核銷 · REDEEMED', 'REDEEMED'),
+                                      style: const TextStyle(
+                                        color: CgColors.primary,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.4,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            [
-                              if (_receiptId != null)
-                                context.tr('核銷單號 #$_receiptId', 'Receipt #$_receiptId'),
-                              if (paid != null && paid > 0)
-                                context.tr('實付 HK\$${paid.toStringAsFixed(0)}',
-                                    'Paid HK\$${paid.toStringAsFixed(0)}'),
-                              if (!_reviewed)
-                                context.tr('完成簡評即可累積積分', 'Rate to earn Q Points'),
-                            ].join(' · '),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: CgColors.textSecondary,
+                            const SizedBox(height: 16),
+                            Text(
+                              [
+                                if (_receiptId != null)
+                                  context.tr('核銷單號 #$_receiptId',
+                                      'Receipt #$_receiptId'),
+                                if (paid != null && paid > 0)
+                                  context.tr(
+                                      '實付 HK\$${paid.toStringAsFixed(0)}',
+                                      'Paid HK\$${paid.toStringAsFixed(0)}'),
+                                if (!_reviewed)
+                                  context.tr(
+                                      '完成簡評即可累積積分', 'Rate to earn Q Points'),
+                              ].join(' · '),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: CgColors.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             if (_revoked) Padding(padding: const EdgeInsets.only(top: 12),

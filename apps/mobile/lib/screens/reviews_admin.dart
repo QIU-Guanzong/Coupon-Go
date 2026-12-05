@@ -859,33 +859,56 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-              Card(
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+              ClipPath(
+                key: const ValueKey('review-form-ticket'),
+                clipper: const CgTicketClipper(
+                  borderRadius: 18,
+                  notchRadius: 8,
+                  verticalSplitFraction: 0.34,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.item.couponName,
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 4),
-                      Text(widget.item.shopName,
-                          style:
-                              const TextStyle(color: CgColors.textSecondary)),
-                      const Divider(height: 22, color: Color(0xFFF1E8E6)),
-                      _dimRow(context.tr('口味', 'Taste'), _taste,
-                          (v) => _taste = v),
-                      _dimRow(context.tr('環境', 'Atmosphere'), _ambience,
-                          (v) => _ambience = v),
-                      _dimRow(context.tr('服務', 'Service'), _service,
-                          (v) => _service = v),
-                    ],
+                child: CustomPaint(
+                  foregroundPainter: const CgTicketBorderPainter(
+                    borderColor: Color(0xFFE7DDD2),
+                    perforationColor: Color(0xFFD5B7AC),
+                    borderRadius: 18,
+                    notchRadius: 8,
+                    verticalSplitFraction: 0.34,
+                  ),
+                  child: Material(
+                    color: Colors.white,
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.tr('VERIFIED DINE-IN · 核銷體驗評分',
+                                'VERIFIED DINE-IN REVIEW'),
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                              color: CgColors.brassGold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(widget.item.couponName,
+                              style: const TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 4),
+                          Text(widget.item.shopName,
+                              style: const TextStyle(
+                                  color: CgColors.textSecondary)),
+                          const SizedBox(height: 18),
+                          _dimRow(context.tr('口味', 'Taste'), _taste,
+                              (v) => _taste = v),
+                          _dimRow(context.tr('環境', 'Atmosphere'), _ambience,
+                              (v) => _ambience = v),
+                          _dimRow(context.tr('服務', 'Service'), _service,
+                              (v) => _service = v),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1306,6 +1329,21 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
     final distTotal = dist.values.fold<int>(0, (a, b) => a + b);
     final tags = _availableTags;
     final displayed = _filteredReviews;
+    final photoEntries = <({String url, String caption})>[];
+    for (final rev in _reviews) {
+      for (final img in rev.images) {
+        if (img.trim().isEmpty) continue;
+        final who = rev.userName.trim().isEmpty
+            ? context.tr('食客', 'Diner')
+            : rev.userName.trim();
+        photoEntries.add((
+          url: img,
+          caption: '$who · ${rev.overall.toStringAsFixed(1)}★',
+        ));
+        if (photoEntries.length >= 12) break;
+      }
+      if (photoEntries.length >= 12) break;
+    }
 
     return Scaffold(
       backgroundColor: CgColors.pageBg,
@@ -1435,6 +1473,74 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
                             ),
                 ),
               ),
+              if (photoEntries.isNotEmpty)
+                Container(
+                  key: const ValueKey('shop-reviews-photo-wall'),
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.photo_library_outlined,
+                              size: 15, color: CgColors.brassGold),
+                          const SizedBox(width: 6),
+                          Text(
+                            context.tr(
+                              '食客實拍相冊 (${photoEntries.length})',
+                              'Diner photo gallery (${photoEntries.length})',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: CgColors.editorialInk,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 76,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: photoEntries.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 8),
+                          itemBuilder: (_, idx) {
+                            final item = photoEntries[idx];
+                            return GestureDetector(
+                              onTap: () => showReviewPhotoLightbox(
+                                context,
+                                [for (final p in photoEntries) p.url],
+                                initialIndex: idx,
+                                apiBaseUrl: widget.api.baseUrl,
+                                caption: item.caption,
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: 76,
+                                  height: 76,
+                                  child: CatalogPhoto(
+                                    url: item.url,
+                                    apiBaseUrl: widget.api.baseUrl,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Column(

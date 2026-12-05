@@ -223,6 +223,12 @@ void main() {
     await tester.tap(find.text('重試'));
     await tester.pumpAndSettle();
     expect(find.text('找不到優惠券！'), findsOneWidget);
+    final viewToggle = find.byKey(const ValueKey('discovery-view-toggle'));
+    expect(viewToggle, findsOneWidget);
+    expect(find.text('單列食誌'), findsOneWidget);
+    await tester.tap(viewToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('雙列票格'), findsOneWidget);
     await tester.tap(find.text('分類'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Coffee'));

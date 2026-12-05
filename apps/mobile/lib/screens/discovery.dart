@@ -80,6 +80,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   String _sortBy = 'default';
   bool _freeOnly = false;
   bool _cashbackOnly = false;
+  bool _compactListMode = false;
   ScrollController? _ownedScrollController;
   bool _showBackToTop = false;
 
@@ -412,49 +413,100 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                         ),
                       ),
                       if (cashbackEnabled)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () =>
-                              setState(() => _cashbackOnly = !_cashbackOnly),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: _cashbackOnly
-                                  ? const Color(0xFFE7F6EE)
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () =>
+                                setState(() => _cashbackOnly = !_cashbackOnly),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
                                 color: _cashbackOnly
-                                    ? const Color(0xFF178046)
-                                    : CgColors.warmBorder,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.savings_outlined,
-                                  size: 13,
+                                    ? const Color(0xFFE7F6EE)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
                                   color: _cashbackOnly
-                                      ? const Color(0xFF116435)
-                                      : CgColors.textSecondary,
+                                      ? const Color(0xFF178046)
+                                      : CgColors.warmBorder,
                                 ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  t('可賺返現', 'Cashback'),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.savings_outlined,
+                                    size: 13,
                                     color: _cashbackOnly
                                         ? const Color(0xFF116435)
-                                        : CgColors.textPrimary,
+                                        : CgColors.textSecondary,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    t('可賺返現', 'Cashback'),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: _cashbackOnly
+                                          ? const Color(0xFF116435)
+                                          : CgColors.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
+                      InkWell(
+                        key: const ValueKey('discovery-view-toggle'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => setState(
+                            () => _compactListMode = !_compactListMode),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: _compactListMode
+                                ? CgColors.editorialInk
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _compactListMode
+                                  ? CgColors.editorialInk
+                                  : CgColors.warmBorder,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _compactListMode
+                                    ? Icons.grid_view_rounded
+                                    : Icons.view_agenda_outlined,
+                                size: 13,
+                                color: _compactListMode
+                                    ? Colors.white
+                                    : CgColors.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _compactListMode
+                                    ? t('雙列票格', 'Grid view')
+                                    : t('單列食誌', 'List view'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _compactListMode
+                                      ? Colors.white
+                                      : CgColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -632,6 +684,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                           sortBy: _sortBy,
                           freeOnly: _freeOnly,
                           cashbackOnly: _cashbackOnly,
+                          compactListMode: _compactListMode,
                           onResetQuickFilters: () => setState(() {
                                 _availableNowOnly = false;
                                 _mtrStation = null;
@@ -776,6 +829,7 @@ class CouponResults extends StatelessWidget {
     this.sortBy = 'default',
     this.freeOnly = false,
     this.cashbackOnly = false,
+    this.compactListMode = false,
     this.onResetQuickFilters,
   });
   final ApiClient api;
@@ -787,6 +841,7 @@ class CouponResults extends StatelessWidget {
   final String sortBy;
   final bool freeOnly;
   final bool cashbackOnly;
+  final bool compactListMode;
   final VoidCallback? onResetQuickFilters;
 
   static double _dealScore(Coupon c) {
@@ -878,7 +933,7 @@ class CouponResults extends StatelessWidget {
             ),
           );
         }
-        Widget card(int index) {
+        Widget card(int index, {bool compact = false}) {
           final coupon = coupons[index];
           return FavoriteControl(
             key: ValueKey(coupon.id),
@@ -887,6 +942,7 @@ class CouponResults extends StatelessWidget {
             initial: coupon.isFavorite,
             builder: (favorite, onFavorite) => CouponCard(
               coupon: coupon,
+              compact: compact,
               isFavorite: favorite,
               onFavorite: onFavorite,
               onTap: () => onOpenCoupon(coupon),
@@ -896,6 +952,33 @@ class CouponResults extends StatelessWidget {
 
         // Each row grows to fit its contents, including long translated copy
         // and larger system text. Rows are built lazily as the user scrolls.
+        if (compactListMode) {
+          return ListView.builder(
+            controller: scrollController,
+            cacheExtent: 640,
+            padding: const EdgeInsets.all(12),
+            itemCount: coupons.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text(
+                    context.tr(
+                      '找到 ${coupons.length} 張精選優惠',
+                      '${coupons.length} curated deals found',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: CgColors.textSecondary,
+                    ),
+                  ),
+                );
+              }
+              return card(index - 1, compact: true);
+            },
+          );
+        }
         return LayoutBuilder(builder: (context, constraints) {
           final columns =
               ((constraints.maxWidth - 16) / 230).floor().clamp(2, 5);

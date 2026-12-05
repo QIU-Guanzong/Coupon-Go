@@ -176,6 +176,7 @@ void main() {
     await _fill(tester, find.byKey(_priceKey), '88');
     await _chooseType(tester, '贈品優惠券');
     await _fill(tester, find.byKey(_giftKey), ' 咖啡一杯 ');
+    expect(find.byKey(const ValueKey('vendor-coupon-live-preview')), findsOneWidget);
     await _review(tester);
     expect(api.previews.single['coupon_type'], 'Gift');
     expect(api.previews.single['gift'], '咖啡一杯');

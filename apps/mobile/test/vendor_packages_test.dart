@@ -426,5 +426,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('套餐內容'), findsOneWidget);
+    expect(find.byKey(const ValueKey('vendor-package-templates')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vendor-package-live-preview')), findsOneWidget);
+    await tester.tap(find.text('2人精選組合餐'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('人氣雙人堂食精選套餐'), findsWidgets);
+    expect(find.text('人均 HK\$99 / 位 · 堂食團購票聯'), findsOneWidget);
   });
 }

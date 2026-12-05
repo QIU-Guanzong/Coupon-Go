@@ -420,6 +420,35 @@ void main() {
     expect(find.textContaining('(edited)'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('shop reviews renders photo wall when reviews include images',
+      (tester) async {
+    final api = _PhotoWallReviewApi();
+    await _show(
+      tester,
+      ShopReviewsScreen(
+          api: api, shop: Shop.fromJson({'id': 11, 'shop_name': 'Central'})),
+    );
+    expect(find.byKey(const ValueKey('shop-reviews-photo-wall')), findsOneWidget);
+    expect(find.text('Diner photo gallery (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _PhotoWallReviewApi extends ReviewShopsApi {
+  _PhotoWallReviewApi() : super([first]);
+
+  @override
+  Map<String, dynamic> page(int shop, int page) => {
+        ...super.page(shop, page),
+        'reviews': [
+          {
+            ..._review(shop, 202),
+            'user_name': 'Alice',
+            'images': ['assets/images/mvp-shop-coffee.jpg'],
+          },
+        ],
+      };
 }
 
 class _CalendarReviewApi extends ReviewShopsApi {

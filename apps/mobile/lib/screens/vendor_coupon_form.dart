@@ -1261,6 +1261,183 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                               _branchIds = ids;
                             }),
                           ),
+                        ListenableBuilder(
+                          listenable: Listenable.merge([
+                              _name,
+                              _percentage,
+                              _cash,
+                              _salePrice,
+                              _regularPrice,
+                              _discountPrice,
+                              _gift,
+                              _minSpend,
+                              _total,
+                              _perUserLimit,
+                            ]),
+                            builder: (context, _) {
+                              final shopLabel = _shops
+                                      ?.where((s) => s['id'] == _shopId)
+                                      .map((s) => '${s['name'] ?? ''}')
+                                      .firstOrNull ??
+                                  context.tr('精選商戶', 'Merchant');
+                              final title = _name.text.trim().isEmpty
+                                  ? context.tr(
+                                      '輸入優惠券名稱即時預覽票根',
+                                      'Enter coupon title for live preview',
+                                    )
+                                  : _name.text.trim();
+                              final headline = switch (_type) {
+                                'Cash' => () {
+                                    final v = _cash.text.trim();
+                                    return v.isEmpty
+                                        ? context.tr('現金立減', 'Cash off')
+                                        : context.tr(
+                                            '立減 HK\$$v', 'Save HK\$$v');
+                                  }(),
+                                'Discount' => () {
+                                    final pct = double.tryParse(
+                                        _percentage.text.trim());
+                                    if (pct == null || pct <= 0 || pct >= 100) {
+                                      return context.tr('折扣優惠', 'Discount');
+                                    }
+                                    final fold = pct % 10 == 0
+                                        ? '${(pct / 10).round()}'
+                                        : (pct / 10).toStringAsFixed(1);
+                                    return context.tr(
+                                        '$fold 折', '${(100 - pct).round()}% OFF');
+                                  }(),
+                                'Gift' => _gift.text.trim().isEmpty
+                                    ? context.tr('免費贈禮', 'Free gift')
+                                    : context.tr('贈 ${_gift.text.trim()}',
+                                        'Gift: ${_gift.text.trim()}'),
+                                _ => () {
+                                    final p = _parseSalePrice();
+                                    return p == null
+                                        ? context.tr('特惠搶購', 'Special deal')
+                                        : context.tr(
+                                            '搶購 HK\$${p.toStringAsFixed(0)}',
+                                            'HK\$${p.toStringAsFixed(0)}');
+                                  }(),
+                              };
+                              final minSpend =
+                                  double.tryParse(_minSpend.text.trim()) ?? 0;
+                              final stock =
+                                  int.tryParse(_total.text.trim()) ?? 0;
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.only(top: CgTheme.space12),
+                                child: ClipPath(
+                                  key: const ValueKey(
+                                      'vendor-coupon-live-preview'),
+                                  clipper: const CgTicketClipper(
+                                    borderRadius: 16,
+                                    notchRadius: 8,
+                                    verticalSplitFraction: 0.65,
+                                  ),
+                                  child: CustomPaint(
+                                    foregroundPainter:
+                                        const CgTicketBorderPainter(
+                                      borderColor: Color(0xFFE7DDD2),
+                                      perforationColor: Color(0xFFD5B7AC),
+                                      borderRadius: 16,
+                                      notchRadius: 8,
+                                      verticalSplitFraction: 0.65,
+                                    ),
+                                    child: Material(
+                                      color: Colors.white,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    context.tr(
+                                                      'CUSTOMER TICKET · 顧客端票根實時預覽',
+                                                      'CUSTOMER TICKET · LIVE PREVIEW',
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      letterSpacing: 0.7,
+                                                      color: CgColors.brassGold,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  headline,
+                                                  style: const TextStyle(
+                                                    color: CgColors.primary,
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.w900,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 5),
+                                            Text(
+                                              title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                                color: CgColors.editorialInk,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 15),
+                                            Row(
+                                              children: [
+                                                const Icon(
+                                                  Icons.storefront_outlined,
+                                                  size: 14,
+                                                  color: CgColors.primary,
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Expanded(
+                                                  child: Text(
+                                                    '$shopLabel · ${minSpend > 0 ? context.tr('滿 HK\$${minSpend.round()} 可用', 'Min. HK\$${minSpend.round()}') : context.tr('免低消門檻', 'No min spend')}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: CgColors
+                                                          .textSecondary,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (stock > 0)
+                                                  Text(
+                                                    context.tr('發放 $stock 張',
+                                                        '$stock total'),
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: CgColors
+                                                          .textSecondary,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         const SizedBox(height: CgTheme.space12),
                         ListTile(
                           contentPadding: EdgeInsets.zero,

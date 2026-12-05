@@ -1033,14 +1033,16 @@ class SkeletonBox extends StatefulWidget {
 
 class _SkeletonBoxState extends State<SkeletonBox>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1350),
-  )..repeat();
+  AnimationController? _c;
+
+  AnimationController get _controller => _c ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1350),
+      )..repeat();
 
   @override
   void dispose() {
-    _c.dispose();
+    _c?.dispose();
     super.dispose();
   }
 
@@ -1060,7 +1062,7 @@ class _SkeletonBoxState extends State<SkeletonBox>
     }
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _c,
+        animation: _controller,
         builder: (_, __) {
           return Container(
             width: widget.width,
@@ -1074,9 +1076,9 @@ class _SkeletonBoxState extends State<SkeletonBox>
                   Color(0xFFEFE9E6),
                 ],
                 stops: [
-                  (_c.value - 0.28).clamp(0.0, 1.0),
-                  _c.value,
-                  (_c.value + 0.28).clamp(0.0, 1.0),
+                  (_controller.value - 0.28).clamp(0.0, 1.0),
+                  _controller.value,
+                  (_controller.value + 0.28).clamp(0.0, 1.0),
                 ],
               ),
             ),
