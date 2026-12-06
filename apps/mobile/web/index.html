@@ -31,6 +31,24 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <link rel="preload" href="flutter_bootstrap.js" as="script" fetchpriority="high">
+  <script>
+    try {
+      if (typeof WebAssembly === 'object' &&
+          WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0]))) {
+        const w = document.createElement('link');
+        w.rel = 'preload';
+        w.href = 'main.dart.wasm';
+        w.as = 'fetch';
+        w.type = 'application/wasm';
+        w.crossOrigin = 'anonymous';
+        w.setAttribute('fetchpriority', 'high');
+        const m = document.createElement('link');
+        m.rel = 'modulepreload';
+        m.href = 'main.dart.mjs';
+        document.head.append(w, m);
+      }
+    } catch (_) {}
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     html, body {

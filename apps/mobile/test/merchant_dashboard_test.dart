@@ -360,6 +360,7 @@ void main() {
     expect(find.text('+HK\$160.00'), findsOneWidget);
     expect(find.text('50.0%'), findsOneWidget);
     expect(find.text('0.0%'), findsNothing);
+    expect(find.byKey(const ValueKey('merchant-weekly-copy')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

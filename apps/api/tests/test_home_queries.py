@@ -20,7 +20,20 @@ def test_home_batches_coupon_metadata_and_preserves_branch_and_distance(sqlite_a
         coupon = make_reward(db, shop, is_points_exchange=False, is_limited_time=True)
         coupon_id = coupon.id
         db.add_all([models.CouponBranch(coupon_id=coupon_id, branch_id=b.id) for b in reversed(branches)])
-        expected_branches = [dict(id=b.id, branch_id=b.id, name=b.name) for b in branches]
+        expected_branches = [
+            dict(
+                id=b.id,
+                branch_id=b.id,
+                shop_id=shop_id,
+                name=b.name,
+                branch_name=b.name,
+                address="",
+                phone="",
+                latitude=None,
+                longitude=None,
+            )
+            for b in branches
+        ]
 
     selects = []
 

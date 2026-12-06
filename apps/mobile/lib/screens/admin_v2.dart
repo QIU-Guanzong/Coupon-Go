@@ -337,12 +337,20 @@ class OnboardingReviewScreen extends StatefulWidget {
 
 class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _searchCtrl = TextEditingController();
   List<MerchantApplication> _items = [];
   bool _loading = false;
   String? _error;
   String _filter = 'pending';
+  String _query = '';
   MerchantApplication? _selected;
   Map<String, dynamic>? _detail;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -549,31 +557,86 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final visibleItems = q.isEmpty
+        ? _items
+        : _items
+            .where((a) =>
+                a.shopName.toLowerCase().contains(q) ||
+                a.applicantEmail.toLowerCase().contains(q) ||
+                a.contactName.toLowerCase().contains(q) ||
+                a.phone.toLowerCase().contains(q) ||
+                a.businessLicense.toLowerCase().contains(q))
+            .toList();
     return Scaffold(
       key: _scaffoldKey,
-      appBar: AppBar(title: const Text('入駐審核')),
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: const Text('入駐審核', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
       endDrawer: _drawer(),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Wrap(
-              spacing: 8,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final f in [
-                  ('all', '全部'),
-                  ('pending', '待審核'),
-                  ('approved', '已通過'),
-                  ('rejected', '已駁回'),
-                ])
-                  ChoiceChip(
-                    label: Text(f.$2),
-                    selected: _filter == f.$1,
-                    onSelected: (_) {
-                      setState(() => _filter = f.$1);
-                      _load();
-                    },
+                TextField(
+                  key: const ValueKey('admin-onboarding-search'),
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    hintText: '搜尋商戶名稱、電郵、電話或 BR 號碼…',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    isDense: true,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFE5DED0)),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final f in [
+                      ('all', '全部'),
+                      ('pending', '待審核'),
+                      ('approved', '已通過'),
+                      ('rejected', '已駁回'),
+                    ])
+                      ChoiceChip(
+                        label: Text(f.$2),
+                        selected: _filter == f.$1,
+                        onSelected: (_) {
+                          setState(() => _filter = f.$1);
+                          _load();
+                        },
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -599,7 +662,7 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
                           ],
                         ),
                       )
-                    : _items.isEmpty
+                    : visibleItems.isEmpty
                         ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -615,9 +678,9 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(
-                              itemCount: _items.length,
+                              itemCount: visibleItems.length,
                               itemBuilder: (_, i) {
-                                final a = _items[i];
+                                final a = visibleItems[i];
                                 return Card(
                                   margin: const EdgeInsets.fromLTRB(
                                       12, 8, 12, 0),
@@ -656,12 +719,20 @@ class OrdersAdminScreen extends StatefulWidget {
 
 class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _searchCtrl = TextEditingController();
   List<PackageOrder> _orders = [];
   bool _loading = false;
   String? _error;
   String _filter = 'all';
+  String _query = '';
   PackageOrder? _selected;
   List<Map<String, dynamic>> _detailPayments = [];
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -694,19 +765,23 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
   }
 
   List<PackageOrder> get _filtered {
-    switch (_filter) {
-      case 'pending':
-        return _orders.where((o) => o.paymentStatus == 'pending').toList();
-      case 'paid':
-        return _orders
-            .where((o) =>
-                o.paymentStatus == 'paid' && o.refundStatus == 'none')
-            .toList();
-      case 'refunded':
-        return _orders.where((o) => o.refundStatus == 'refunded').toList();
-      default:
-        return _orders;
-    }
+    final base = switch (_filter) {
+      'pending' => _orders.where((o) => o.paymentStatus == 'pending').toList(),
+      'paid' => _orders
+          .where((o) => o.paymentStatus == 'paid' && o.refundStatus == 'none')
+          .toList(),
+      'refunded' => _orders.where((o) => o.refundStatus == 'refunded').toList(),
+      _ => _orders,
+    };
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return base;
+    return base
+        .where((o) =>
+            '${o.id}'.contains(q) ||
+            o.orderNoText.toLowerCase().contains(q) ||
+            o.packageName.toLowerCase().contains(q) ||
+            o.shopName.toLowerCase().contains(q))
+        .toList();
   }
 
   Future<void> _openDetail(PackageOrder order) async {
@@ -945,39 +1020,92 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: const Color(0xFFE5DED0)),
                   ),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final f in [
-                        ('all', '全部'),
-                        ('pending', '待支付'),
-                        ('paid', '已支付'),
-                        ('refunded', '已退款'),
-                      ])
-                        ChoiceChip(
-                          label: Text(f.$2),
-                          selected: _filter == f.$1,
-                          showCheckmark: false,
-                          selectedColor: const Color(0xFF2B241C),
-                          backgroundColor: const Color(0xFFFAF7F1),
-                          shape: StadiumBorder(
-                            side: BorderSide(
-                              color: _filter == f.$1
-                                  ? const Color(0xFF2B241C)
-                                  : const Color(0xFFE5DED0),
-                            ),
+                      TextField(
+                        key: const ValueKey('admin-orders-search'),
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: '搜尋訂單號、套餐或商戶…',
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: const Color(0xFFFAF7F1),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE5DED0)),
                           ),
-                          labelStyle: TextStyle(
-                            fontWeight: _filter == f.$1
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: _filter == f.$1
-                                ? const Color(0xFFFFD56B)
-                                : const Color(0xFF30200A),
-                          ),
-                          onSelected: (_) => setState(() => _filter = f.$1),
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final f in [
+                            ('all', '全部'),
+                            ('pending', '待支付'),
+                            ('paid', '已支付'),
+                            ('refunded', '已退款'),
+                          ])
+                            ChoiceChip(
+                              label: Text(f.$2),
+                              selected: _filter == f.$1,
+                              showCheckmark: false,
+                              selectedColor: const Color(0xFF2B241C),
+                              backgroundColor: const Color(0xFFFAF7F1),
+                              shape: StadiumBorder(
+                                side: BorderSide(
+                                  color: _filter == f.$1
+                                      ? const Color(0xFF2B241C)
+                                      : const Color(0xFFE5DED0),
+                                ),
+                              ),
+                              labelStyle: TextStyle(
+                                fontWeight: _filter == f.$1
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: _filter == f.$1
+                                    ? const Color(0xFFFFD56B)
+                                    : const Color(0xFF30200A),
+                              ),
+                              onSelected: (_) => setState(() => _filter = f.$1),
+                            ),
+                        ],
+                      ),
+                      if (!_loading && _error == null) ...[
+                        const SizedBox(height: 8),
+                        Builder(builder: (context) {
+                          final paidSum = orders
+                              .where((o) =>
+                                  o.paymentStatus == 'paid' &&
+                                  o.refundStatus != 'refunded')
+                              .fold<double>(
+                                  0, (sum, o) => sum + o.paidAmount);
+                          return Text(
+                            '匹配 ${orders.length} 筆 · 已付合計 ${formatHkd(paidSum)}',
+                            key: const ValueKey('admin-orders-summary'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF6B5A42),
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          );
+                        }),
+                      ],
                     ],
                   ),
                 ),

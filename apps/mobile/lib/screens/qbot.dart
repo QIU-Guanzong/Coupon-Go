@@ -6,6 +6,7 @@ import '../discovery_location.dart';
 import '../language.dart';
 import '../models.dart';
 import '../qbot_offers.dart';
+import '../share_links.dart';
 import '../widgets/widgets.dart';
 import '../widgets/shop_discovery_card.dart';
 import 'bargain.dart';
@@ -1951,7 +1952,7 @@ class _DiningPollSheetState extends State<_DiningPollSheet> {
     buffer
       ..writeln(t('👉 回覆 1 / 2${chosen.length > 2 ? ' / 3' : ''} 即投票！',
           '👉 Reply 1 / 2${chosen.length > 2 ? ' / 3' : ''} to vote!'))
-      ..write('https://gavin.astock.top/coupongo/');
+      ..write(publicPortalLink());
     await Clipboard.setData(ClipboardData(text: buffer.toString()));
     if (!mounted) return;
     Navigator.of(context).pop();

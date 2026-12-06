@@ -107,4 +107,21 @@ void main() {
     expect(find.text('Retry original request'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('POS keypad auto-checks batch code on 6th digit', (tester) async {
+    final api = BatchApi();
+    await tester.pumpWidget(MaterialApp(home: ScanBatchScreen(api: api)));
+    expect(find.byKey(const ValueKey('batch-pin-cells')), findsOneWidget);
+    expect(find.byKey(const ValueKey('batch-pos-keypad')), findsOneWidget);
+    final key2 = find.byKey(const ValueKey('batch-key-2'));
+    await tester.ensureVisible(key2);
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(key2);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('已預檢 1 / 20'), findsOneWidget);
+    expect(find.text('222222'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

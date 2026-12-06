@@ -19,6 +19,29 @@ String? couponGiftToken(String route) => _giftRoute.firstMatch(route)?.group(1);
 
 bool get customerShareAvailable => customerShareUri('coupon', '1') != null;
 
+String? customerShareTokenUrl;
+
+String? publicPortalLinkFrom(Uri current) {
+  if (!const {'http', 'https'}.contains(current.scheme) ||
+      current.host.isEmpty ||
+      current.userInfo.isNotEmpty) {
+    return null;
+  }
+  final path = current.path.endsWith('/index.html')
+      ? current.resolve('.').path
+      : current.path.endsWith('/')
+          ? current.path
+          : '${current.path}/';
+  return Uri.parse(current.origin).replace(path: path).toString();
+}
+
+String publicPortalLink(
+    {String fallback = 'https://gavin.astock.top/coupongo/'}) {
+  const configured = String.fromEnvironment('PUBLIC_WEB_URL');
+  final current = kIsWeb ? Uri.base : Uri.tryParse(configured);
+  return (current == null ? null : publicPortalLinkFrom(current)) ?? fallback;
+}
+
 Uri? customerShareUri(String kind, String id) {
   const configured = String.fromEnvironment('PUBLIC_WEB_URL');
   final current = kIsWeb ? Uri.base : Uri.tryParse(configured);

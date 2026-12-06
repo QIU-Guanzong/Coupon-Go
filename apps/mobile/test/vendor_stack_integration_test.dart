@@ -58,6 +58,7 @@ void main() {
     expect(logo, findsOneWidget);
     expect(CgTheme.pageInset, 16);
     await tester.ensureVisible(lifecycle.filter);
+    await tester.pumpAndSettle();
     await tester.tap(lifecycle.filter);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pending review').last);

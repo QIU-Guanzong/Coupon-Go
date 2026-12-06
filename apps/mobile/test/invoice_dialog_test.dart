@@ -51,6 +51,32 @@ class InvoiceApi extends ApiClient {
   }
 }
 
+class _AdminOrdersApi extends ApiClient {
+  @override
+  Future<List<dynamic>> adminOrders({String? status}) async => [
+        {
+          'id': 101,
+          'order_no': 'CG-2026-101',
+          'package_name': '和牛燒肉雙人餐',
+          'shop_name': '炭火燒肉屋・灣仔店',
+          'amount': 498.0,
+          'paid_amount': 498.0,
+          'payment_status': 'paid',
+          'refund_status': 'none',
+        },
+        {
+          'id': 102,
+          'order_no': 'CG-2026-102',
+          'package_name': '茶皇點心午市',
+          'shop_name': '翠苑點心茶樓・銅鑼灣店',
+          'amount': 188.0,
+          'paid_amount': 188.0,
+          'payment_status': 'pending',
+          'refund_status': 'none',
+        },
+      ];
+}
+
 void main() {
   testWidgets('invoice dialog keeps input alive until it closes',
       (tester) async {
@@ -103,5 +129,22 @@ void main() {
     await tester.pumpAndSettle();
     final csv = tester.widget<SelectableText>(find.byType(SelectableText)).data;
     expect(csv, contains('"\'  = shop, ""A"""'));
+  });
+
+  testWidgets('admin orders search filters orders and updates paid summary',
+      (tester) async {
+    final api = _AdminOrdersApi();
+    addTearDown(api.dispose);
+    await tester.pumpWidget(MaterialApp(home: OrdersAdminScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('admin-orders-summary')), findsOneWidget);
+    expect(find.textContaining('匹配 2 筆'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const ValueKey('admin-orders-search')), '和牛');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('匹配 1 筆'), findsOneWidget);
+    expect(find.textContaining('和牛燒肉雙人餐'), findsOneWidget);
+    expect(find.textContaining('茶皇點心午市'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

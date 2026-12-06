@@ -110,6 +110,7 @@ void main() {
     await tester.pump();
     expect(find.byType(SkeletonBox), findsNothing);
     expect(find.text('最新附近商戶'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-radar-summary')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

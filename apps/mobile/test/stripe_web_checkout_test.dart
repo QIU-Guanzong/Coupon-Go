@@ -71,6 +71,7 @@ void main() {
           'id': 2, 'name': '套餐', 'stock_left': 2, 'package_price': 100,
         })))));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('checkout-summary-ticket')), findsOneWidget);
       final fps = tester.widget<RadioListTile<String>>(find.byType(RadioListTile<String>).first);
       expect(fps.enabled, isFalse);
       await tester.drag(find.byType(ListView).first, const Offset(0, -350));

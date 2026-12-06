@@ -1288,16 +1288,16 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                   : _name.text.trim();
                               final headline = switch (_type) {
                                 'Cash' => () {
-                                    final v = _cash.text.trim();
-                                    return v.isEmpty
+                                    final amount = _parseAmount(_cash, positive: true);
+                                    return amount == null
                                         ? context.tr('現金立減', 'Cash off')
                                         : context.tr(
-                                            '立減 HK\$$v', 'Save HK\$$v');
+                                            '立減 ${formatHkd(amount)}', 'Save ${formatHkd(amount)}');
                                   }(),
                                 'Discount' => () {
                                     final pct = double.tryParse(
                                         _percentage.text.trim());
-                                    if (pct == null || pct <= 0 || pct >= 100) {
+                                    if (pct == null || !pct.isFinite || pct <= 0 || pct > 100) {
                                       return context.tr('折扣優惠', 'Discount');
                                     }
                                     final fold = pct % 10 == 0
@@ -1315,12 +1315,18 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                     return p == null
                                         ? context.tr('特惠搶購', 'Special deal')
                                         : context.tr(
-                                            '搶購 HK\$${p.toStringAsFixed(0)}',
-                                            'HK\$${p.toStringAsFixed(0)}');
+                                            '搶購 ${formatHkd(p)}', formatHkd(p));
                                   }(),
                               };
-                              final minSpend =
-                                  double.tryParse(_minSpend.text.trim()) ?? 0;
+                              final minSpend = _minSpend.text.trim().isEmpty
+                                  ? 0.0
+                                  : _parseAmount(_minSpend);
+                              final minSpendLabel = switch (minSpend) {
+                                null => context.tr('請檢查最低消費金額', 'Check minimum spend'),
+                                0 => context.tr('免低消門檻', 'No min spend'),
+                                _ => context.tr('滿 ${formatHkd(minSpend)} 可用',
+                                    'Min. ${formatHkd(minSpend)}'),
+                              };
                               final stock =
                                   int.tryParse(_total.text.trim()) ?? 0;
                               return Padding(
@@ -1404,7 +1410,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                                 const SizedBox(width: 5),
                                                 Expanded(
                                                   child: Text(
-                                                    '$shopLabel · ${minSpend > 0 ? context.tr('滿 HK\$${minSpend.round()} 可用', 'Min. HK\$${minSpend.round()}') : context.tr('免低消門檻', 'No min spend')}',
+                                                    '$shopLabel · $minSpendLabel',
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,

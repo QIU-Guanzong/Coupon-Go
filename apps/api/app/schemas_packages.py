@@ -5,7 +5,7 @@ Paths follow docs/FEATURE_RESEARCH_20261116.md §12 (套餐）.
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .timeutil import naive_utc
 
 
@@ -114,8 +114,7 @@ class PackageOut(BaseModel):
     stackable: Optional[bool] = None
     per_user_limit: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class PurchaseIn(BaseModel):
@@ -139,8 +138,7 @@ class PaymentOut(BaseModel):
     failure_message: str = ""
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class OrderOut(BaseModel):
@@ -173,8 +171,7 @@ class OrderOut(BaseModel):
     wallet_status: Optional[int] = None
     latest_refund_reason: str = ""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class PurchaseOut(BaseModel):
@@ -218,8 +215,7 @@ class RefundOut(BaseModel):
     expected_arrival: str = ""
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class WebhookIn(BaseModel):

@@ -431,6 +431,14 @@ void main() {
     await tester.tap(find.text('2人精選組合餐'));
     await tester.pumpAndSettle();
     expect(find.textContaining('人氣雙人堂食精選套餐'), findsWidgets);
-    expect(find.text('人均 HK\$99 / 位 · 堂食團購票聯'), findsOneWidget);
+    expect(find.text(r'人均 HK$99.00 / 位 · 堂食團購票聯'), findsOneWidget);
+    final price = find.widgetWithText(TextFormField, r'套餐價（HK$）');
+    await tester.enterText(price, '128.50');
+    await tester.pump();
+    expect(find.text(r'HK$128.50'), findsOneWidget);
+    expect(find.text(r'人均 HK$64.25 / 位 · 堂食團購票聯'), findsOneWidget);
+    await tester.enterText(price, 'Infinity');
+    await tester.pump();
+    expect(find.text(r'HK$—'), findsOneWidget);
   });
 }

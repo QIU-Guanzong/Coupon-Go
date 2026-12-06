@@ -8,6 +8,7 @@ import '../language.dart';
 import '../models.dart';
 import '../share_links.dart';
 import '../theme.dart';
+import '../widgets/widgets.dart';
 
 const _requestTimeout = Duration(seconds: 15);
 const couponGiftAvailable = !publicTrial && !publicDemo;
@@ -173,12 +174,32 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        widget.item.couponName,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                      Container(
+                        key: const ValueKey('gift-dialog-ticket-preview'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF8F5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFEAD5CE)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.card_giftcard_rounded,
+                                size: 18, color: CgColors.primary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.item.couponName,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -448,32 +469,98 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Card(
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+              ClipPath(
+                key: const ValueKey('gift-receive-ticket'),
+                clipper: const CgTicketClipper(
+                  borderRadius: 20,
+                  notchRadius: 9,
+                  verticalSplitFraction: 0.28,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF0EE),
-                          borderRadius: BorderRadius.circular(14),
+                child: CustomPaint(
+                  foregroundPainter: const CgTicketBorderPainter(
+                    borderRadius: 20,
+                    notchRadius: 9,
+                    verticalSplitFraction: 0.28,
+                    borderColor: Color(0xFFE6C88C),
+                    perforationColor: Color(0xFFE2BF7D),
+                  ),
+                  child: Container(
+                    color: Colors.white,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          color: const Color(0xFFFFF9EE),
+                          padding: const EdgeInsets.fromLTRB(22, 16, 22, 14),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF0EE),
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                                child: const Icon(
+                                  Icons.card_giftcard_rounded,
+                                  color: CgColors.primary,
+                                  size: 24,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  context.tr('好友心意禮券 · GIFT PASS',
+                                      'FRIEND GIFT PASS'),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF7D4900),
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                              Transform.rotate(
+                                angle: -0.05,
+                                child: Container(
+                                  key: const ValueKey('gift-receive-seal'),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: walletItemId != null
+                                        ? const Color(0xFFE7F5EC)
+                                        : const Color(0xFFFFF4F2),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: walletItemId != null
+                                          ? const Color(0xFF176836)
+                                          : CgColors.primary,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    walletItemId != null
+                                        ? context.tr('已入袋 · CLAIMED', 'CLAIMED')
+                                        : context.tr('待領取 · GIFT', 'GIFT'),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w900,
+                                      color: walletItemId != null
+                                          ? const Color(0xFF176836)
+                                          : CgColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.card_giftcard_rounded,
-                          color: CgColors.primary,
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
+                        Padding(
+                          padding: const EdgeInsets.all(22),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                       if (!couponGiftAvailable)
                         Text(
                           publicTrial
@@ -630,7 +717,11 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
                     ],
                   ),
                 ),
-              ),
+              ],
+            ),
+          ),
+        ),
+      ),
             ],
           ),
         ),

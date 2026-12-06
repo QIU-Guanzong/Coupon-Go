@@ -827,7 +827,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                       '此帳戶暫未連結任何店舖。', 'No shops are linked to this account.')),
                 ),
               if (_allows('is_owner')) ...[
-                const SizedBox(height: 16),
+                SizedBox(height: wide ? 16 : 12),
                 _usageUnavailable
                     ? _loadNotice(
                         context.tr(
@@ -835,7 +835,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                         _refresh)
                     : _snapshot(),
               ],
-              const SizedBox(height: 24),
+              SizedBox(height: wide ? 24 : 14),
               if (wide)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(flex: 7, child: coupons),
@@ -844,7 +844,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                 ])
               else ...[
                 tools,
-                const SizedBox(height: 22),
+                const SizedBox(height: 14),
                 coupons,
               ],
             ],
@@ -869,7 +869,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
         ? context.tr('${_shops.length} 間店舖', '${_shops.length} shops')
         : name;
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFF33291E), Color(0xFF1E1913)],
@@ -988,7 +988,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           heading,
-          if (canScan || canIssue) ...[const SizedBox(height: 18), actions],
+          if (canScan || canIssue) ...[const SizedBox(height: 12), actions],
         ]);
       }),
     );
@@ -1169,33 +1169,41 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
         side: const BorderSide(color: CgColors.vendorBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        child: Row(
           children: [
             Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: const Color(0xFFFFF4DC),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, color: CgColors.vendorLink, size: 19),
+              child: Icon(icon, color: CgColors.vendorLink, size: 18),
             ),
-            const SizedBox(height: 12),
-            Text(
-              value is num ? '$value' : '—',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: CgColors.vendorInk,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value is num ? '$value' : '—',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: CgColors.vendorInk,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -2457,6 +2465,96 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                     ),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CgTheme.pageInset,
+                  CgTheme.space8,
+                  CgTheme.pageInset,
+                  CgTheme.space4,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SingleChildScrollView(
+                      key: const ValueKey('vendor-date-presets'),
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final (days, label) in [
+                            (0, context.tr('今日', 'Today')),
+                            (6, context.tr('近 7 日', 'Last 7d')),
+                            (29, context.tr('近 30 日', 'Last 30d')),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: const Color(0xFFFFFAF2),
+                                side: const BorderSide(
+                                    color: CgColors.vendorBorder),
+                                label: Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: CgColors.vendorInk,
+                                  ),
+                                ),
+                                onPressed: _sameSession && !_loading
+                                    ? () {
+                                        final now = DateTime.now();
+                                        final today = DateTime(
+                                            now.year, now.month, now.day);
+                                        setState(() {
+                                          _range = (
+                                            from: today
+                                                .subtract(Duration(days: days)),
+                                            to: today,
+                                          );
+                                        });
+                                        _load();
+                                      }
+                                    : null,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (!_loading && _error == null && _records.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Builder(builder: (context) {
+                        final revokedCount = _records
+                            .where((r) => r['revoked'] == true)
+                            .length;
+                        final activeCount = _records.length - revokedCount;
+                        return Container(
+                          key: const ValueKey('vendor-records-summary'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF8E8),
+                            borderRadius: BorderRadius.circular(10),
+                            border:
+                                Border.all(color: const Color(0xFFF0D9A7)),
+                          ),
+                          child: Text(
+                            context.tr(
+                              '有效核銷 $activeCount 筆 · 已撤銷 $revokedCount 筆',
+                              '$activeCount active · $revokedCount reversed',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF7A4E00),
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
               Expanded(
                 child: _loading
                     ? ListView(

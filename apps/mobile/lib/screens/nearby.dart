@@ -656,30 +656,6 @@ class _NearbyScreenState extends State<NearbyScreen> {
                         ),
                         if (categories.isNotEmpty) ...[
                           const SizedBox(height: 6),
-                  if (!_loading && _error == null && shops.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.radar_rounded,
-                              size: 14, color: CgColors.primary),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              t(
-                                '找到 ${shops.length} 間附近商戶 · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} 間有優惠',
-                                '${shops.length} nearby shops · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} with offers',
-                              ),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: CgColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                           SizedBox(
                             height: 38,
                             child: ListView(
@@ -733,6 +709,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                   const SizedBox(height: 6),
                   if (!_loading && _error == null && shops.isNotEmpty)
                     Padding(
+                      key: const ValueKey('nearby-radar-summary'),
                       padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
                       child: Row(
                         children: [
@@ -749,6 +726,39 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          InkWell(
+                            key: const ValueKey('nearby-ask-qbot'),
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () =>
+                                Navigator.of(context).pushNamed('/qbot'),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF4F2),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                    color: const Color(0xFFF3C6C0)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.auto_awesome_outlined,
+                                      size: 12, color: CgColors.primary),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    t('問 Q 仔揀店', 'Ask QBot'),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: CgColors.primary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

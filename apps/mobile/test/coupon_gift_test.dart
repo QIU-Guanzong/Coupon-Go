@@ -156,6 +156,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('wallet-gift-7')));
     await tester.pumpAndSettle();
     expect(find.text('Gift a coupon'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('gift-dialog-ticket-preview')), findsOneWidget);
     await tester.tap(find.text('Cancel gift'));
     await tester.pumpAndSettle();
     expect(api.paths, ['DELETE /wallet/items/7/gift']);
@@ -211,6 +213,7 @@ void main() {
             child: const Text('Finish sign-in'),
           )),
     });
+    expect(find.byKey(const ValueKey('gift-receive-ticket')), findsOneWidget);
     if (!couponGiftAvailable) {
       expect(
           find.textContaining('Open your friend’s gift link on the full site.'),

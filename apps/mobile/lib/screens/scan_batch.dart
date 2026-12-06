@@ -192,6 +192,67 @@ class _ScanBatchScreenState extends State<ScanBatchScreen> {
     setState(() => _items.remove(item));
   }
 
+  void _tapBatchKey(String key) {
+    if (!_canEdit) return;
+    final current = _code.text;
+    if (key == 'clear') {
+      _code.clear();
+      return;
+    }
+    if (key == 'back') {
+      if (current.isNotEmpty) {
+        final next = current.substring(0, current.length - 1);
+        _code.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: next.length),
+        );
+      }
+      return;
+    }
+    if (current.length >= 6) return;
+    final next = '$current$key';
+    _code.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    if (next.length == 6 && _canEdit) {
+      _add();
+    }
+  }
+
+  Widget _batchKeyButton(String label, String value, {bool muted = false}) {
+    return Expanded(
+      child: Material(
+        color: muted ? const Color(0xFFF6F1E9) : const Color(0xFFFFFCF7),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: CgColors.vendorBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('batch-key-$value'),
+          onTap: _canEdit ? () => _tapBatchKey(value) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: muted ? 12.5 : 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: muted ? CgColors.vendorLink : CgColors.vendorInk,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     if (!mounted || _busy || _confirming || _items.isEmpty) return;
     final revision = widget.api.sessionRevision;
@@ -332,6 +393,89 @@ class _ScanBatchScreenState extends State<ScanBatchScreen> {
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(),
               ],
+              const SizedBox(height: 10),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _code,
+                builder: (context, value, _) {
+                  final text = value.text;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        key: const ValueKey('batch-pin-cells'),
+                        children: [
+                          for (var i = 0; i < 6; i++) ...[
+                            if (i > 0) const SizedBox(width: 5),
+                            Expanded(
+                              child: Container(
+                                height: 34,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: i < text.length
+                                      ? const Color(0xFFFFF8E8)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: i == text.length
+                                        ? CgColors.vendorGold
+                                        : i < text.length
+                                            ? CgColors.vendorLink
+                                            : CgColors.vendorBorder,
+                                    width: i == text.length ? 1.6 : 1.0,
+                                  ),
+                                ),
+                                child: Text(
+                                  i < text.length ? text[i] : '•',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w900,
+                                    color: i < text.length
+                                        ? CgColors.vendorInk
+                                        : const Color(0xFFC8BFB2),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Column(
+                        key: const ValueKey('batch-pos-keypad'),
+                        children: [
+                          for (final row in const [
+                            [('1', '1'), ('2', '2'), ('3', '3')],
+                            [('4', '4'), ('5', '5'), ('6', '6')],
+                            [('7', '7'), ('8', '8'), ('9', '9')],
+                            [('清空', 'clear'), ('0', '0'), ('⌫', 'back')],
+                          ]) ...[
+                            Row(
+                              children: [
+                                _batchKeyButton(
+                                  row[0].$1 == '清空'
+                                      ? context.tr('清空', 'Clear')
+                                      : row[0].$1,
+                                  row[0].$2,
+                                  muted: row[0].$2 == 'clear',
+                                ),
+                                const SizedBox(width: 6),
+                                _batchKeyButton(row[1].$1, row[1].$2),
+                                const SizedBox(width: 6),
+                                _batchKeyButton(row[2].$1, row[2].$2,
+                                    muted: row[2].$2 == 'back'),
+                              ],
+                            ),
+                            if (row[0].$2 != 'clear') const SizedBox(height: 5),
+                          ],
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
             ],
           ),
         ),

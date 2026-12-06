@@ -9,6 +9,7 @@ import '../api_client.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
+import '../share_links.dart';
 import '../stripe_test_bridge.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
@@ -961,7 +962,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
           '👉 回覆 1 / 2${widget.packages.length > 2 ? ' / 3' : ''} 投票拍板！',
           '👉 Reply 1 / 2${widget.packages.length > 2 ? ' / 3' : ''} to vote!'));
     }
-    buffer.write('https://gavin.astock.top/coupongo/');
+    buffer.write(publicPortalLink());
     await Clipboard.setData(ClipboardData(text: buffer.toString()));
     if (!context.mounted) return;
     showCgToast(
@@ -3304,77 +3305,148 @@ class _PackageCheckoutScreenState extends State<PackageCheckoutScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // 套餐摘要
-              Card(
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFEDE2DF)),
+              // 套餐摘要實體票聯
+              ClipPath(
+                key: const ValueKey('checkout-summary-ticket'),
+                clipper: const CgTicketClipper(
+                  borderRadius: 18,
+                  notchRadius: 8,
+                  verticalSplitFraction: 0.72,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 76,
-                          height: 76,
-                          child: CatalogPhoto(url: p.image),
+                child: CustomPaint(
+                  foregroundPainter: const CgTicketBorderPainter(
+                    borderRadius: 18,
+                    notchRadius: 8,
+                    verticalSplitFraction: 0.72,
+                    borderColor: Color(0xFFE6D5CE),
+                    perforationColor: Color(0xFFDDC9C0),
+                  ),
+                  child: Container(
+                    color: Colors.white,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: SizedBox(
+                                  width: 76,
+                                  height: 76,
+                                  child: CatalogPhoto(url: p.image),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(p.name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 16)),
+                                    const SizedBox(height: 4),
+                                    Text('${p.shopName} · ${p.personCount} 人用',
+                                        style: const TextStyle(
+                                            color: CgColors.textSecondary)),
+                                    const SizedBox(height: 4),
+                                    Text(formatHkd(p.packagePrice),
+                                        style: const TextStyle(
+                                            color: CgColors.primary,
+                                            fontWeight: FontWeight.w800,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures()
+                                            ])),
+                                  ],
+                                ),
+                              ),
+                              // 数量步进器
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon:
+                                        const Icon(Icons.remove_circle_outline),
+                                    tooltip: '減少數量',
+                                    onPressed: _qty > 1
+                                        ? () => setState(() => _qty--)
+                                        : null,
+                                  ),
+                                  Text('$_qty',
+                                      style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures()
+                                          ])),
+                                  IconButton(
+                                    icon: const Icon(Icons.add_circle_outline),
+                                    tooltip: '增加數量',
+                                    onPressed: _qty < _maxQty
+                                        ? () => setState(() => _qty++)
+                                        : null,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(p.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800, fontSize: 16)),
-                            const SizedBox(height: 4),
-                            Text('${p.shopName} · ${p.personCount} 人用',
-                                style: const TextStyle(
-                                    color: CgColors.textSecondary)),
-                            const SizedBox(height: 4),
-                            Text(formatHkd(p.packagePrice),
-                                style: const TextStyle(
-                                    color: CgColors.primary,
-                                    fontWeight: FontWeight.w800,
+                        Container(
+                          color: const Color(0xFFFFFAF5),
+                          padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  context.tr(
+                                    '共 ${(p.personCount > 0 ? p.personCount : 1) * _qty} 位享用 · 人均 ${formatHkd(p.packagePrice / (p.personCount > 0 ? p.personCount : 1))}',
+                                    'For ${(p.personCount > 0 ? p.personCount : 1) * _qty} · ${formatHkd(p.packagePrice / (p.personCount > 0 ? p.personCount : 1))} / pax',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: CgColors.textSecondary,
                                     fontFeatures: [
                                       FontFeature.tabularFigures()
-                                    ])),
-                          ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (p.originalPrice > p.packagePrice) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  key: const ValueKey('checkout-savings-pill'),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFF0EE),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                        color: const Color(0xFFF3C6C0)),
+                                  ),
+                                  child: Text(
+                                    context.tr(
+                                      '本單立省 ${formatHkd((p.originalPrice - p.packagePrice) * _qty)}',
+                                      'Save ${formatHkd((p.originalPrice - p.packagePrice) * _qty)}',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: CgColors.primary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                      ),
-                      // 数量步进器
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.remove_circle_outline),
-                            tooltip: '減少數量',
-                            onPressed: _qty > 1
-                                ? () => setState(() => _qty--)
-                                : null,
-                          ),
-                          Text('$_qty',
-                              style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: [
-                                    FontFeature.tabularFigures()
-                                  ])),
-                          IconButton(
-                            icon: const Icon(Icons.add_circle_outline),
-                            tooltip: '增加數量',
-                            onPressed: _qty < _maxQty
-                                ? () => setState(() => _qty++)
-                                : null,
-                          ),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -4641,105 +4713,214 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                Card(
-                  elevation: 0,
-                  color: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: const BorderSide(color: Color(0xFFEDE2DF)),
+                ClipPath(
+                  key: const ValueKey('order-detail-ticket'),
+                  clipper: const CgTicketClipper(
+                    borderRadius: 20,
+                    notchRadius: 9,
+                    verticalSplitFraction: 0.44,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(o.packageName,
-                            style: const TextStyle(
-                                fontSize: 20, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 4),
-                        Text(o.shopName,
-                            style:
-                                const TextStyle(color: CgColors.textSecondary)),
-                        const SizedBox(height: 14),
-                        Container(
-                          key: const ValueKey('order-lifecycle-stepper'),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFAF6F5),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFEDE2DF)),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: stepNode(
-                                  context.tr('已下單', 'Ordered'),
-                                  done: true,
-                                  active: false,
-                                ),
-                              ),
-                              Expanded(
-                                child: Container(
-                                  height: 2,
-                                  margin: const EdgeInsets.only(bottom: 18),
-                                  color: (step2Paid || step2Pending)
-                                      ? const Color(0xFF176836)
-                                          .withValues(alpha: 0.45)
-                                      : const Color(0xFFE0D4D1),
-                                ),
-                              ),
-                              Expanded(
-                                child: stepNode(
-                                  step2Label,
-                                  done: step2Paid,
-                                  active: step2Pending,
-                                  activeColor: const Color(0xFFD97706),
-                                ),
-                              ),
-                              Expanded(
-                                child: Container(
-                                  height: 2,
-                                  margin: const EdgeInsets.only(bottom: 18),
-                                  color: (step3Done || step3Active)
-                                      ? step3Color.withValues(alpha: 0.45)
-                                      : const Color(0xFFE0D4D1),
-                                ),
-                              ),
-                              Expanded(
-                                child: stepNode(
-                                  step3Label,
-                                  done: step3Done,
-                                  active: step3Active,
-                                  activeColor: step3Color,
-                                  doneColor: step3Color,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (canUseVoucher) ...[
-                          const SizedBox(height: 14),
-                          SizedBox(
+                  child: CustomPaint(
+                    foregroundPainter: const CgTicketBorderPainter(
+                      borderRadius: 20,
+                      notchRadius: 9,
+                      verticalSplitFraction: 0.44,
+                      borderColor: Color(0xFFE6D5CE),
+                      perforationColor: Color(0xFFDDC9C0),
+                    ),
+                    child: Container(
+                      color: Colors.white,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
                             width: double.infinity,
-                            height: 46,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                elevation: 0,
-                                shape: const StadiumBorder(),
-                              ),
-                              onPressed: openVoucher,
-                              icon:
-                                  const Icon(Icons.qr_code_2_rounded, size: 18),
-                              label: Text(
-                                context.tr('去用券', 'Use voucher'),
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 15),
-                              ),
+                            color: const Color(0xFFFFFAF7),
+                            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(o.packageName,
+                                          style: const TextStyle(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w800)),
+                                      const SizedBox(height: 4),
+                                      Text(o.shopName,
+                                          style: const TextStyle(
+                                              color: CgColors.textSecondary)),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Builder(builder: (context) {
+                                  final (sealText, sealFg, sealBg) =
+                                      o.refundStatus == 'refunded'
+                                          ? (
+                                              context.tr('已退款 · REFUNDED',
+                                                  'REFUNDED'),
+                                              CgColors.textSecondary,
+                                              const Color(0xFFF3F0EE),
+                                            )
+                                          : o.refundStatus == 'requested'
+                                              ? (
+                                                  context.tr('退款中 · REFUNDING',
+                                                      'REFUNDING'),
+                                                  const Color(0xFF915900),
+                                                  const Color(0xFFFFF4DC),
+                                                )
+                                              : o.voucherRedeemed
+                                                  ? (
+                                                      context.tr(
+                                                          '已核銷 · USED',
+                                                          'REDEEMED'),
+                                                      const Color(0xFF176836),
+                                                      const Color(0xFFE7F5EC),
+                                                    )
+                                                  : step2Paid
+                                                      ? (
+                                                          context.tr(
+                                                              '已出票 · PAID',
+                                                              'ISSUED'),
+                                                          CgColors.primary,
+                                                          const Color(
+                                                              0xFFFFF4F2),
+                                                        )
+                                                      : (
+                                                          context.tr(
+                                                              '待處理 · PENDING',
+                                                              'PENDING'),
+                                                          const Color(
+                                                              0xFF915900),
+                                                          const Color(
+                                                              0xFFFFF4DC),
+                                                        );
+                                  return Transform.rotate(
+                                    angle: -0.05,
+                                    child: Container(
+                                      key: const ValueKey('order-status-seal'),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: sealBg,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                            color: sealFg, width: 1.6),
+                                      ),
+                                      child: Text(
+                                        sealText,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.8,
+                                          color: sealFg,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  key: const ValueKey('order-lifecycle-stepper'),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFAF6F5),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0xFFEDE2DF)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: stepNode(
+                                          context.tr('已下單', 'Ordered'),
+                                          done: true,
+                                          active: false,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Container(
+                                          height: 2,
+                                          margin: const EdgeInsets.only(
+                                              bottom: 18),
+                                          color: (step2Paid || step2Pending)
+                                              ? const Color(0xFF176836)
+                                                  .withValues(alpha: 0.45)
+                                              : const Color(0xFFE0D4D1),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: stepNode(
+                                          step2Label,
+                                          done: step2Paid,
+                                          active: step2Pending,
+                                          activeColor:
+                                              const Color(0xFFD97706),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Container(
+                                          height: 2,
+                                          margin: const EdgeInsets.only(
+                                              bottom: 18),
+                                          color: (step3Done || step3Active)
+                                              ? step3Color
+                                                  .withValues(alpha: 0.45)
+                                              : const Color(0xFFE0D4D1),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: stepNode(
+                                          step3Label,
+                                          done: step3Done,
+                                          active: step3Active,
+                                          activeColor: step3Color,
+                                          doneColor: step3Color,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (canUseVoucher) ...[
+                                  const SizedBox(height: 14),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: 46,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        elevation: 0,
+                                        shape: const StadiumBorder(),
+                                      ),
+                                      onPressed: openVoucher,
+                                      icon: const Icon(
+                                          Icons.qr_code_2_rounded,
+                                          size: 18),
+                                      label: Text(
+                                        context.tr('去用券', 'Use voucher'),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),

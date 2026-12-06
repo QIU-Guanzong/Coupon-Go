@@ -1,6 +1,6 @@
 """A Connect reversal is dispatched only after its durable business intent."""
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import HTTPException
 from tests import test_p1b_connect_fixes as base
@@ -22,7 +22,7 @@ def test_rollback_before_business_commit_never_calls_provider(client, monkeypatc
     monkeypatch.setattr(connect_gateway, 'reverse_transfer', lambda *a, **k: calls.append(k))
     with base._db() as db:
         red = db.get(models.Redemption, scan['redemption_id'])
-        red.revoked_at = datetime.utcnow()
+        red.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
         assert connect_service.reverse_redemption(db, red, 'revoked')['reason'] == 'reversal_queued'
         db.rollback()
     base._sweep()
@@ -100,7 +100,7 @@ def test_success_then_local_commit_failure_stays_unknown(client, monkeypatch):
     assert row['note'] == 'reversal_dispatch_started' and row['pending_reversal']
     assert client.post(f'/api/v3/merchant/connect/transfers/{entry_id}/retry', headers=vendor).status_code == 409
     with base._db() as db:
-        db.get(ConnectLedgerEntry, entry_id).updated_at = datetime.utcnow() - timedelta(minutes=16)
+        db.get(ConnectLedgerEntry, entry_id).updated_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=16)
         db.commit()
     base._sweep()
     base._sweep()

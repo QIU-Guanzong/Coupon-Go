@@ -1503,7 +1503,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     for (final c in _coupons.take(4)) {
       buf.writeln('${idx++}. ${c.shopName} - ${c.name}');
     }
-    buf.write(context.tr('邊間最啱食？覆個數字一齊去！', 'Which one looks best? Reply with a number!'));
+    buf.writeln(context.tr('邊間最啱食？覆個數字一齊去！', 'Which one looks best? Reply with a number!'));
+    buf.write(publicPortalLink());
     try {
       await Clipboard.setData(ClipboardData(text: buf.toString()));
       if (!mounted) return;

@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # ---------- reviews ----------
@@ -51,8 +51,7 @@ class ReviewOut(BaseModel):
     replied_at: Optional[datetime] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class HelpfulVoteIn(BaseModel):
@@ -116,8 +115,7 @@ class MerchantFileOut(BaseModel):
     sha256: str = ""
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class MerchantContractInfo(BaseModel):
@@ -153,8 +151,7 @@ class MerchantApplicationOut(BaseModel):
     reviewed_at: Optional[datetime] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class MerchantApplicationReviewIn(BaseModel):
@@ -200,8 +197,7 @@ class MerchantContractVersionOut(BaseModel):
     is_current: bool = False
     published_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class MerchantContractSignIn(BaseModel):
@@ -217,8 +213,7 @@ class MerchantContractSignatureOut(BaseModel):
     ip_address: str = ""
     pdf_file_id: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminAuditLogOut(BaseModel):
@@ -230,5 +225,4 @@ class AdminAuditLogOut(BaseModel):
     detail: str = ""
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

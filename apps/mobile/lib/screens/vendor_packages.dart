@@ -772,16 +772,18 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
     final t = context.tr;
     String? requiredText(String? value) =>
         value == null || value.trim().isEmpty ? t('請填寫此項', 'Required') : null;
-    String? price(String? value) {
-      if (value == null ||
-          !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value) ||
-          (double.tryParse(value) ?? 0) <= 0 ||
-          (double.tryParse(value) ?? 0) > 99999999.99) {
-        return t(
-            '請輸入有效金額，最多兩位小數', 'Enter a valid amount with up to two decimals');
+    double? parsePrice(String? value) {
+      if (value == null || !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value)) {
+        return null;
       }
-      return null;
+      final amount = double.tryParse(value);
+      return amount != null && amount > 0 && amount <= 99999999.99
+          ? amount
+          : null;
     }
+    String? price(String? value) => parsePrice(value) == null
+        ? t('請輸入有效金額，最多兩位小數', 'Enter a valid amount with up to two decimals')
+        : null;
 
     String? integer(String? value, {bool allowZero = false}) {
       final number = int.tryParse(value ?? '');
@@ -1093,8 +1095,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                   .split('\n')
                                   .where((e) => e.trim().isNotEmpty)
                                   .length;
-                              final origVal = double.tryParse(_original.text);
-                              final pkgVal = double.tryParse(_price.text);
+                              final origVal = parsePrice(_original.text);
+                              final pkgVal = parsePrice(_price.text);
                               final pax = int.tryParse(_people.text) ?? 0;
                               final hasValidPrices = origVal != null &&
                                   pkgVal != null &&
@@ -1105,8 +1107,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                               final savePct = hasValidPrices && origVal > 0
                                   ? ((saveAmt / origVal) * 100).round()
                                   : 0;
-                              final perPax = (pkgVal != null && pkgVal > 0 && pax > 0)
-                                  ? (pkgVal / pax).round()
+                              final perPax = pkgVal != null && pax > 0
+                                  ? formatHkd(pkgVal / pax)
                                   : null;
                               return Padding(
                                 padding: const EdgeInsets.only(
@@ -1201,8 +1203,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                                   WrapCrossAlignment.center,
                                               children: [
                                                 Text(
-                                                  pkgVal != null && pkgVal > 0
-                                                      ? 'HK\$${pkgVal.toStringAsFixed(0)}'
+                                                  pkgVal != null
+                                                      ? formatHkd(pkgVal)
                                                       : 'HK\$—',
                                                   style: const TextStyle(
                                                     color: CgColors.primary,
@@ -1218,7 +1220,7 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                                     pkgVal != null &&
                                                     origVal > pkgVal)
                                                   Text(
-                                                    'HK\$${origVal.toStringAsFixed(0)}',
+                                                    formatHkd(origVal),
                                                     style: const TextStyle(
                                                       decoration: TextDecoration
                                                           .lineThrough,
@@ -1255,8 +1257,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                                 Expanded(
                                                   child: Text(
                                                     perPax != null
-                                                        ? t('人均 HK\$$perPax / 位 · 堂食團購票聯',
-                                                            'HK\$$perPax / pax · Dine-in pass')
+                                                        ? t('人均 $perPax / 位 · 堂食團購票聯',
+                                                            '$perPax / pax · Dine-in pass')
                                                         : t('填寫人數後即時計算人均價',
                                                             'Set party size to preview per-pax rate'),
                                                     style: const TextStyle(

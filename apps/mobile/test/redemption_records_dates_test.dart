@@ -114,6 +114,7 @@ void main() {
       });
       await http.runWithClient(() async {
         await _open(tester, api, en);
+        expect(find.byKey(const ValueKey('vendor-date-presets')), findsOneWidget);
         await _pick(tester, true, start);
         await tester.pumpAndSettle();
         await _pick(tester, false, end);

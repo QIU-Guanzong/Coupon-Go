@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from .security import validate_password
 from .timeutil import naive_utc
@@ -93,8 +93,7 @@ class UserOut(BaseModel):
     locale: str
     limited_time_notify: bool = True
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ProfileUpdateIn(BaseModel):
@@ -141,8 +140,7 @@ class CouponOut(BaseModel):
     additional_terms: str = ""
     is_coupon_favorite: bool = False
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ShopOut(BaseModel):
@@ -161,8 +159,7 @@ class ShopOut(BaseModel):
     branch_count: int = 0
     is_shop_favorite: bool = False
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class BranchOut(BaseModel):
@@ -173,8 +170,7 @@ class BranchOut(BaseModel):
     address: str = ""
     phone: str = ""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CouponCreateIn(BaseModel):
@@ -351,5 +347,4 @@ class NotificationOut(BaseModel):
     is_read: bool = False
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

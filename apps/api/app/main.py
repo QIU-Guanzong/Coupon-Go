@@ -6,6 +6,7 @@ This is a clean-room re-implementation: no original source or backend is
 used. Seed data are demo data, not real merchants.
 """
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,7 +25,16 @@ from .scheduler import start_scheduler, validate_scheduler_config  # noqa: F401 
 from . import models_cashback  # noqa: F401  (Line D: register cashback tables)
 from . import models_engagement  # noqa: F401  (Stage 2: stamps & points mall)
 
-app = FastAPI(title="Coupon GO! API", version="0.1.0-dev")
+@asynccontextmanager
+async def _lifespan(application: FastAPI):
+    startup()
+    try:
+        yield
+    finally:
+        shutdown()
+
+
+app = FastAPI(title="Coupon GO! API", version="0.1.0-dev", lifespan=_lifespan)
 
 
 @app.exception_handler(ApiError)
@@ -73,7 +83,6 @@ def health():
             "scheduler": config.scheduler_status()}
 
 
-@app.on_event("startup")
 def startup():
     # FIX-1 startup gate: non-dev without a webhook secret must not run.
     config.validate_payment_config()
@@ -102,7 +111,6 @@ def startup():
             db.close()
 
 
-@app.on_event("shutdown")
 def shutdown():
     # M1: stop the in-process scheduler (no-op when it never started).
     sched = getattr(app.state, "scheduler", None)

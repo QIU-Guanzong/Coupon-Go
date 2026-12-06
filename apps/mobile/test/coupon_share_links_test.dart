@@ -50,6 +50,14 @@ void main() {
     expect(sharedCouponRoute('/coupon/2147483648'), isNull);
     expect(sharedCouponRoute('/coupon/31-$trialShareKey'),
         (id: 31, key: trialShareKey));
+    expect(
+        publicPortalLinkFrom(
+            Uri.parse('https://example.com/coupongo/index.html?x=1#/qbot')),
+        'https://example.com/coupongo/');
+    expect(
+        publicPortalLinkFrom(
+            Uri.parse('https://example.com/coupongo-trial/#/packages')),
+        'https://example.com/coupongo-trial/');
   });
 
   testWidgets('shared coupon loads public details and shows sold-out status',

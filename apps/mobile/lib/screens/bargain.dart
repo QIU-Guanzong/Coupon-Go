@@ -1438,28 +1438,99 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                           ),
                           const SizedBox(height: 14),
                         ],
-                        Text(s.campaign?.name ?? '砍價',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 20)),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${s.campaign?.shopName ?? ''} · ${s.campaign?.personCount ?? 2} 人餐',
-                          style:
-                              const TextStyle(color: CgColors.textSecondary),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(s.campaign?.name ?? '砍價',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 20)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${s.campaign?.shopName ?? ''} · ${s.campaign?.personCount ?? 2} 人餐',
+                                    style: const TextStyle(
+                                        color: CgColors.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Builder(builder: (context) {
+                              final (sealLabel, sealFg, sealBg) = success
+                                  ? (
+                                      context.tr('已到底價 · FLOOR', 'FLOOR'),
+                                      const Color(0xFF176836),
+                                      const Color(0xFFE7F5EC),
+                                    )
+                                  : active
+                                      ? (
+                                          context.tr('助力砍價中 · LIVE', 'LIVE'),
+                                          CgColors.orange,
+                                          const Color(0xFFFFF4EE),
+                                        )
+                                      : (
+                                          context.tr('已結束 · ENDED', 'ENDED'),
+                                          CgColors.textSecondary,
+                                          const Color(0xFFF3F0EE),
+                                        );
+                              return Transform.rotate(
+                                angle: -0.05,
+                                child: Container(
+                                  key: const ValueKey('bargain-status-seal'),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: sealBg,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border:
+                                        Border.all(color: sealFg, width: 1.5),
+                                  ),
+                                  child: Text(
+                                    sealLabel,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: sealFg,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
                         ),
                         const SizedBox(height: 14),
                         // 价格 + 进度（原价 → 底价；已砍多少、还差多少取接口字段）
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFFFF4F0), Color(0xFFFFFCF8)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0xFFF3D5C8)),
+                        ClipPath(
+                          key: const ValueKey('bargain-session-ticket'),
+                          clipper: const CgTicketClipper(
+                            borderRadius: 16,
+                            notchRadius: 7,
+                            verticalSplitFraction: 0.72,
                           ),
+                          child: CustomPaint(
+                            foregroundPainter: const CgTicketBorderPainter(
+                              borderRadius: 16,
+                              notchRadius: 7,
+                              verticalSplitFraction: 0.72,
+                              borderColor: Color(0xFFF3D5C8),
+                              perforationColor: Color(0xFFEBC8B8),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFFFFF4F0),
+                                    Color(0xFFFFFCF8)
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                              ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1534,6 +1605,8 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                               ),
                             ],
                           ),
+                        ),
+                        ),
                         ),
                         const SizedBox(height: 12),
                         Wrap(

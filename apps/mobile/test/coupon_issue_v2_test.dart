@@ -149,6 +149,9 @@ void main() {
       expect(api.creates, isEmpty, reason: invalid);
     }
     await _fill(tester, price, '128.50');
+    expect(find.text(r'搶購 HK$128.50'), findsOneWidget);
+    await _fill(tester, find.widgetWithText(TextField, '需消費金額'), '199.99');
+    expect(find.textContaining(r'滿 HK$199.99 可用'), findsOneWidget);
     final gate = Completer<void>();
     api.previewGate = gate;
     await _review(tester);

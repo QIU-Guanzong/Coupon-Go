@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../api_client.dart';
 import '../feature_flags.dart';
@@ -6,6 +7,7 @@ import '../language.dart';
 import '../theme.dart';
 import '../widgets/merchant_layout.dart';
 import '../widgets/merchant_trend.dart';
+import '../widgets/widgets.dart';
 import 'merchant_payout.dart';
 import 'vendor_coupon_form.dart' show IssueCouponScreen;
 import 'vendor_coupon_workspace.dart' show VendorCouponDetail;
@@ -652,6 +654,28 @@ class _WeeklyReportScreenState extends State<_WeeklyReportScreen> {
         const SizedBox(height: 20),
         _ReportPanel(
           title: context.tr('週度比較', 'Week comparison'),
+          action: report == null
+              ? null
+              : TextButton.icon(
+                  key: const ValueKey('merchant-weekly-copy'),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(context.tr('複製簡報', 'Copy')),
+                  onPressed: () {
+                    final period = _period(_map(current['period']));
+                    final claims = _count(currentTotals['claims']);
+                    final redemptions = _count(currentTotals['redemptions']);
+                    final net = _money(currentTotals['net_amount']);
+                    final text = context.tr(
+                      '【${widget.shopName} 經營週報】\n週期：$period\n領券 $claims · 核銷 $redemptions\n扣佣後淨額：$net',
+                      '[${widget.shopName} Weekly Summary]\nPeriod: $period\nClaims $claims · Redemptions $redemptions\nNet: $net',
+                    );
+                    Clipboard.setData(ClipboardData(text: text));
+                    showCgToast(
+                      context,
+                      context.tr('已複製經營週報摘要', 'Weekly summary copied'),
+                    );
+                  },
+                ),
           children: [
             if (report == null)
               _ReportState(error: _error, retry: _load)

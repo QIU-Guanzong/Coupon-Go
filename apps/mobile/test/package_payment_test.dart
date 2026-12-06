@@ -75,6 +75,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(MaterialApp(home: OrderDetailScreen(api: api, orderId: 13)));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('order-detail-ticket')), findsOneWidget);
+    expect(find.byKey(const ValueKey('order-status-seal')), findsOneWidget);
     expect(find.text('2 份'), findsOneWidget);
     expect(find.text('申請退款'), findsOneWidget);
   });
