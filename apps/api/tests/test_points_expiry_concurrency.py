@@ -1,7 +1,7 @@
 """Real PostgreSQL contention between customer spending/refunds and expiry."""
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import timedelta
 from threading import Event, current_thread
 
 import pytest
@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.timeutil import utcnow
 from app import cashback_service, models, points_service
 from app.database import Base
 from app.deps import add_points, points_balance
@@ -40,7 +41,7 @@ def customer_and_due(db, reason="claim"):
     db.add(account)
     db.flush()
     grant = models.PointTransaction(user_id=account.id, delta=10, reason=reason,
-        expires_at=datetime.utcnow() - timedelta(days=1))
+        expires_at=utcnow() - timedelta(days=1))
     db.add(grant)
     db.flush()
     return account, grant

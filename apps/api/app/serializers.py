@@ -3,11 +3,12 @@ import json
 from decimal import Decimal
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from . import models
 from .cashback_service import dinein_offer_eligible
 from .coupon_gifts import wallet_gift_flags
+from .offer_decision import coupon_decision
 from .geo import haversine_km
 from .models_line_b import ShopRating
 
@@ -90,10 +91,12 @@ def home_coupons_out(db: Session, coupons, *, lat=None, lng=None):
         branch_ids.setdefault(link.coupon_id, []).append(link.branch_id)
         if branch is not None:
             branches.setdefault(link.coupon_id, []).append(_branch_summary(branch))
+    pkg_ids = {c.package_id for c in coupons.values() if c.kind == "package" and c.package_id}
+    packages = {p.id: p for p in db.query(models.Package).filter(models.Package.id.in_(pkg_ids))} if pkg_ids else {}
     return {
         cid: coupon_out(db, coupon, lat=lat, lng=lng, related=(
             *shops.get(coupon.shop_id, (None, None)), vendors.get(coupon.vendor_id, ""),
-            branch_ids.get(cid, []), branches.get(cid, []),
+            branch_ids.get(cid, []), branches.get(cid, []), packages.get(coupon.package_id),
         ))
         for cid, coupon in coupons.items()
     }
@@ -107,8 +110,10 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
         vendor = db.get(models.User, c.vendor_id)
         b_ids = coupon_branch_ids(db, c.id)
         related = (shop, area_name, vendor.name if vendor else "",
-                   b_ids, coupon_branches_out(db, c.id, branch_ids=b_ids))
-    shop, area_name, vendor_name, branch_ids, branches = related
+                   b_ids, coupon_branches_out(db, c.id, branch_ids=b_ids),
+                   db.get(models.Package, c.package_id) if c.kind == "package" and c.package_id else None)
+    shop, area_name, vendor_name, branch_ids, branches, package = related
+    branches = [b for b in branches if b["shop_id"] == c.shop_id]
     fav = False
     if user_id:
         fav = (
@@ -164,6 +169,7 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
         "status": c.status,
         "additional_terms": c.additional_terms or "",
         "time_slots": coupon_time_slots(c),
+        "offer_decision": coupon_decision(c, package, branch_ids, [b["id"] for b in branches]),
         "usage_rules": _json_value(c.usage_rules, {}) if isinstance(_json_value(c.usage_rules, {}), dict) else {},
         "is_coupon_favorite": fav,
         "distance_km": distance_km,
@@ -316,18 +322,19 @@ def wallet_item_summary(w: models.WalletItem, c: models.Coupon | None, shop_name
 
 def _wallet_out_resolved(db: Session, w: models.WalletItem, c: models.Coupon | None,
                          shop: models.Shop | None, order: models.Order | None,
-                         order_items: list[models.WalletItem], gift=None):
+                         order_items: list[models.WalletItem], gift=None, *,
+                         payments=None, active_receipts=None, has_history=None):
     if order:
         from .serializers_packages import order_wallet_refundable
         from .order_allocation import wallet_order_consistent
-        order_refundable = order_wallet_refundable(db, order, order_items)
+        order_refundable = order_wallet_refundable(db, order, order_items, payments, active_receipts=active_receipts)
         order_wallet_status = "ok" if wallet_order_consistent(order, order_items) else "needs_review"
     else:
         order_refundable = False
-        order_wallet_status = "ok"
+        order_wallet_status = "needs_review" if w.order_id or w.source == "purchase" else "ok"
     return {
         **wallet_item_summary(w, c, shop.name if shop else ""),
-        **wallet_gift_flags(db, w, c, shop, gift),
+        **wallet_gift_flags(db, w, c, shop, gift, has_history=has_history),
         "quantity": (order.quantity or 1) if order and len(order_items) == 1 else 1,
         "order_quantity": (order.quantity or 1) if order else None,
         "order_paid_amount": (float(order.paid_amount) if order and order.payment_status == "paid" and order.paid_amount is not None else None),
@@ -345,7 +352,7 @@ def _wallet_out_resolved(db: Session, w: models.WalletItem, c: models.Coupon | N
         "is_paid": bool(c and (getattr(c, "sale_price", None) or 0)) > 0,
         # line C: package vouchers ride the same wallet states
         "source": w.source or "claim",
-        "order_id": w.order_id,
+        "order_id": order.id if order else None,
         "is_package": bool(c and c.kind == "package"),
         "refund_policy": c.refund_policy if c else "anytime",
     }
@@ -354,7 +361,8 @@ def _wallet_out_resolved(db: Session, w: models.WalletItem, c: models.Coupon | N
 def wallet_out(db: Session, w: models.WalletItem, gift=None):
     c = db.query(models.Coupon).filter(models.Coupon.id == w.coupon_id).first()
     shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first() if c else None
-    order = db.get(models.Order, w.order_id) if w.order_id else None
+    order = (db.query(models.Order).filter_by(id=w.order_id, user_id=w.user_id).first()
+             if w.order_id else None)
     items = (db.query(models.WalletItem).filter_by(order_id=order.id).all() if order else [])
     return _wallet_out_resolved(db, w, c, shop, order, items, gift=gift)
 
@@ -381,16 +389,32 @@ def wallets_out_batch(db: Session, items: list[models.WalletItem],
         for o in db.query(models.Order).filter(models.Order.id.in_(order_ids)).all()
     } if order_ids else {}
     siblings_by_order: dict[int, list[models.WalletItem]] = {}
+    payments_by_order: dict[int, list[models.Payment]] = {}
+    wallet_ids = {w.id for w in items}
     if order_ids:
-        for row in db.query(models.WalletItem).filter(models.WalletItem.order_id.in_(order_ids)).all():
+        for row in db.query(models.WalletItem).options(joinedload(models.WalletItem.coupon)).filter(
+                models.WalletItem.order_id.in_(order_ids)):
             siblings_by_order.setdefault(row.order_id, []).append(row)
+            wallet_ids.add(row.id)
+        for payment in db.query(models.Payment).filter(models.Payment.order_id.in_(order_ids)).order_by(models.Payment.id):
+            payments_by_order.setdefault(payment.order_id, []).append(payment)
+    history_ids, active_ids = set(), set()
+    for wallet_id, revoked in db.query(models.Redemption.wallet_item_id, models.Redemption.revoked_at).filter(
+            models.Redemption.wallet_item_id.in_(wallet_ids)):
+        history_ids.add(wallet_id)
+        if revoked is None:
+            active_ids.add(wallet_id)
     out = []
     for w in items:
         c = coupons.get(w.coupon_id)
         shop = shops.get(c.shop_id) if c else None
         order = orders.get(w.order_id) if w.order_id else None
+        if order and order.user_id != w.user_id:
+            order = None
         siblings = siblings_by_order.get(order.id, []) if order else []
-        out.append(_wallet_out_resolved(db, w, c, shop, order, siblings, gift=gifts.get(w.id)))
+        out.append(_wallet_out_resolved(db, w, c, shop, order, siblings, gift=gifts.get(w.id),
+                    payments=payments_by_order.get(w.order_id, []), has_history=w.id in history_ids,
+                    active_receipts=any(row.id in active_ids for row in siblings)))
     return out
 
 

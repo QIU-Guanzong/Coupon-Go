@@ -3,6 +3,7 @@ import '../api_client.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
+import '../offer_decision.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/favorite_control.dart';
@@ -76,6 +77,8 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   int? category, draftCategory;
   bool? regionPanel;
   String? _mtrStation;
+  Set<MealFilter> _mealFilters = {};
+  void _toggleMeal(MealFilter field) => setState(() => _mealFilters = toggleMealFilter(_mealFilters, field));
   bool _availableNowOnly = false;
   String _sortBy = 'default';
   bool _freeOnly = false;
@@ -304,6 +307,8 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             ),
           ),
         ),
+        if (regionPanel == null)
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: MealFilterChips(_mealFilters, _toggleMeal)),
         if (regionPanel == null)
           Container(
             width: double.infinity,
@@ -681,17 +686,16 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                           scrollController: _scrollController,
                           availableNowOnly: _availableNowOnly,
                           mtrStation: _mtrStation,
+                          mealFilters: _mealFilters, onMealToggle: _toggleMeal,
                           sortBy: _sortBy,
                           freeOnly: _freeOnly,
                           cashbackOnly: _cashbackOnly,
                           compactListMode: _compactListMode,
-                          onResetQuickFilters: () => setState(() {
-                                _availableNowOnly = false;
-                                _mtrStation = null;
-                                _sortBy = 'default';
-                                _freeOnly = false;
-                                _cashbackOnly = false;
-                              }),
+                          onRelaxFilter: (field) => setState(() {
+                            if (field == 'now') _availableNowOnly = false;
+                            if (field == 'free') _freeOnly = false;
+                            if (field == 'cashback') _cashbackOnly = false;
+                          }),
                           load: () => widget.api
                               .classification(categoryId: category, area: area),
                           onOpenCoupon: widget.onOpenCoupon))),
@@ -830,7 +834,8 @@ class CouponResults extends StatelessWidget {
     this.freeOnly = false,
     this.cashbackOnly = false,
     this.compactListMode = false,
-    this.onResetQuickFilters,
+    this.onRelaxFilter,
+    this.mealFilters = const {}, this.onMealToggle,
   });
   final ApiClient api;
   final Future<List<dynamic>> Function() load;
@@ -842,7 +847,9 @@ class CouponResults extends StatelessWidget {
   final bool freeOnly;
   final bool cashbackOnly;
   final bool compactListMode;
-  final VoidCallback? onResetQuickFilters;
+  final ValueChanged<String>? onRelaxFilter;
+  final Set<MealFilter> mealFilters;
+  final ValueChanged<MealFilter>? onMealToggle;
 
   static double _dealScore(Coupon c) {
     if (c.comparableOriginalPrice != null &&
@@ -865,15 +872,17 @@ class CouponResults extends StatelessWidget {
   Widget build(BuildContext context) => RequestView(
       load: load,
       content: (rawRows) {
-        final coupons = rawRows
-            .whereType<Map<String, dynamic>>()
-            .map(Coupon.fromJson)
-            .where((c) => !availableNowOnly || isCouponAvailableNowHk(c))
-            .where((c) =>
-                mtrStation == null || matchesMtrStation(c, mtrStation!))
-            .where((c) => !freeOnly || !c.isPaid)
-            .where((c) => !cashbackOnly || c.cashbackEligible)
-            .toList();
+        final nearby = rawRows.whereType<Map<String, dynamic>>().map(Coupon.fromJson)
+            .where((c) => mtrStation == null || matchesMtrStation(c, mtrStation!)).toList();
+        final checks = <String, bool Function(Coupon)>{
+          if (availableNowOnly) 'now': (c) => isCouponAvailableNowHk(c),
+          if (freeOnly) 'free': (c) => !c.isPaid,
+          if (cashbackOnly) 'cashback': (c) => c.cashbackEligible,
+        };
+        bool matches(Coupon c, [String? ignore]) => checks.entries.every((e) => e.key == ignore || e.value(c));
+        final candidates = nearby.where((c) => matches(c)).toList();
+        final coupons = candidates.where((c) => c.decision.matches(mealFilters)).toList();
+        final relax = coupons.isEmpty ? relaxation(mealFilters, candidates.map((c) => c.decision)) : null;
         if (sortBy == 'best_value') {
           coupons.sort((a, b) => _dealScore(b).compareTo(_dealScore(a)));
         } else if (sortBy == 'no_min_spend') {
@@ -887,10 +896,12 @@ class CouponResults extends StatelessWidget {
         }
         if (coupons.isEmpty) {
           final filteredEmpty = rawRows.isNotEmpty &&
-              (availableNowOnly ||
+              (mealFilters.isNotEmpty || availableNowOnly ||
                   mtrStation != null ||
                   freeOnly ||
                   cashbackOnly);
+          final other = relax != null ? null : checks.keys.where((field) => nearby.any(
+              (c) => matches(c, field) && c.decision.matches(mealFilters))).firstOrNull;
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -919,15 +930,15 @@ class CouponResults extends StatelessWidget {
                       color: CgColors.textSecondary,
                     ),
                   ),
-                  if (filteredEmpty && onResetQuickFilters != null) ...[
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(120, 40)),
-                      onPressed: onResetQuickFilters,
-                      child: Text(context.tr('重設條件', 'Reset filters')),
-                    ),
-                  ],
+                  if (relax != null && onMealToggle != null) RelaxMealFilter(relax, onMealToggle!),
+                  if (other != null && onRelaxFilter != null)
+                    TextButton(key: const ValueKey('offer-relax-one'),
+                      onPressed: () => onRelaxFilter!(other),
+                      child: Text(switch (other) {
+                        'now' => context.tr('包括稍後時段', 'Include later times'),
+                        'free' => context.tr('包括付費券', 'Include paid offers'),
+                        _ => context.tr('包括無返現優惠', 'Include offers without cashback'),
+                      })),
                 ],
               ),
             ),
@@ -1351,7 +1362,7 @@ class BranchOffersScreen extends StatelessWidget {
                                       const SizedBox(height: 3),
                                       Text(
                                         '${formatHkd(package.packagePrice)}'
-                                        '${package.personCount > 0 ? ' · 人均 HK\$${(package.packagePrice / package.personCount).round()}/位' : ''}',
+                                        '${package.personCount > 0 ? ' · 人均 HK\$${package.payablePerPerson.toStringAsFixed(2)}/位' : ''}',
                                         style: const TextStyle(
                                           color: CgColors.primary,
                                           fontWeight: FontWeight.w700,

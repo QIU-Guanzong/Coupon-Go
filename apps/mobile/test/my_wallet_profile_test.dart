@@ -4,6 +4,7 @@ import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/app_config.dart';
 import 'package:coupon_go/feature_flags.dart';
 import 'package:coupon_go/language.dart';
+import 'package:coupon_go/models.dart';
 import 'package:coupon_go/screens/account.dart';
 import 'package:coupon_go/theme.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ class MyFixtureApi extends ApiClient {
   }
 
   int revision = 0, balance = 19, exchanges = 0;
+  int? walletTotal;
   bool reviewed = false;
   Completer<Map<String, dynamic>>? delayedPoints;
   final reads = <String>[];
@@ -72,8 +74,9 @@ class MyFixtureApi extends ApiClient {
         final status = query?['status'];
         if (status == '1') {
           return {
-            'total': balance < 19 ? 2 : 1,
+            'total': walletTotal ?? (balance < 19 ? 2 : 1),
             'total_pages': 1,
+            if (walletTotal != null) 'expiring_count': walletTotal,
             'items': [
               {
                 'id': 1,
@@ -207,6 +210,24 @@ Future<void> choose(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  test('UTC legacy expiry crosses Hong Kong midnight before 24 hours elapse', () {
+    final now = DateTime.utc(2026, 12, 8, 15, 59);
+    expect(hongKongDaysLeft(apiInstant('2026-12-08T16:01:00'), now), 1);
+    expect(hongKongDaysLeft(apiInstant('2026-12-08T23:59:30+08:00'), now), 0);
+    expect(hongKongDaysLeft(now, now), -1);
+  });
+
+  testWidgets('My coupons opens the shared express ticket with the server expiry count', (tester) async {
+    final api = MyFixtureApi()..walletTotal = 21;
+    await show(tester, api);
+    await choose(tester, key('my-coupons'));
+    expect(key('wallet-express-qr'), findsOneWidget);
+    expect(key('wallet-use-search'), findsOneWidget);
+    expect(key('wallet-expiry-filter'), findsOneWidget);
+    expect(find.text('Expiring (21)'), findsOneWidget);
+    expect(key('wallet-branches-1'), findsOneWidget);
+  });
+
   testWidgets(
       'My uses real profile, counts each relevant state and opens separate lists',
       (tester) async {

@@ -35,6 +35,16 @@ class ReviewFixture extends ApiClient {
 }
 
 void main() {
+  test('history requires the current response to identify a presentable owned voucher', () {
+    const visit = RecentVisit(VisitKind.coupon, 12, 'Tea');
+    final response = {'presentable_wallet_item': {'id': 7, 'coupon_id': 12, 'status': 1}};
+    expect(visit.ownedVoucher({'is_claimed': true}, true), isNull);
+    expect(visit.ownedVoucher(response, false), isNull);
+    expect(visit.ownedVoucher(response, true)?.id, 7);
+    response['presentable_wallet_item']!['coupon_id'] = 13;
+    expect(visit.ownedVoucher(response, true), isNull);
+  });
+
   test('history is bounded, de-duplicated and does not mix account keys', () async {
     SharedPreferences.setMockInitialValues({});
     final a = BrowsingHistory.keyFor(1)!;

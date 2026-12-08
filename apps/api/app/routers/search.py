@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import google_places, models
 from ..database import get_db
+from ..serializers import coupons_out_batch
 from ..deps import get_current_user
 
 router = APIRouter()
@@ -32,13 +33,13 @@ def auto_suggestion(keyword: str, db: Session = Depends(get_db)):
     otherwise -> shop detail."""
     kw = f"%{keyword}%"
     out = []
-    for c in (db.query(models.Coupon)
-              .filter(models.Coupon.status == "active",
-                      models.Coupon.valid_from <= _now(),
-                      models.Coupon.valid_to > _now(),
-                      models.Coupon.coupon_name.like(kw)).limit(5).all()):
-        out.append({"kind": "coupon", "id": c.id, "title": c.coupon_name,
-                    "subtitle": "", "has_branch": 0})
+    coupons = (db.query(models.Coupon)
+               .filter(models.Coupon.status == "active", models.Coupon.valid_from <= _now(),
+                       models.Coupon.valid_to > _now(), models.Coupon.coupon_name.like(kw))
+               .order_by(models.Coupon.id).limit(5).all())
+    for row in coupons_out_batch(db, coupons):
+        out.append({"kind": "coupon", "id": row["id"], "title": row["coupon_name"],
+                    "subtitle": "", "has_branch": 0, "offer_decision": row["offer_decision"]})
     for s in (db.query(models.Shop)
               .filter(models.Shop.name.like(kw)).limit(5).all()):
         branches = db.query(models.Branch).filter(

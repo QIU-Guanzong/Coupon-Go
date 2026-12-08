@@ -35,7 +35,26 @@ class BranchApi extends ApiClient {
             'can_manage_branches': canManage,
             'can_manage_members': canManage,
           },
+          {
+            'id': 2,
+            'name': '第二商戶',
+            'can_manage_branches': false,
+            'can_manage_members': true
+          },
         ],
+      };
+    }
+    if (path == '/merchant/shops/2/branches') {
+      return {
+        'branches': [
+          {
+            'id': 21,
+            'name': '中環店',
+            'address':
+                'Suite 1208, West Wing, Harbour Commercial Building, Hong Kong',
+            'phone': '21888888'
+          }
+        ]
       };
     }
     if (path == '/merchant/shops/1/branches') return {'branches': branches};
@@ -106,6 +125,32 @@ void main() {
         isNotNull);
   }, skip: _trialMode); // Trial does not submit branch changes.
 
+  testWidgets('切換同名分店清空搜尋並顯示選中店的地址與員工入口', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: MerchantBranchesScreen(
+            api: BranchApi(),
+            staffBuilder: (id) => Scaffold(body: Text('員工店舖 $id')))));
+    await tester.pumpAndSettle();
+    final search = find.byKey(const ValueKey('branch-directory-search'));
+    await tester.enterText(search, '12345678');
+    await tester.pump();
+    expect(find.text('德輔道'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('第二商戶').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.text('德輔道'), findsNothing);
+    await tester.enterText(search, 'WEST WING');
+    await tester.pump();
+    expect(
+        find.byKey(const ValueKey('branch-copy-address-21')), findsOneWidget);
+    expect(find.text('編輯'), findsNothing);
+    await tester.tap(find.text('員工與角色'));
+    await tester.pumpAndSettle();
+    expect(find.text('員工店舖 2'), findsOneWidget);
+  });
+
   testWidgets('店主從選中的店舖打開員工頁', (tester) async {
     final api = BranchApi();
     await tester.pumpWidget(MaterialApp(
@@ -133,6 +178,10 @@ void main() {
     expect(find.text('新增分店'), findsNothing);
     expect(find.text('編輯'), findsNothing);
     expect(find.text('員工與角色'), findsNothing);
+    await tester.ensureVisible(find.text('查看員工名冊'));
+    await tester.tap(find.text('查看員工名冊'));
+    await tester.pumpAndSettle();
+    expect(find.text('員工頁'), findsOneWidget);
   });
 
   testWidgets('編輯期間切換帳號不提交上一帳號的操作', (tester) async {

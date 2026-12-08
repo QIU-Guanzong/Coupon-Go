@@ -86,6 +86,12 @@ void main() {
         }
       ];
     await showPayout(tester, api);
+    expect(find.text('可恢復原請求'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('payout-copy-request-id')),
+            matching: find.text('existing_request_123456')),
+        findsOneWidget);
     expect(find.text('結果待核對，請勿重複提款'), findsOneWidget);
     expect(find.text('提交提款核對'), findsNothing);
     await tester.tap(find.text('恢復原提款請求'));
@@ -94,12 +100,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.requestIds.single, 'existing_request_123456');
   });
+  testWidgets('本機與服務端提款編號有衝突時保留兩號且不可重送', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'merchant_payout:https://isolated.example:123:5':
+          '{"request_id":"local_request_123456","amount":"24.50"}',
+    });
+    final api = PayoutApi()
+      ..active = [
+        {
+          'request_id': 'other_request_678910',
+          'amount': 24.5,
+          'status': 'submitted'
+        }
+      ];
+    await showPayout(tester, api);
+    expect(find.text('有衝突需核對'), findsOneWidget);
+    expect(find.text('local_request_123456'), findsOneWidget);
+    expect(find.text('other_request_678910'), findsOneWidget);
+    expect(
+        tester
+            .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, '用同一請求核對或重試'))
+            .onPressed,
+        isNull);
+    expect(api.requestIds, isEmpty);
+  });
   testWidgets('舊提款缺編號時阻止重發', (tester) async {
     final api = PayoutApi()
       ..active = [
         {'request_id': null, 'amount': 10, 'status': 'payout_unknown'}
       ];
     await showPayout(tester, api);
+    expect(find.text('舊單缺號'), findsOneWidget);
+    expect(find.byKey(const ValueKey('payout-copy-request-id')), findsNothing);
     expect(find.text('舊提款缺少請求編號，請聯絡平台核對。'), findsOneWidget);
     expect(find.text('恢復原提款請求'), findsNothing);
     expect(find.text('提交提款核對'), findsNothing);

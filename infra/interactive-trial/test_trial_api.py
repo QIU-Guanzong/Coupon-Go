@@ -15,6 +15,19 @@ REPO = HERE.parents[1]
 
 @pytest.fixture(scope='module')
 def gateway(tmp_path_factory):
+    # The public gateway can be collected in the same pytest process. Its
+    # app modules captured a read-only database and production config.
+    with pytest.MonkeyPatch.context() as patch:
+        for name in list(sys.modules):
+            if name == "app" or name.startswith("app.") or name == "trial_api":
+                patch.delitem(sys.modules, name)
+        yield _load_gateway(tmp_path_factory, patch)
+        for name in list(sys.modules):
+            if name == "app" or name.startswith("app.") or name == "trial_api":
+                sys.modules.pop(name)
+
+
+def _load_gateway(tmp_path_factory, patch):
     root = tmp_path_factory.mktemp('coupon-interactive-trial')
     (root / 'uploads').mkdir()
     (root / 'merchant-files').mkdir()
@@ -31,10 +44,11 @@ def gateway(tmp_path_factory):
                  'DEEPSEEK_API_KEY', 'QBOT_GEMINI_API_KEY', 'QBOT_OPENAI_API_KEY',
                  'REDIS_URL', 'COUPON_WEB_DIR', 'TRIAL_QBOT_PROXY_URL')
     for key in forbidden:
-        os.environ.pop(key, None)
-    os.environ.update(settings)
-    sys.path.insert(0, str(REPO / 'apps/api'))
-    sys.path.insert(0, str(HERE))
+        patch.delenv(key, raising=False)
+    for key, value in settings.items():
+        patch.setenv(key, value)
+    patch.syspath_prepend(str(REPO / 'apps/api'))
+    patch.syspath_prepend(str(HERE))
     env = os.environ.copy()
     env['PYTHONPATH'] = os.pathsep.join([str(REPO / 'apps/api'), str(HERE),
                                          env.get('PYTHONPATH', '')])

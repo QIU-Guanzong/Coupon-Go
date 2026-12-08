@@ -47,17 +47,34 @@ String _message(BuildContext context, Object e) => e is ApiException
     : context.tr('連線失敗，請稍後重試', 'Connection failed. Try again later.');
 
 /// Owner-managed staff for a single shop. The server enforces shop ownership.
-class MerchantStaffScreen extends StatefulWidget {
+class MerchantStaffScreen extends StatelessWidget {
   const MerchantStaffScreen(
       {super.key, required this.api, required this.shopId});
   final ApiClient api;
   final int shopId;
-
   @override
-  State<MerchantStaffScreen> createState() => _MerchantStaffScreenState();
+  Widget build(BuildContext context) => MerchantWorkspaceTheme(
+      child: _StaffDirectory(
+          key: ValueKey((api, shopId)), api: api, shopId: shopId));
 }
 
-class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
+class _StaffDirectory extends StatefulWidget {
+  const _StaffDirectory({super.key, required this.api, required this.shopId});
+  final ApiClient api;
+  final int shopId;
+  @override
+  State<_StaffDirectory> createState() => _MerchantStaffScreenState();
+}
+
+class _MerchantStaffScreenState extends State<_StaffDirectory> {
+  final _search = TextEditingController();
+  String _term = '';
+  bool _pendingOnly = false;
+  bool _canManage = false;
+  Iterable<Map<String, dynamic>> get _filtered => _members.where((row) =>
+      (!_pendingOnly || row['status'] == 'pending') &&
+      ['name', 'email'].any((field) =>
+          (row[field] ?? '').toString().toLowerCase().contains(_term)));
   List<Map<String, dynamic>> _members = [];
   bool _loading = true;
   bool _busy = false;
@@ -80,6 +97,10 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
     _session = widget.api.sessionRevision;
     setState(() {
       _members = [];
+      _canManage = false;
+      _search.clear();
+      _term = '';
+      _pendingOnly = false;
       _loading = false;
       _busy = false;
       _error = context.tr('登入狀態已變更，請返回後重新進入。',
@@ -89,6 +110,7 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
 
   @override
   void dispose() {
+    _search.dispose();
     widget.api.removeListener(_sessionChanged);
     super.dispose();
   }
@@ -106,6 +128,7 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
       if (raw is! List) throw const FormatException();
       if (!_current(session)) return;
       setState(() {
+        _canManage = !_trialMode && data['can_manage_members'] == true;
         _members =
             raw.map((item) => Map<String, dynamic>.from(item as Map)).toList();
         _loading = false;
@@ -122,7 +145,7 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
 
   Future<void> _mutate(
       Future<Map<String, dynamic>> Function() request, int session) async {
-    if (!_current(session) || _busy) return;
+    if (!_current(session) || _busy || !_canManage) return;
     setState(() => _busy = true);
     try {
       final result = await request();
@@ -281,7 +304,7 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
                                 padding:
                                     const EdgeInsets.all(CgTheme.pageInset),
                                 children: [
-                                  if (!_trialMode) ...[
+                                  if (_canManage) ...[
                                     Text(context.tr('邀請已註冊的用戶，並按職責設定店舖權限。',
                                         'Invite registered users and choose their shop permissions.')),
                                     const SizedBox(height: CgTheme.space12),
@@ -292,13 +315,45 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
                                             context.tr('邀請店員', 'Invite staff')),
                                   ],
                                   const SizedBox(height: CgTheme.space12),
+                                  Container(
+                                      color: CgColors.vendorInk,
+                                      padding: const EdgeInsets.all(12),
+                                      child: Text(
+                                          context.tr(
+                                              '已加入 ${_members.where((m) => m['status'] == 'active').length}　待確認 ${_members.where((m) => m['status'] == 'pending').length}',
+                                              'Active ${_members.where((m) => m['status'] == 'active').length}　Pending ${_members.where((m) => m['status'] == 'pending').length}'),
+                                          style: const TextStyle(
+                                              color: CgColors.vendorGold,
+                                              fontWeight: FontWeight.bold))),
+                                  TextField(
+                                      key: const ValueKey(
+                                          'staff-directory-search'),
+                                      controller: _search,
+                                      decoration: InputDecoration(
+                                          labelText: context.tr('搜尋姓名或電郵',
+                                              'Search name or email')),
+                                      onChanged: (v) => setState(() =>
+                                          _term = v.trim().toLowerCase())),
+                                  Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: FilterChip(
+                                          key: const ValueKey(
+                                              'staff-filter-pending'),
+                                          label: Text(
+                                              context.tr('待確認', 'Pending')),
+                                          selected: _pendingOnly,
+                                          onSelected: (v) => setState(
+                                              () => _pendingOnly = v))),
+                                  if (_members.isNotEmpty && _filtered.isEmpty)
+                                    Text(context.tr(
+                                        '沒有符合的店員', 'No matching staff')),
                                   if (_members.isEmpty)
                                     Padding(
                                         padding: const EdgeInsets.symmetric(
                                             vertical: CgTheme.space24),
                                         child: Text(context.tr(
                                             '暫無店員', 'No staff members yet'))),
-                                  for (final member in _members)
+                                  for (final member in _filtered)
                                     _memberTile(context, member),
                                 ])))),
       );
@@ -308,14 +363,13 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
     final email = (member['email'] as String? ?? '').trim();
     final showEmail = name.isNotEmpty && email.isNotEmpty && name != email;
     final active = member['status'] == 'active';
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(name.isNotEmpty
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(name.isNotEmpty
           ? name
           : email.isNotEmpty
               ? email
               : context.tr('店員', 'Staff member')),
-      subtitle: Column(
+      Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -336,23 +390,25 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
           ),
         ],
       ),
-      trailing: _trialMode
-          ? null
-          : PopupMenuButton<String>(
-              enabled: !_busy,
-              onSelected: (action) {
-                if (action == 'role') _changeRole(member);
-                if (action == 'remove') _remove(member);
-              },
-              itemBuilder: (_) => [
-                    PopupMenuItem(
-                        value: 'role',
-                        child: Text(context.tr('更改角色', 'Change role'))),
-                    PopupMenuItem(
-                        value: 'remove',
-                        child: Text(context.tr('移除店員', 'Remove staff member')))
-                  ]),
-    );
+      if (_canManage)
+        Align(
+            alignment: Alignment.centerRight,
+            child: PopupMenuButton<String>(
+                enabled: !_busy,
+                onSelected: (action) {
+                  if (action == 'role') _changeRole(member);
+                  if (action == 'remove') _remove(member);
+                },
+                itemBuilder: (_) => [
+                      PopupMenuItem(
+                          value: 'role',
+                          child: Text(context.tr('更改角色', 'Change role'))),
+                      PopupMenuItem(
+                          value: 'remove',
+                          child:
+                              Text(context.tr('移除店員', 'Remove staff member')))
+                    ])),
+    ]);
   }
 }
 

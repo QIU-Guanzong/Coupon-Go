@@ -1,25 +1,41 @@
 import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../models.dart';
+import 'package:flutter/services.dart';
+import '../widgets/widgets.dart';
+import '../widgets/merchant_layout.dart';
 
-class WithdrawalReviewScreen extends StatefulWidget {
+class WithdrawalReviewScreen extends StatelessWidget {
   const WithdrawalReviewScreen({super.key, required this.api});
   final ApiClient api;
   @override
-  State<WithdrawalReviewScreen> createState() => _WithdrawalReviewState();
+  Widget build(BuildContext context) => MerchantWorkspaceTheme(
+      child: ApiSessionView(
+          api: api, child: _WithdrawalReviewScreenBody(api: api)));
 }
 
-class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
+class _WithdrawalReviewScreenBody extends StatefulWidget {
+  const _WithdrawalReviewScreenBody({required this.api});
+  final ApiClient api;
+  @override
+  State<_WithdrawalReviewScreenBody> createState() => _WithdrawalReviewState();
+}
+
+class _WithdrawalReviewState extends State<_WithdrawalReviewScreenBody> {
   static const stages = {
     'pending': '待審核',
     'approved': '待付款',
     'failed': '失敗',
     'paid': '已付款'
   };
+  int _generation = 0;
+  String _term = '';
+  Map<String, dynamic> _summary = {};
   String stage = 'pending';
   List<dynamic> rows = [];
   int? next;
   bool busy = false;
+  bool _writing = false;
   String? error;
 
   @override
@@ -29,30 +45,37 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
   }
 
   Future<void> load({bool more = false}) async {
+    final generation = ++_generation;
+    final session = widget.api.sessionRevision;
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        session == widget.api.sessionRevision;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final result = await widget.api.get('/admin/withdrawals', query: {
-        'status': stage,
-        if (more && next != null) 'before': '$next',
-      });
-      if (!mounted) return;
+      final result = await widget.api.withdrawalQueue(
+          status: stage, term: _term, before: more ? next : null);
+      if (!current()) return;
       setState(() {
+        _summary = (result['summary'] as Map?)?.cast<String, dynamic>() ?? {};
         rows = [if (more) ...rows, ...result['withdrawals']];
         next = result['next'];
       });
     } catch (e) {
-      if (mounted) {
+      if (current()) {
         setState(() => error = e is ApiException ? e.message : '載入失敗');
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (current()) setState(() => busy = false);
     }
   }
 
   Future<void> review(int id, String target) async {
+    final session = widget.api.sessionRevision;
+    bool current() => mounted && session == widget.api.sessionRevision;
     final title =
         {'approved': '批准申請', 'paid': '登記已付款', 'failed': '解除提現預留'}[target]!;
     String detail = '';
@@ -82,7 +105,8 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
                         child: Text(title)),
                   ],
                 )));
-    if (accepted != true || !mounted) return;
+    if (accepted != true || !current() || _writing) return;
+    _writing = true;
     setState(() {
       busy = true;
       error = null;
@@ -90,20 +114,21 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
     try {
       await widget.api.post('/admin/withdrawals/$id',
           body: {'status': target, 'detail': detail});
-      if (mounted) await load();
+      if (current()) await load();
     } catch (e) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           busy = false;
           error = e is ApiException ? e.message : '提交失敗，請重新整理';
         });
       }
+    } finally {
+      if (current()) setState(() => _writing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xFFF6F7F9),
         appBar: AppBar(
           flexibleSpace: Container(
             decoration: const BoxDecoration(
@@ -130,53 +155,66 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
             child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 780),
                 child: ListView(padding: const EdgeInsets.all(16), children: [
+                  TextField(
+                      key: const ValueKey('withdrawal-queue-search'),
+                      enabled: !_writing,
+                      decoration: const InputDecoration(
+                          labelText: '搜尋申請號或付款參考號',
+                          prefixIcon: Icon(Icons.search)),
+                      onChanged: (v) {
+                        _term = v.trim();
+                        rows = [];
+                        next = null;
+                        _summary = {};
+                        load();
+                      }),
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE5DED0)),
+                      border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant),
                     ),
                     child: Wrap(
                         spacing: 8,
                         runSpacing: 6,
-                        children: stages.entries
-                            .map((e) {
-                              final selected = stage == e.key;
-                              return ChoiceChip(
-                                label: Text(e.value),
-                                selected: selected,
-                                showCheckmark: false,
-                                selectedColor: const Color(0xFF2B241C),
-                                backgroundColor: const Color(0xFFFAF7F1),
-                                shape: StadiumBorder(
-                                  side: BorderSide(
-                                    color: selected
-                                        ? const Color(0xFF2B241C)
-                                        : const Color(0xFFE5DED0),
-                                  ),
-                                ),
-                                labelStyle: TextStyle(
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? const Color(0xFFFFD56B)
-                                      : const Color(0xFF30200A),
-                                ),
-                                onSelected: busy
-                                    ? null
-                                    : (_) {
-                                        setState(() {
-                                          stage = e.key;
-                                          rows = [];
-                                          next = null;
-                                        });
-                                        load();
-                                      },
-                              );
-                            })
-                            .toList()),
+                        children: stages.entries.map((e) {
+                          final selected = stage == e.key;
+                          return ChoiceChip(
+                            label: Text(_summary[e.key] is Map
+                                ? '${e.value}　${_summary[e.key]['count']} 筆 · HK\$${(_summary[e.key]['amount'] as num).toStringAsFixed(2)}'
+                                : e.value),
+                            selected: selected,
+                            showCheckmark: false,
+                            selectedColor: const Color(0xFF2B241C),
+                            backgroundColor: const Color(0xFFFAF7F1),
+                            shape: StadiumBorder(
+                              side: BorderSide(
+                                color: selected
+                                    ? const Color(0xFF2B241C)
+                                    : const Color(0xFFE5DED0),
+                              ),
+                            ),
+                            labelStyle: TextStyle(
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                              color: selected
+                                  ? const Color(0xFFFFD56B)
+                                  : const Color(0xFF30200A),
+                            ),
+                            onSelected: busy
+                                ? null
+                                : (_) {
+                                    setState(() {
+                                      stage = e.key;
+                                      rows = [];
+                                      next = null;
+                                    });
+                                    load();
+                                  },
+                          );
+                        }).toList()),
                   ),
                   const SizedBox(height: 12),
                   if (busy) const LinearProgressIndicator(),
@@ -193,14 +231,16 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 20, vertical: 32),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFE5DED0)),
+                        border: Border.all(
+                            color:
+                                Theme.of(context).colorScheme.outlineVariant),
                       ),
                       alignment: Alignment.center,
                       child: Text(
                         '暫無${stages[stage]}提現',
-                        style: const TextStyle(color: Color(0xFF737373)),
+                        style: const TextStyle(color: Color(0xFFCCC5BA)),
                       ),
                     ),
                   for (final row in rows)
@@ -210,9 +250,11 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: Theme.of(context).colorScheme.surface,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFE5DED0)),
+                          border: Border.all(
+                              color:
+                                  Theme.of(context).colorScheme.outlineVariant),
                           boxShadow: const [
                             BoxShadow(
                               color: Color(0x0826221B),
@@ -226,22 +268,9 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
                           children: [
                             Row(
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFF4DC),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    '${stages[stage]}',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF7A5200),
-                                    ),
-                                  ),
-                                ),
+                                MerchantStatusPill(
+                                    label: stages[stage]!,
+                                    active: stage == 'paid'),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
@@ -250,21 +279,28 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
                                         .textTheme
                                         .titleMedium
                                         ?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures()
-                                          ],
-                                        ),
+                                      color: const Color(0xffe2c491),
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 8),
+                            TextButton.icon(
+                                key: ValueKey('withdrawal-copy-id-${w.id}'),
+                                onPressed: () => Clipboard.setData(
+                                    ClipboardData(text: '${w.id}')),
+                                icon: const Icon(Icons.copy),
+                                label: const Text('複製申請號')),
                             SelectableText(
                               '${w.accountName} · ${w.methodText} · ${row['account_ref']}',
                               style: const TextStyle(
                                 fontSize: 13.5,
-                                color: Color(0xFF4A4A4A),
+                                color: Color(0xFFE5DED0),
                               ),
                             ),
                             if (w.failureReason != null) ...[
@@ -272,24 +308,22 @@ class _WithdrawalReviewState extends State<WithdrawalReviewScreen> {
                               Text(
                                 w.failureReason!,
                                 style: const TextStyle(
-                                  color: Color(0xFFB3261E),
+                                  color: Color(0xFFFFB4AB),
                                   fontSize: 13,
                                 ),
                               ),
                             ],
                             for (final event
                                 in w.events.where((e) => e['status'] == 'paid'))
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  '付款參考編號 ${event['detail']}',
-                                  style: const TextStyle(
-                                    color: Color(0xFF157347),
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
+                              if ((event['detail'] ?? '').toString().isNotEmpty)
+                                TextButton.icon(
+                                    key:
+                                        ValueKey('withdrawal-copy-ref-${w.id}'),
+                                    onPressed: () => Clipboard.setData(
+                                        ClipboardData(
+                                            text: event['detail'] as String)),
+                                    icon: const Icon(Icons.copy),
+                                    label: Text('付款參考編號 ${event['detail']}')),
                             const SizedBox(height: 12),
                             Wrap(spacing: 8, runSpacing: 8, children: [
                               if (stage == 'pending')

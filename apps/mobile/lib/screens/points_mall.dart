@@ -9,16 +9,23 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 
 /// Q Point 商城（對齊概念圖 1）：頂部積分卡、精選輪播、搜尋、分類圖標、排序篩選與獎賞網格。
-class PointsMallScreen extends StatefulWidget {
+class PointsMallScreen extends StatelessWidget {
   const PointsMallScreen({super.key, required this.api});
-
   final ApiClient api;
-
   @override
-  State<PointsMallScreen> createState() => _PointsMallScreenState();
+  Widget build(BuildContext context) =>
+      ApiSessionView(api: api, child: _MallBody(api: api));
 }
 
-class _PointsMallScreenState extends State<PointsMallScreen> {
+class _MallBody extends StatefulWidget {
+  const _MallBody({required this.api});
+  final ApiClient api;
+  @override
+  State<_MallBody> createState() => _PointsMallScreenState();
+}
+
+class _PointsMallScreenState extends State<_MallBody> {
+  int _generation = 0;
   final _searchCtrl = TextEditingController();
   final _pageCtrl = PageController();
   Timer? _searchDebounce;
@@ -79,17 +86,26 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
   }
 
   Future<void> _load() async {
+    _searchDebounce?.cancel();
+    final api = widget.api;
+    final generation = ++_generation;
+    final session = api.sessionRevision;
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        identical(widget.api, api) &&
+        api.sessionRevision == session;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final data = await widget.api.pointsMall(
+      final data = await api.pointsMall(
         category: _category,
         q: _searchCtrl.text,
         sort: _sort,
       );
-      if (!mounted) return;
+      if (!current()) return;
       final bal = data['balance'];
       setState(() {
         _balance = bal is int ? bal : null;
@@ -104,14 +120,14 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _error = e.message;
           _loading = false;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _error = '未能載入 Q Point 商城，請重試';
           _loading = false;
@@ -131,20 +147,40 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
     return buf.toString();
   }
 
-  Future<void> _openOrders() async {
+  Future<void> _openOrders([int? orderId]) async {
     if (!widget.api.isLoggedIn) {
       showCgToast(context, context.tr('請先登錄查看兌換記錄', 'Please sign in to view orders'));
       return;
     }
+    final api = widget.api;
     await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => _MallOrdersScreen(api: widget.api),
+      builder: (_) => ApiSessionView(
+          api: api, child: _MallOrdersScreen(api: api, orderId: orderId)),
     ));
   }
 
   Future<void> _openItemSheet(Map<String, dynamic> item) async {
     final cost = (item['points_cost'] as num?)?.toInt() ?? 0;
-    final stock = (item['stock_left'] as num?)?.toInt() ?? 0;
-    final title = context.tr('${item['title'] ?? ''}', '${item['title_en'] ?? item['title'] ?? ''}');
+    var stock = (item['stock_left'] as num?)?.toInt() ?? 0;
+    final title = context.tr(
+        '${item['title'] ?? ''}', '${item['title_en'] ?? item['title'] ?? ''}');
+    final shortfall = cost - (_balance ?? cost);
+    final api = widget.api;
+    final session = api.sessionRevision;
+    bool current() =>
+        mounted && identical(widget.api, api) && session == api.sessionRevision;
+    Widget sessionSurface(BuildContext surface, WidgetBuilder builder) =>
+        ListenableBuilder(
+            listenable: api,
+            builder: (_, __) {
+              if (current()) return builder(surface);
+              return SafeArea(
+                  child: Center(
+                      child: TextButton(
+                onPressed: () => Navigator.pop(surface),
+                child: Text(surface.tr('登入狀態已變更，關閉', 'Sign-in changed. Close')),
+              )));
+            });
     bool busy = false;
     await showModalBottomSheet(
       context: context,
@@ -152,143 +188,207 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      width: 76,
-                      height: 76,
-                      child: CatalogPhoto(url: '${item['image'] ?? ''}'),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title,
-                            style: const TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        Text('${item['subtitle'] ?? ''}',
-                            style: const TextStyle(
-                                color: CgColors.textSecondary, fontSize: 13)),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Icon(Icons.monetization_on,
-                                size: 18, color: Color(0xFFE5A910)),
-                            const SizedBox(width: 4),
-                            Text('${_fmtPts(cost)} Q Point',
-                                style: const TextStyle(
-                                    color: CgColors.primary,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15)),
-                            const Spacer(),
-                            Text(context.tr('剩 $stock 件', '$stock left'),
-                                style: const TextStyle(
-                                    color: CgColors.textSecondary, fontSize: 12)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: CgColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24)),
-                  ),
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          if (!widget.api.isLoggedIn) {
-                            Navigator.pop(ctx);
-                            showCgToast(context, context.tr('請先登錄後兌換獎賞', 'Sign in to redeem'));
-                            return;
-                          }
-                          setSheet(() => busy = true);
-                          try {
-                            final res = await widget.api.redeemMallItem(
-                                (item['id'] as num).toInt());
-                            if (!mounted || !ctx.mounted) return;
-                            Navigator.pop(ctx);
-                            final code = res['order']?['redemption_code'] ?? '';
-                            showDialog(
-                              context: context,
-                              builder: (d) => AlertDialog(
-                                title: Text(context.tr('兌換成功', 'Redeemed')),
-                                content: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (sheet) => sessionSurface(
+          sheet,
+          (ctx) => StatefulBuilder(
+                builder: (ctx, setSheet) => SingleChildScrollView(
+                    child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: 76,
+                              height: 76,
+                              child:
+                                  CatalogPhoto(url: '${item['image'] ?? ''}'),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(title,
+                                    style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 4),
+                                Text('${item['subtitle'] ?? ''}',
+                                    style: const TextStyle(
+                                        color: CgColors.textSecondary,
+                                        fontSize: 13)),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 4,
                                   children: [
-                                    Text(title),
-                                    const SizedBox(height: 8),
-                                    Text('${context.tr('兌換碼', 'Code')}: $code',
+                                    const Icon(Icons.monetization_on,
+                                        size: 18, color: Color(0xFFE5A910)),
+                                    const SizedBox(width: 4),
+                                    Text('${_fmtPts(cost)} Q Point',
                                         style: const TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 16,
                                             color: CgColors.primary)),
                                   ],
                                 ),
-                                actions: [
-                                  TextButton.icon(
-                                    onPressed: () {
-                                      Clipboard.setData(
-                                          ClipboardData(text: '$code'));
-                                      showCgToast(
-                                          context,
-                                          context.tr(
-                                              '已複製兌換碼', 'Code copied'));
-                                    },
-                                    icon: const Icon(Icons.copy, size: 16),
-                                    label: Text(
-                                        context.tr('複製兌換碼', 'Copy code')),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(d),
-                                    child: Text(context.tr('確定', 'OK')),
-                                  ),
-                                ],
-                              ),
-                            );
-                            _load();
-                          } on ApiException catch (e) {
-                            setSheet(() => busy = false);
-                            if (mounted) showCgToast(context, e.message);
-                          }
-                        },
-                  child: busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : Text(context.tr('立即兌換', 'Redeem now'),
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            backgroundColor: CgColors.primary,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24)),
+                          ),
+                          onPressed: busy || stock <= 0 || shortfall > 0
+                              ? null
+                              : () async {
+                                  if (!current()) {
+                                    Navigator.pop(ctx);
+                                    return;
+                                  }
+                                  if (!widget.api.isLoggedIn) {
+                                    Navigator.pop(ctx);
+                                    showCgToast(
+                                        context,
+                                        context.tr(
+                                            '請先登錄後兌換獎賞', 'Sign in to redeem'));
+                                    return;
+                                  }
+                                  setSheet(() => busy = true);
+                                  try {
+                                    final res = await api.redeemMallItem(
+                                        (item['id'] as num).toInt());
+                                    if (!mounted || !current()) return;
+                                    _load();
+                                    if (!ctx.mounted ||
+                                        ModalRoute.of(ctx)?.isCurrent != true) {
+                                      return;
+                                    }
+                                    Navigator.pop(ctx);
+                                    final orderId = res['order']?['id'];
+                                    final code =
+                                        res['order']?['redemption_code'] ?? '';
+                                    showDialog(
+                                      context: context,
+                                      builder: (dialog) => sessionSurface(
+                                          dialog,
+                                          (d) => AlertDialog(
+                                                scrollable: true,
+                                                title: Text(
+                                                    d.tr('兌換成功', 'Redeemed')),
+                                                content: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(title),
+                                                    const SizedBox(height: 8),
+                                                    Text(
+                                                        '${d.tr('兌換碼', 'Code')}: $code',
+                                                        style: const TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                            fontSize: 16,
+                                                            color: CgColors
+                                                                .primary)),
+                                                  ],
+                                                ),
+                                                actions: [
+                                                  TextButton.icon(
+                                                    onPressed: () {
+                                                      if (!current()) return;
+                                                      Clipboard.setData(
+                                                          ClipboardData(
+                                                              text: '$code'));
+                                                      showCgToast(
+                                                          d,
+                                                          d.tr('已複製兌換碼',
+                                                              'Code copied'));
+                                                    },
+                                                    icon: const Icon(Icons.copy,
+                                                        size: 16),
+                                                    label: Text(d.tr(
+                                                        '複製兌換碼', 'Copy code')),
+                                                  ),
+                                                  if (orderId is int)
+                                                    TextButton(
+                                                        onPressed: () {
+                                                          Navigator.pop(d);
+                                                          if (current()) {
+                                                            _openOrders(
+                                                                orderId);
+                                                          }
+                                                        },
+                                                        child: Text(d.tr(
+                                                            '查看這筆兌換',
+                                                            'View this order'))),
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.pop(d),
+                                                    child:
+                                                        Text(d.tr('確定', 'OK')),
+                                                  ),
+                                                ],
+                                              )),
+                                    );
+                                  } catch (error) {
+                                    if (!mounted || !current()) return;
+                                    final message = error is ApiException
+                                        ? error.message
+                                        : context.tr('連線未完成，請核對兌換記錄。',
+                                            'Connection interrupted. Check your orders.');
+                                    final soldOut = message.contains('已換罄');
+                                    if (soldOut) _load();
+                                    if (!ctx.mounted ||
+                                        ModalRoute.of(ctx)?.isCurrent != true) {
+                                      return;
+                                    }
+                                    setSheet(() {
+                                      busy = false;
+                                      if (soldOut) stock = 0;
+                                    });
+                                    showCgToast(context, message);
+                                  }
+                                },
+                          child: busy
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : Text(
+                                  stock <= 0
+                                      ? context.tr('已換罄', 'Sold out')
+                                      : shortfall > 0
+                                          ? context.tr('尚差 $shortfall 分',
+                                              '$shortfall more points needed')
+                                          : context.tr('立即兌換', 'Redeem now'),
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+              )),
     );
   }
 
@@ -394,7 +494,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                               color: Color(0xFFFFD54F),
                                               size: 26),
                                           const SizedBox(width: 8),
-                                          Text(
+                                          Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
                                             _fmtPts(_balance),
                                             style: const TextStyle(
                                               color: Colors.white,
@@ -404,7 +504,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                                 FontFeature.tabularFigures()
                                               ],
                                             ),
-                                          ),
+                                          ))),
                                         ],
                                       ),
                                     ],
@@ -499,7 +599,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     if (_featured.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       SizedBox(
-                        height: 124,
+                        height: 64 + MediaQuery.textScalerOf(context).scale(60),
                         child: PageView.builder(
                           controller: _pageCtrl,
                           onPageChanged: (i) => setState(() => _bannerPage = i),
@@ -526,6 +626,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                           widthFactor: 0.72,
                                           heightFactor: 1.0,
                                           child: CatalogPhoto(
+                                              key: ValueKey(f['id']),
                                               url: '${f['image'] ?? ''}'),
                                         ),
                                       ),
@@ -575,6 +676,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                                 const SizedBox(height: 4),
                                                 Text(
                                                   '${_fmtPts((f['points_cost'] as num?)?.toInt())} Q Point',
+                                                  maxLines: 1, overflow: TextOverflow.ellipsis,
                                                   style: const TextStyle(
                                                       color: Color(0xFFFFD54F),
                                                       fontSize: 12,
@@ -666,6 +768,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                           child: TextField(
                             controller: _searchCtrl,
                             onChanged: (_) {
+                              _generation++;
                               setState(() {});
                               _searchDebounce?.cancel();
                               _searchDebounce = Timer(
@@ -695,7 +798,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                         ),
                     const SizedBox(height: 12),
                     SizedBox(
-                      height: 82,
+                      height: 62 + MediaQuery.textScalerOf(context).scale(20),
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: _categories.length,
@@ -711,7 +814,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                             },
                             borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              width: 72,
+                              width: 20 + MediaQuery.textScalerOf(context).scale(52),
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
                                 color: active ? CgColors.primary : Colors.white,
@@ -750,7 +853,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     ),
                     const SizedBox(height: 10),
                     SizedBox(
-                      height: 36,
+                      height: 20 + MediaQuery.textScalerOf(context).scale(20),
                       child: ListView(
                         scrollDirection: Axis.horizontal,
                         children: [
@@ -824,7 +927,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                 ),
               ),
             ),
-            if (_loading)
+            if (_loading && _items.isEmpty)
               const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.all(16),
@@ -844,8 +947,8 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     ],
                   ),
                 ),
-              )
-            else if (visibleItems.isEmpty)
+              ),
+            if (visibleItems.isEmpty && !_loading && _error == null)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.all(36),
@@ -886,18 +989,17 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                     ),
                   ),
                 ),
-              )
-            else
+              ),
+            if (visibleItems.isNotEmpty)
               SliverLayoutBuilder(
+                key: const ValueKey('mall-results'),
                 builder: (context, constraints) {
                   final hPad = ((constraints.crossAxisExtent - 880) / 2)
                       .clamp(14.0, double.infinity);
                   final usable = constraints.crossAxisExtent - hPad * 2;
-                  final cols = usable >= 700 ? 3 : 2;
+                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                  final cols = ((usable + 12) / (160 * scale + 12)).floor().clamp(1, 3);
                   final cardWidth = (usable - (cols - 1) * 12) / cols;
-                  final scale = (MediaQuery.textScalerOf(context).scale(14) /
-                          14)
-                      .clamp(1.0, 1.35);
                   final baseText = _balance != null ? 124 : 98;
                   final cardExtent = (cardWidth * 0.72).ceilToDouble() +
                       (baseText * scale).ceilToDouble();
@@ -944,6 +1046,7 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
                                           fit: StackFit.expand,
                                           children: [
                                             CatalogPhoto(
+                                                key: ValueKey(item['id']),
                                                 url: '${item['image'] ?? ''}'),
                                             Positioned(
                                               left: 0,
@@ -1144,7 +1247,8 @@ class _PointsMallScreenState extends State<PointsMallScreen> {
 }
 
 class _MallOrdersScreen extends StatefulWidget {
-  const _MallOrdersScreen({required this.api});
+  const _MallOrdersScreen({required this.api, this.orderId});
+  final int? orderId;
   final ApiClient api;
 
   @override
@@ -1154,6 +1258,7 @@ class _MallOrdersScreen extends StatefulWidget {
 class _MallOrdersScreenState extends State<_MallOrdersScreen> {
   List<Map<String, dynamic>> _orders = [];
   bool _loading = true;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -1161,19 +1266,39 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
     _load();
   }
 
+  int _generation = 0;
   Future<void> _load() async {
+    final api = widget.api;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    final generation = ++_generation;
+    final session = api.sessionRevision;
+    bool current() =>
+        mounted &&
+        identical(api, widget.api) &&
+        generation == _generation &&
+        session == api.sessionRevision;
     try {
-      final data = await widget.api.mallOrders();
-      if (!mounted) return;
+      final data = await api.mallOrders();
+      if (!current()) return;
       setState(() {
         _orders = ((data['orders'] as List?) ?? const [])
             .whereType<Map>()
+            .where(
+                (row) => widget.orderId == null || row['id'] == widget.orderId)
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
         _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (current()) {
+        setState(() {
+          _failed = true;
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -1199,6 +1324,8 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _failed ? Center(child: TextButton(
+              onPressed: _load, child: Text(t('重新載入兌換記錄', 'Reload orders'))))
           : _orders.isEmpty
               ? Center(
                   child: Text(
@@ -1215,7 +1342,9 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (_, idx) {
                         final o = _orders[idx];
+                        final orderId = o['id'];
                         return Card(
+                          key: ValueKey('mall-order-$orderId'),
                           elevation: 0,
                           color: Colors.white,
                           shape: RoundedRectangleBorder(
@@ -1238,31 +1367,15 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700),
                             ),
-                            subtitle: Text(
-                              '${t('兌換碼', 'Code')}: ${o['redemption_code'] ?? ''}',
-                              style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: CgColors.textSecondary),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFF0EE),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    '-${o['points_spent']} pts',
-                                    style: const TextStyle(
-                                      color: CgColors.primary,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
+                                Text('-${o['points_spent']} pts'),
+                                if ((o['redemption_code'] ?? '').toString().isNotEmpty)
+                                  Text("${t('兌換碼', 'Code')}: ${o['redemption_code']}"),
+                              ],
+                            ),
+                            trailing: (o['redemption_code'] ?? '').toString().isEmpty ? null :
                                 IconButton(
                                   tooltip: t('複製兌換碼', 'Copy code'),
                                   icon: const Icon(Icons.copy_rounded,
@@ -1274,8 +1387,6 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
                                         context, t('已複製兌換碼', 'Code copied'));
                                   },
                                 ),
-                              ],
-                            ),
                           ),
                         );
                       },

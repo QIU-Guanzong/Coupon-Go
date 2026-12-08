@@ -4,6 +4,7 @@ import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/models.dart';
 import 'package:coupon_go/screens/customer.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ClaimApi extends ApiClient {
@@ -133,9 +134,20 @@ void main() {
     expect(api.claims, 1);
     expect(api.qrRequests, [81]);
     expect(find.text('043987'), findsOneWidget);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final copy = find.byKey(const ValueKey('qr-copy-live-code'));
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    expect(copied, '043987');
     api.activateTrialToken('replacement-account');
     await tester.pumpAndSettle();
     expect(find.text('043987'), findsNothing);
+    expect(copy, findsNothing);
     expect(find.text('帳戶已切換，請返回。'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

@@ -398,42 +398,45 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
   }
 
   Future<void> _review(MerchantApplication app, bool approve) async {
+    final api = widget.api;
+    final session = api.sessionRevision;
+    bool current() =>
+        mounted && identical(api, widget.api) && session == api.sessionRevision;
     String reason = '';
     if (!approve) {
+      var draft = '';
       reason = await showDialog<String>(
             context: context,
             builder: (c) {
-              final ctrl = TextEditingController();
               return AlertDialog(
                 title: const Text('駁回原因'),
                 content: TextField(
-                    controller: ctrl,
-                    decoration:
-                        const InputDecoration(hintText: '請填寫駁回原因（必填）')),
+                    onChanged: (v) => draft = v,
+                    decoration: const InputDecoration(hintText: '請填寫駁回原因（必填）')),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(c, ''),
                       child: const Text('取消')),
                   TextButton(
-                      onPressed: () => Navigator.pop(c, ctrl.text.trim()),
+                      onPressed: () => Navigator.pop(c, draft.trim()),
                       child: const Text('確認駁回')),
                 ],
               );
             },
           ) ??
           '';
-      if (reason.isEmpty) return;
+      if (!current() || reason.isEmpty) return;
     }
     try {
-      await widget.api.reviewMerchantApplication(app.id, approve,
-          rejectReason: reason);
-      if (mounted) {
+      await widget.api
+          .reviewMerchantApplication(app.id, approve, rejectReason: reason);
+      if (mounted && current()) {
         showCgToast(context, approve ? '入駐申請已通過' : '入駐申請已駁回');
         Navigator.of(context).maybePop();
+        await _load();
       }
-      _load();
     } on ApiException catch (e) {
-      if (mounted) showCgToast(context, e.message);
+      if (mounted && current()) showCgToast(context, e.message);
     }
   }
 
@@ -818,7 +821,11 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
   }
 
   Future<void> _adminRefund(PackageOrder order) async {
-    final ctrl = TextEditingController();
+    final api = widget.api;
+    final session = api.sessionRevision;
+    bool current() =>
+        mounted && identical(api, widget.api) && session == api.sessionRevision;
+    var draft = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
@@ -832,9 +839,8 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
             const Text('退款後套餐券作廢，確定退款嗎？'),
             const SizedBox(height: 8),
             TextField(
-              controller: ctrl,
-              decoration:
-                  const InputDecoration(hintText: '退款原因（必填）'),
+              onChanged: (v) => draft = v,
+              decoration: const InputDecoration(hintText: '退款原因（必填）'),
             ),
           ],
         ),
@@ -843,16 +849,16 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
               onPressed: () => Navigator.pop(c),
               child: const Text('取消')),
           TextButton(
-              onPressed: () => Navigator.pop(c, ctrl.text.trim()),
+              onPressed: () => Navigator.pop(c, draft.trim()),
               child: const Text('確認退款')),
         ],
       ),
     );
-    if (reason == null || reason.isEmpty) return;
+    if (!current() || reason == null || reason.isEmpty) return;
     try {
-      final result = await widget.api.post('/admin/orders/${order.id}/refund',
-          body: {'reason': reason});
-      if (!mounted) return;
+      final result = await widget.api
+          .post('/admin/orders/${order.id}/refund', body: {'reason': reason});
+      if (!mounted || !current()) return;
       setState(() {
         _selected = PackageOrder.fromJson(result['order'] as Map<String, dynamic>);
         _detailPayments = _selected!.payments;
@@ -860,7 +866,7 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
       showCgToast(context, result['message'] as String? ?? '退款已提交');
       await _load();
     } on ApiException catch (e) {
-      if (mounted) showCgToast(context, e.message);
+      if (mounted && current()) showCgToast(context, e.message);
     }
   }
 
@@ -1548,26 +1554,58 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
     }
   }
 
-  Future<void> _recordTransfer(Map<String, dynamic> s, {bool firstPayment = false}) async {
+  Future<void> _recordTransfer(Map<String, dynamic> s,
+      {bool firstPayment = false}) async {
+    final api = widget.api;
+    final session = api.sessionRevision;
+
     final amount = s['outstanding_net'] as num;
     var reference = '';
-    final value = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(firstPayment ? (amount == 0 ? '結清零額結算單' : '登記已付款') : amount < 0 ? '登記已收回' : '登記已補付'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('實際金額 ${_moneyText(amount.abs())}'),
-        if (amount != 0) TextField(maxLength: 120, onChanged: (v) => reference = v.trim(),
-          decoration: const InputDecoration(labelText: '轉帳憑證編號')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(ctx, amount == 0 ? 'settlement-${s['id']}' : reference), child: const Text('確認登記')),
-      ]));
-    if (!mounted || value == null) return;
-    if (value.isEmpty) { showCgToast(context, '請填寫轉帳憑證編號'); return; }
-    await _act(() => firstPayment ? widget.api.paySettlement(s['id'] as int, amount, value)
+    final value = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: Text(firstPayment
+                    ? (amount == 0 ? '結清零額結算單' : '登記已付款')
+                    : amount < 0
+                        ? '登記已收回'
+                        : '登記已補付'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text('實際金額 ${_moneyText(amount.abs())}'),
+                  if (amount != 0)
+                    TextField(
+                        maxLength: 120,
+                        onChanged: (v) => reference = v.trim(),
+                        decoration: const InputDecoration(labelText: '轉帳憑證編號')),
+                ]),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('取消')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx,
+                          amount == 0 ? 'settlement-${s['id']}' : reference),
+                      child: const Text('確認登記')),
+                ]));
+    if (!mounted ||
+        !identical(api, widget.api) ||
+        session != api.sessionRevision ||
+        value == null) {
+      return;
+    }
+    if (value.isEmpty) {
+      showCgToast(context, '請填寫轉帳憑證編號');
+      return;
+    }
+    await _act(() => firstPayment
+        ? widget.api.paySettlement(s['id'] as int, amount, value)
         : widget.api.post('/admin/settlements/${s['id']}/transfers',
-        body: {'amount': amount, 'reference': value}));
-    if (mounted && !firstPayment) await _detail(s['id'] as int, open: false);
+            body: {'amount': amount, 'reference': value}));
+    if (mounted &&
+        identical(api, widget.api) &&
+        api.sessionRevision == session &&
+        !firstPayment) {
+      await _detail(s['id'] as int, open: false);
+    }
   }
 
   Widget _drawerRow(String label, String value) {
@@ -2157,17 +2195,34 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
 
 /// Reconciliation: run a shop + period comparison, then resolve each
 /// open discrepancy with a note.
-class ReconciliationScreen extends StatefulWidget {
+class ReconciliationScreen extends StatelessWidget {
   const ReconciliationScreen({super.key, required this.api});
 
   final ApiClient api;
 
   @override
-  State<ReconciliationScreen> createState() => _ReconciliationScreenState();
+  Widget build(BuildContext context) => MerchantWorkspaceTheme(
+      child:
+          ApiSessionView(api: api, child: _ReconciliationScreenBody(api: api)));
 }
 
-class _ReconciliationScreenState extends State<ReconciliationScreen> {
+class _ReconciliationScreenBody extends StatefulWidget {
+  const _ReconciliationScreenBody({required this.api});
+
+  final ApiClient api;
+
+  @override
+  State<_ReconciliationScreenBody> createState() =>
+      _ReconciliationScreenState();
+}
+
+class _ReconciliationScreenState extends State<_ReconciliationScreenBody> {
   List<dynamic> _reports = [];
+  int _generation = 0;
+  int? _shopFilter;
+  String? _periodFilter;
+  int _page = 1;
+  int _pages = 1;
   bool _loading = true;
   final _shopCtrl = TextEditingController();
   final _periodCtrl = TextEditingController(
@@ -2187,56 +2242,54 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
   }
 
   Future<void> _load() async {
+    final generation = ++_generation;
+    final session = widget.api.sessionRevision;
     setState(() => _loading = true);
     try {
-      final data = await widget.api.reconciliationReports();
-      if (!mounted) return;
+      final data = await widget.api.reconciliationReports(
+          shopId: _shopFilter, period: _periodFilter, page: _page);
+      if (!mounted ||
+          generation != _generation ||
+          session != widget.api.sessionRevision) {
+        return;
+      }
       setState(() {
+        _pages = data['total_pages'] as int? ?? 1;
         _reports = data['reports'] as List<dynamic>;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted ||
+          generation != _generation ||
+          session != widget.api.sessionRevision) {
+        return;
+      }
       setState(() => _loading = false);
       showCgToast(context, e.message);
     }
   }
 
-  Future<void> _showDifferences(int reportId) async {
-    try {
-      final data = await widget.api.get('/admin/reconciliation/reports/$reportId');
-      if (!mounted) return;
-      final rows = data['report']['discrepancies'] as List;
-      const labels = {
-        'missing_settlement_line': '缺少結算明細', 'missing_redemption': '缺少核銷記錄',
-        'revoked_but_settled': '已撤銷核銷仍有應收', 'amount_mismatch': '核銷金額不符',
-        'commission_mismatch': '佣金不符', 'incorrect_reversal': '沖回金額不符',
-        'reversed_commission_mismatch': '沖回佣金不符', 'unexpected_reversal': '核銷仍有效但已沖回',
-        'gross_total_mismatch': '毛額合計不符', 'commission_total_mismatch': '佣金合計不符',
-        'net_total_mismatch': '商家應收合計不符', 'count_total_mismatch': '有效核銷筆數不符',
-        'payment_entry_count': '付款流水筆數不符', 'invoice_over_settlement': '已開票金額超過商家應收',
-      };
-      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('對賬差異'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final d in rows) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(
-              "${labels[d['discrepancy_type']] ?? '結算差異'} · ${d['status'] == 'resolved' ? '已處理' : '待處理'}"
-              "${d['redemption_id'] == null ? '' : ' · 核銷 #${d['redemption_id']}'}"
-              "\n預期 ${d['expected_amount']} · 記錄 ${d['actual_amount']}"
-              "${(d['resolution'] as String? ?? '').isEmpty ? '' : '\n${d['resolution']}'}")),
-          ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('關閉'))],
-      ));
-    } on ApiException catch (e) {
-      if (mounted) showCgToast(context, e.message);
-    }
+  Future<void> _showDifferences(int reportId) {
+    final api = widget.api;
+    final session = api.sessionRevision;
+    return showDialog<void>(
+        context: context,
+        builder: (dialogContext) => ListenableBuilder(
+            listenable: api,
+            builder: (_, __) => mounted &&
+                    identical(widget.api, api) &&
+                    api.sessionRevision == session
+                ? _ReportDifferences(api: api, reportId: reportId)
+                : AlertDialog(content: const Text('登入狀態已變更'), actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('關閉')),
+                  ])));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6F8),
       appBar: AppBar(
         flexibleSpace: Container(
           decoration: const BoxDecoration(
@@ -2264,7 +2317,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: const Color(0xFFE5DED0)),
                   ),
@@ -2292,6 +2345,23 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                          onPressed: () {
+                            final shop = _shopCtrl.text.trim();
+                            if (shop.isNotEmpty &&
+                                (int.tryParse(shop) ?? 0) < 1) {
+                              showCgToast(context, '請填寫正確的商戶 ID');
+                              return;
+                            }
+                            _shopFilter = int.tryParse(shop);
+                            _periodFilter = _periodCtrl.text.trim().isEmpty
+                                ? null
+                                : _periodCtrl.text.trim();
+                            _page = 1;
+                            _load();
+                          },
+                          icon: const Icon(Icons.search),
+                          label: const Text('查找報告')),
                       ElevatedButton(
                         onPressed: () async {
                           final shopId = int.tryParse(_shopCtrl.text.trim());
@@ -2299,10 +2369,14 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                             showCgToast(context, '請填寫正確的商戶 ID');
                             return;
                           }
+                          final session = widget.api.sessionRevision;
                           try {
                             final res = await widget.api.reconciliationRun(
                                 shopId, _periodCtrl.text.trim());
-                            if (!context.mounted) return;
+                            if (!context.mounted ||
+                                session != widget.api.sessionRevision) {
+                              return;
+                            }
                             showCgToast(
                                 context, res['message'] as String? ?? '對賬完成');
                             _load();
@@ -2321,7 +2395,7 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                 else
                   ..._reports.map((r) => Card(
                         elevation: 0,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.surface,
                         margin: const EdgeInsets.only(bottom: 10),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
@@ -2337,16 +2411,16 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                           ),
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 6),
-                          onTap: (r['discrepancy_count'] as int) > 0
-                              ? () => _showDifferences(r['id'] as int)
-                              : null,
+                          onTap: () => _showDifferences(r['id'] as int),
                           trailing: (r['discrepancy_count'] as int) > 0
                               ? const Icon(Icons.chevron_right_rounded,
                                   color: CgColors.primary)
                               : null,
                           title: Text(
                             '#${r['id']} · ${r['shop_name']} · ${r['period']}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            style: const TextStyle(
+                                color: Color(0xffe2c491),
+                                fontWeight: FontWeight.w700),
                           ),
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 4),
@@ -2362,6 +2436,26 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
                           ),
                         ),
                       )),
+                if (!_loading && _pages > 1)
+                  Wrap(children: [
+                    TextButton(
+                        onPressed: _page > 1
+                            ? () {
+                                _page--;
+                                _load();
+                              }
+                            : null,
+                        child: const Text('上一頁')),
+                    Text('$_page / $_pages'),
+                    TextButton(
+                        onPressed: _page < _pages
+                            ? () {
+                                _page++;
+                                _load();
+                              }
+                            : null,
+                        child: const Text('下一頁')),
+                  ]),
                 if (!_loading && _reports.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 24),
@@ -2372,6 +2466,121 @@ class _ReconciliationScreenState extends State<ReconciliationScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ReportDifferences extends StatefulWidget {
+  const _ReportDifferences({required this.api, required this.reportId});
+  final ApiClient api;
+  final int reportId;
+
+  @override
+  State<_ReportDifferences> createState() => _ReportDifferencesState();
+}
+
+class _ReportDifferencesState extends State<_ReportDifferences> {
+  String _status = 'all';
+  String _number = '';
+  late Future<Map<String, dynamic>> _result = _read();
+
+  Future<Map<String, dynamic>> _read() {
+    final id = int.tryParse(_number);
+    if (_number.isNotEmpty && (id ?? 0) < 1) {
+      return Future.value({'discrepancies': []});
+    }
+    return widget.api.reconciliationReport(widget.reportId,
+        status: _status == 'all' ? null : _status, redemptionId: id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = {
+      'missing_settlement_line': '缺少結算明細',
+      'missing_redemption': '缺少核銷記錄',
+      'revoked_but_settled': '已撤銷核銷仍有應收',
+      'amount_mismatch': '核銷金額不符',
+      'commission_mismatch': '佣金不符',
+      'incorrect_reversal': '沖回金額不符',
+      'reversed_commission_mismatch': '沖回佣金不符',
+      'unexpected_reversal': '核銷仍有效但已沖回',
+      'gross_total_mismatch': '毛額合計不符',
+      'commission_total_mismatch': '佣金合計不符',
+      'net_total_mismatch': '商家應收合計不符',
+      'count_total_mismatch': '有效核銷筆數不符',
+      'payment_entry_count': '付款流水筆數不符',
+      'invoice_over_settlement': '已開票金額超過商家應收',
+    };
+    return AlertDialog(
+      title: const Text('對賬差異'),
+      scrollable: true,
+      content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+                decoration: const InputDecoration(labelText: '核銷號'),
+                keyboardType: TextInputType.number,
+                onChanged: (v) => setState(() {
+                      _number = v.trim().replaceFirst(RegExp(r'^#'), '');
+                      _result = _read();
+                    })),
+            Wrap(spacing: 6, children: [
+              for (final status in const {
+                'all': '全部',
+                'open': '待處理',
+                'resolved': '已處理'
+              }.entries)
+                ChoiceChip(
+                    key: status.key == 'open'
+                        ? const ValueKey('recon-open-only')
+                        : null,
+                    selected: status.key == _status,
+                    label: Text(status.value),
+                    onSelected: (_) => setState(() {
+                          _status = status.key;
+                          _result = _read();
+                        })),
+            ]),
+            FutureBuilder<Map<String, dynamic>>(
+                future: _result,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const LinearProgressIndicator();
+                  }
+                  if (snapshot.hasError) {
+                    return TextButton(
+                        onPressed: () => setState(() => _result = _read()),
+                        child: const Text('未能讀取報告，重試'));
+                  }
+                  final report = snapshot.requireData;
+                  final settlement = report['settlement_id'];
+                  final rows = report['discrepancies'] as List;
+                  return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (settlement != null)
+                          TextButton.icon(
+                              onPressed: () => Clipboard.setData(
+                                  ClipboardData(text: '$settlement')),
+                              icon: const Icon(Icons.copy),
+                              label: Text('結算 #$settlement')),
+                        if (rows.isEmpty) const Text('沒有符合的差異'),
+                        for (final d in rows)
+                          Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                  "${labels[d['discrepancy_type']] ?? '結算差異'} · ${d['status'] == 'resolved' ? '已處理' : '待處理'}"
+                                  "${d['redemption_id'] == null ? '' : ' · 核銷 #${d['redemption_id']}'}"
+                                  "\n預期 ${d['expected_amount']} · 記錄 ${d['actual_amount']}"
+                                  "${(d['resolution'] as String? ?? '').isEmpty ? '' : '\n${d['resolution']}'}")),
+                      ]);
+                }),
+          ]),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('關閉'))
+      ],
     );
   }
 }
@@ -2467,25 +2676,46 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   }
 
   Future<void> _recordCredit(Map<String, dynamic> inv) async {
+    final api = widget.api;
+    final session = api.sessionRevision;
+
     var amount = '';
     var reference = '';
-    final data = await showDialog<Map<String, String>>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('登記已沖紅'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('開票淨額 ${_money(inv['net_issued_amount'])}'),
-        TextField(onChanged: (value) => amount = value,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: '已沖紅金額')),
-        TextField(maxLength: 120, onChanged: (value) => reference = value,
-          decoration: const InputDecoration(labelText: '沖紅憑證編號')),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(ctx, {'amount': amount.trim(), 'reference': reference.trim()}),
-          child: const Text('確認登記')),
-      ],
-    ));
-    if (!mounted || data == null) return;
+    final data = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('登記已沖紅'),
+              content: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('開票淨額 ${_money(inv['net_issued_amount'])}'),
+                TextField(
+                    onChanged: (value) => amount = value,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: '已沖紅金額')),
+                TextField(
+                    maxLength: 120,
+                    onChanged: (value) => reference = value,
+                    decoration: const InputDecoration(labelText: '沖紅憑證編號')),
+              ])),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('取消')),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, {
+                          'amount': amount.trim(),
+                          'reference': reference.trim()
+                        }),
+                    child: const Text('確認登記')),
+              ],
+            ));
+    if (!mounted ||
+        !identical(api, widget.api) ||
+        session != api.sessionRevision ||
+        data == null) {
+      return;
+    }
     final value = double.tryParse(data['amount']!);
     if (value == null || value <= 0 || data['reference']!.isEmpty) {
       showCgToast(context, '請填寫有效金額和沖紅憑證編號');
@@ -2854,49 +3084,90 @@ class _RolesScreenState extends State<RolesScreen> {
 
 /// Review disputes: disputed reviews queue; uphold hides the review,
 /// dismiss restores it into the rating aggregate.
-class ReviewDisputesScreen extends StatefulWidget {
+class ReviewDisputesScreen extends StatelessWidget {
   const ReviewDisputesScreen({super.key, required this.api});
 
   final ApiClient api;
 
   @override
-  State<ReviewDisputesScreen> createState() => _ReviewDisputesScreenState();
+  Widget build(BuildContext context) => MerchantWorkspaceTheme(
+      child:
+          ApiSessionView(api: api, child: _ReviewDisputesScreenBody(api: api)));
 }
 
-class _ReviewDisputesScreenState extends State<ReviewDisputesScreen> {
+class _ReviewDisputesScreenBody extends StatefulWidget {
+  const _ReviewDisputesScreenBody({required this.api});
+
+  final ApiClient api;
+
+  @override
+  State<_ReviewDisputesScreenBody> createState() =>
+      _ReviewDisputesScreenState();
+}
+
+class _ReviewDisputesScreenState extends State<_ReviewDisputesScreenBody> {
   List<dynamic> _items = [];
+  int _page = 1;
+  int _pages = 1;
+  int _generation = 0;
+  String _number = '';
+  late final int _session;
+  bool get _current => mounted && _session == widget.api.sessionRevision;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
+    _session = widget.api.sessionRevision;
     _load();
   }
 
   Future<void> _load() async {
+    final generation = ++_generation;
+    final id = int.tryParse(_number);
+    if (_number.isNotEmpty && (id ?? 0) < 1) {
+      setState(() {
+        _items = [];
+        _pages = 1;
+        _loading = false;
+      });
+      return;
+    }
     setState(() => _loading = true);
     try {
-      final data = await widget.api.reviewDisputes();
-      if (!mounted) return;
+      final data = await widget.api.reviewDisputes(page: _page, reviewId: id);
+      if (!mounted || !_current || generation != _generation) return;
+      _pages = data['total_pages'] as int? ?? 1;
+      if (_page > _pages) {
+        _page = _pages;
+        await _load();
+        return;
+      }
       setState(() {
         _items = data['reviews'] as List<dynamic>;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_current || generation != _generation) return;
       setState(() => _loading = false);
       showCgToast(context, e.message);
     }
   }
 
   Future<void> _resolve(int id, String decision) async {
+    if (!_current || _loading) return;
+    setState(() => _loading = true);
     try {
       final res = await widget.api.resolveReviewDispute(
           id, decision, decision == 'uphold' ? '申訴成立' : '申訴不成立');
-      if (mounted) showCgToast(context, res['message'] as String? ?? '已處理');
-      _load();
+      if (!mounted || !_current) return;
+      showCgToast(context, res['message'] as String? ?? '已處理');
+      await _load();
     } on ApiException catch (e) {
-      if (mounted) showCgToast(context, e.message);
+      if (mounted && _current) {
+        setState(() => _loading = false);
+        showCgToast(context, e.message);
+      }
     }
   }
 
@@ -2909,16 +3180,31 @@ class _ReviewDisputesScreenState extends State<ReviewDisputesScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            TextField(
+                key: const ValueKey('dispute-search'),
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: '搜尋評價號', prefixIcon: Icon(Icons.search)),
+                onChanged: (v) {
+                  _number = v.trim().replaceFirst(RegExp(r'^#'), '');
+                  _page = 1;
+                  _load();
+                }),
             if (_loading)
               const Center(child: CircularProgressIndicator())
             else
               ..._items.map((r) => Card(
                     margin: const EdgeInsets.only(top: 8),
                     child: ListTile(
-                      title: Text(
-                          '#${r['id']} · ${r['content'] ?? ''}'),
-                      subtitle: Text(
-                          '申訴原因：${r['dispute_reason'] ?? ''} · ${r['taste']}/${r['ambience']}/${r['service']} 分'),
+                      title: Text('#${r['id']} · ${r['content'] ?? ''}'),
+                      subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const MerchantStatusPill(
+                                label: '待處理', active: false),
+                            Text(
+                                '申訴原因：${r['dispute_reason'] ?? ''} · ${r['taste']}/${r['ambience']}/${r['service']} 分'),
+                          ]),
                       trailing: PopupMenuButton<String>(
                         onSelected: (v) =>
                             _resolve(r['id'] as int, v),
@@ -2931,6 +3217,26 @@ class _ReviewDisputesScreenState extends State<ReviewDisputesScreen> {
                       ),
                     ),
                   )),
+            if (!_loading && _pages > 1)
+              Wrap(children: [
+                TextButton(
+                    onPressed: _page > 1
+                        ? () {
+                            _page--;
+                            _load();
+                          }
+                        : null,
+                    child: const Text('上一頁')),
+                Text('$_page / $_pages'),
+                TextButton(
+                    onPressed: _page < _pages
+                        ? () {
+                            _page++;
+                            _load();
+                          }
+                        : null,
+                    child: const Text('下一頁')),
+              ]),
             if (!_loading && _items.isEmpty)
               const Padding(
                 padding: EdgeInsets.only(top: 24),

@@ -1,6 +1,6 @@
 """Commission snapshot business regression; isolated SQLite or explicitly named PG DB."""
 import os
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
+from app.timeutil import utcnow
 from app import models, connect_service
 from app.database import Base
 from app.models_line_f import Invoice, MerchantCommissionRate, Settlement, SettlementItem, SettlementReversal
@@ -45,8 +46,8 @@ def setup_shop(db):
     db.add(shop); db.flush()
     coupon = models.Coupon(shop_id=shop.id, vendor_id=vendor.id, coupon_name='Package',
                            coupon_type='Price', discount_price=Decimal('100'),
-                           valid_from=datetime.utcnow()-timedelta(days=1),
-                           valid_to=datetime.utcnow()+timedelta(days=1))
+                           valid_from=utcnow()-timedelta(days=1),
+                           valid_to=utcnow()+timedelta(days=1))
     db.add(coupon); db.flush()
     return vendor, shop, coupon
 
@@ -78,7 +79,7 @@ def redemption(db, vendor, shop, coupon, rate, amount='100'):
 
 
 def generate(db, vendor, shop):
-    body = SettlementGenerateIn(shop_id=shop.id, period=datetime.utcnow().strftime('%Y-%m'))
+    body = SettlementGenerateIn(shop_id=shop.id, period=utcnow().strftime('%Y-%m'))
     return generate_settlement(body, user=vendor, db=db)['settlement']
 
 
@@ -109,7 +110,7 @@ def test_mixed_rates_connect_statement_reconciliation_and_existing_invoice(db, r
                       title='Issued', amount=Decimal('170'), status='issued')
     db.add(invoice); db.commit()
     if reversal_reason == 'revoked':
-        second.revoked_at = datetime.utcnow()
+        second.revoked_at = utcnow()
     else:
         order_id = db.get(models.WalletItem, second.wallet_item_id).order_id
         db.get(models.Order, order_id).refund_status = 'refunded'
@@ -147,7 +148,7 @@ def test_legacy_null_rate_keeps_statement_rate_and_new_line_uses_snapshot(db):
     assert db.get(Invoice, invoice.id).amount == Decimal('90')
     report = run_reconciliation(ReconciliationRunIn(shop_id=shop.id, period=statement.period), user=vendor, db=db)['report']
     assert report['discrepancy_count'] == 0, report
-    old.revoked_at = datetime.utcnow()
+    old.revoked_at = utcnow()
     reverse_sale(db, old, 'revoked'); db.commit()
     assert statement.commission == Decimal('20')
     assert statement.net_amount == Decimal('80')
@@ -178,7 +179,7 @@ def test_actual_scan_freezes_rate_before_later_rate_change(db):
     db.add(order); db.flush()
     item = models.WalletItem(user_id=vendor.id, coupon_id=coupon.id, source='purchase',
                              order_id=order.id, code='123456', status=1,
-                             qr_expires_at=datetime.utcnow() + timedelta(minutes=5))
+                             qr_expires_at=utcnow() + timedelta(minutes=5))
     db.add(item); db.commit()
     result = scan_coupon(ScanIn(code='123456'), vendor=vendor, db=db)
     red = db.get(models.Redemption, result['redemption_id'])
@@ -207,7 +208,7 @@ def test_postgres_scan_waits_for_rate_update_and_uses_committed_rate(db):
     db.add(order); db.flush()
     item = models.WalletItem(user_id=vendor.id, coupon_id=coupon.id, source='purchase',
                              order_id=order.id, code='654321', status=1,
-                             qr_expires_at=datetime.utcnow() + timedelta(minutes=5))
+                             qr_expires_at=utcnow() + timedelta(minutes=5))
     db.add(item); db.commit()
     shop_id, vendor_id = shop.id, vendor.id
     lock_shop(db, shop_id)
@@ -245,7 +246,7 @@ def test_rescan_new_rate_keeps_original_credit_and_reconciles(db):
     db.add(order); db.flush()
     item = models.WalletItem(user_id=vendor.id, coupon_id=coupon.id, source='purchase',
                              order_id=order.id, code='111111', status=1,
-                             qr_expires_at=datetime.utcnow() + timedelta(minutes=5))
+                             qr_expires_at=utcnow() + timedelta(minutes=5))
     db.add(item); db.commit()
     first = scan_coupon(ScanIn(code='111111'), vendor=vendor, db=db)
     assert first['connect']['commission'] == 10
@@ -263,7 +264,7 @@ def test_rescan_new_rate_keeps_original_credit_and_reconciles(db):
     record_invoice_credit(invoice.id, InvoiceCreditIn(amount=Decimal('90'), reference='old-revoke'), user=vendor, db=db)
     set_rate(db, shop, vendor, Decimal('0.20'))
     item.code = '222222'
-    item.qr_expires_at = datetime.utcnow() + timedelta(minutes=5)
+    item.qr_expires_at = utcnow() + timedelta(minutes=5)
     db.commit()
     second = scan_coupon(ScanIn(code='222222'), vendor=vendor, db=db)
     assert second['connect']['commission'] == 20

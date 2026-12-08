@@ -1,12 +1,13 @@
 """Merchant package workspace uses the real account's stores and listing states."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
+from app.timeutil import utcnow
 from app import config, models
 from tests.test_packages import client, TestingSession, _register_and_login, _vendor_headers
 
 
 def _body(shop_id, name):
-    now = datetime.utcnow()
+    now = utcnow()
     return {'shop_id': shop_id, 'name': name, 'items': [{'name': '主菜', 'qty': 1}],
             'person_count': 2, 'original_price': 200, 'package_price': 150,
             'valid_from': (now - timedelta(days=1)).isoformat(),

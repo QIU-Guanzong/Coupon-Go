@@ -603,3 +603,61 @@ def test_refund_does_not_resell_units_promised_by_an_older_retry(client):
     assert _stock_left(client, pid) == 0
     assert client.post(f"/api/v3/orders/{two['id']}/refund", json={}, headers=h).status_code == 200
     assert _stock_left(client, pid) == 2
+
+
+def test_hong_kong_meal_slots_and_payable_amounts():
+    from app.offer_decision import dining_decision
+    morning = datetime(2026, 12, 11, 0)  # Friday 08:00 Hong Kong.
+    def decide(rules, price=64, original=88, at=morning):
+        return dining_decision(rules, price, original, 1, at-timedelta(days=1),
+                               at+timedelta(days=1), 1, now=at)
+    lunch = {"time_slots": ["星期一至五 11:30–14:30"], "includes": ["免收加一服務費"],
+             "excludes": ["特飲另加 $8"], "need_booking": False}
+    meal = decide(lunch)
+    assert (meal["today"], meal["walk_in"], meal["no_service"], meal["per_person_hkd"]) == (True, True, True, 64)
+    assert meal["optional_extras"] == ["特飲另加 $8"]
+    assert not decide(lunch, at=morning+timedelta(days=1))["today"]
+    christmas = datetime(2026, 12, 25)
+    assert not decide({"holiday": False}, at=christmas)["today"]
+    assert not decide({"time_slots": ["星期一至五 11:00–14:30（公眾假期除外）"]}, at=christmas)["today"]
+    assert decide({"holiday": True}, at=christmas)["today"]
+    studio = {"time_slots": ["星期三及六 10:00–12:00"]}
+    assert decide(studio, at=morning + timedelta(days=1))["today"]
+    assert not decide(studio)["today"]
+    saturday_early = datetime(2026, 12, 11, 17)
+    overnight = decide({"time_slots": ["星期五 22:00–02:00"], "excludes": ["堂食另收原價加一服務費"]},
+                       138, 188, saturday_early)
+    assert (overnight["today"], overnight["per_person_hkd"], overnight["walk_in"]) == (True, 156.8, False)
+    assert not decide({"time_slots": ["致電查詢"]})["today"]
+    assert not decide({})["fees_confirmed"]
+    assert not decide({"includes": ["飲品享 10% 折扣"]})["fees_confirmed"]
+    assert decide({"includes": ["假期需預約"], "excludes": ["按原價加一"]})["service_charge"] == 8.8
+    assert not decide({"service_charge_note": "平日免加一，假期按原價加一"})["no_service"]
+
+
+def test_discovery_search_and_package_detail_share_the_same_meal_facts():
+    from app.routers.search import auto_suggestion
+    from app.serializers import coupons_out_batch
+    from app.serializers_packages import package_out, packages_out_batch
+    from app.seed_hk_showcase import seed_hk_showcase
+    from app.seed_showcase import seed_showcase
+
+    local_engine = create_engine("sqlite://")
+    Base.metadata.create_all(local_engine)
+    try:
+        with sessionmaker(bind=local_engine)() as db:
+            seed(db)
+            seed_showcase(db)
+            seed_hk_showcase(db)
+            for title, payable in [("1 人工作日招牌午市餐", 64), ("1 人午市和牛燒肉定食", 156.80)]:
+                package = db.query(models.Package).filter_by(name=title).one()
+                template = db.query(models.Coupon).filter_by(package_id=package.id, kind="package").one()
+                decision = package_out(db, package)["offer_decision"]
+                assert decision["per_person_hkd"] == payable and decision["fees_confirmed"]
+                assert packages_out_batch(db, [package])[0]["offer_decision"] == decision
+                assert coupons_out_batch(db, [template])[0]["offer_decision"] == decision
+                match, = [row for row in auto_suggestion(template.coupon_name, db)["suggestions"]
+                          if row["kind"] == "coupon" and row["id"] == template.id]
+                assert match["offer_decision"] == decision
+    finally:
+        local_engine.dispose()

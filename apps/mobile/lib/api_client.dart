@@ -918,11 +918,21 @@ class ApiClient extends ChangeNotifier {
       post('/admin/reconciliation/run',
           body: {'shop_id': shopId, 'period': period});
   Future<Map<String, dynamic>> reconciliationReports(
-          {int? shopId, String? period}) async =>
+          {int? shopId, String? period, int page = 1}) async =>
       get('/admin/reconciliation/reports', query: {
+        'page': '$page',
         if (shopId != null) 'shop_id': '$shopId',
         if (period != null) 'period': period,
       });
+  Future<Map<String, dynamic>> reconciliationReport(int id,
+      {String? status, int? redemptionId}) async {
+    final data = await get('/admin/reconciliation/reports/$id', query: {
+      if (status != null) 'status': status,
+      if (redemptionId != null) 'redemption_id': '$redemptionId',
+    });
+    return data['report'] as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> resolveDiscrepancy(
           int id, String resolution) async =>
       post('/admin/reconciliation/discrepancies/$id/resolve',
@@ -977,8 +987,18 @@ class ApiClient extends ChangeNotifier {
       post('/admin/shops/$shopId/members', body: {'user_id': userId});
   Future<Map<String, dynamic>> removeShopMember(int shopId, int userId) async =>
       delete('/admin/shops/$shopId/members/$userId');
-  Future<Map<String, dynamic>> reviewDisputes() async =>
-      get('/admin/reviews/disputes');
+  Future<Map<String, dynamic>> withdrawalQueue(
+          {required String status, String term = '', int? before}) =>
+      get('/admin/withdrawals', query: {
+        'status': status,
+        if (term.isNotEmpty) 'q': term,
+        if (before != null) 'before': '$before',
+      });
+  Future<Map<String, dynamic>> reviewDisputes({int page = 1, int? reviewId}) =>
+      get('/admin/reviews/disputes', query: {
+        'page': '$page',
+        if (reviewId != null) 'review_id': '$reviewId',
+      });
   Future<Map<String, dynamic>> resolveReviewDispute(
           int reviewId, String decision, String note) async =>
       post('/reviews/$reviewId/resolve',

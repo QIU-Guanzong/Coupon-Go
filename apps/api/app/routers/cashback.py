@@ -23,6 +23,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from .. import config, models
@@ -76,6 +77,7 @@ def get_cashback(user: models.User = Depends(get_current_user),
     for t in txns:
         groups.setdefault(t.status, []).append(svc._tx_out(db, t))
     result = {**svc.balances(db, user.id),
+            "cashback_enabled": config.CASHBACK_ENABLED,
             # Gap 4: withdraw limits, from config (not hard-coded).
             "min_withdraw_hkd": config.CASHBACK_MIN_WITHDRAW_HKD,
             "daily_withdraw_limit_hkd": config.CASHBACK_DAILY_WITHDRAW_LIMIT_HKD,
@@ -134,7 +136,7 @@ def list_withdrawals(before: int | None = None, user: models.User = Depends(get_
     if before is not None:
         q = q.filter(CashbackWithdrawal.id < before)
     rows = q.order_by(CashbackWithdrawal.id.desc()).limit(51).all()
-    return {"withdrawals": [withdrawal_detail(db, w) for w in rows[:50]],
+    return {"withdrawals": withdrawal_details(db, rows[:50]),
             "next": rows[49].id if len(rows) > 50 else None}
 
 
@@ -174,13 +176,25 @@ def missing_cashback(body: MissingIn,
                 "appeal": svc.appeal_out(a, db)}
     return _handle(_do)
 
-def withdrawal_detail(db, w):
-    events = db.query(WithdrawalEvent).filter_by(withdrawal_id=w.id).order_by(WithdrawalEvent.created_at).all()
-    allocations = db.query(WithdrawalAllocation).filter_by(withdrawal_id=w.id).order_by(WithdrawalAllocation.transaction_id).all()
-    return {**svc._withdrawal_out(w),
-            "allocations": [{"transaction_id": a.transaction_id, "amount": float(a.amount)} for a in allocations],
-            "hold_released": any(e.status == "failed" for e in events),
-            "events": [{"status": e.status, "at": e.created_at.isoformat(), "detail": e.detail} for e in events]}
+def withdrawal_details(db, rows, *, include_account=False):
+    details = {w.id: {**svc._withdrawal_out(w), "events": [], "allocations": [],
+                      "hold_released": False} for w in rows}
+    if not details:
+        return []
+    if include_account:
+        for w in rows:
+            details[w.id]["account_ref"] = w.account_ref
+    for e in db.query(WithdrawalEvent).filter(WithdrawalEvent.withdrawal_id.in_(details)).order_by(
+            WithdrawalEvent.created_at, WithdrawalEvent.status):
+        dto = details[e.withdrawal_id]
+        dto["events"].append({"status": e.status, "at": e.created_at.isoformat(), "detail": e.detail})
+        if e.status == "failed":
+            dto["hold_released"] = True
+    for a in db.query(WithdrawalAllocation).filter(WithdrawalAllocation.withdrawal_id.in_(details)
+            ).order_by(WithdrawalAllocation.transaction_id):
+        details[a.withdrawal_id]["allocations"].append(
+            {"transaction_id": a.transaction_id, "amount": float(a.amount)})
+    return list(details.values())
 
 
 class WithdrawalReview(BaseModel):
@@ -189,13 +203,34 @@ class WithdrawalReview(BaseModel):
 
 
 @router.get("/admin/withdrawals")
-def review_queue(status: str = "pending", before: int | None = None,
+def review_queue(status: str = "pending", before: int | None = None, q: str = "",
                  operator=Depends(require_perm("withdrawals.review")), db: Session = Depends(get_db)):
-    q = db.query(CashbackWithdrawal).filter_by(status=status)
+    matches = db.query(CashbackWithdrawal)
+    term = q.strip()
+    if term:
+        paid_ref = db.query(WithdrawalEvent.withdrawal_id).filter(
+            WithdrawalEvent.withdrawal_id == CashbackWithdrawal.id,
+            WithdrawalEvent.status == "paid",
+            WithdrawalEvent.detail.icontains(term, autoescape=True),
+        ).exists()
+        number = term.removeprefix("#")
+        criteria = [paid_ref]
+        if number.isascii() and number.isdigit() and len(number) <= 19:
+            application_id = int(number)
+            if 0 < application_id < 2**63:
+                criteria.append(CashbackWithdrawal.id == application_id)
+        matches = matches.filter(or_(*criteria))
+    summary = {stage: {"count": 0, "amount": 0.0}
+               for stage in ("pending", "approved", "failed", "paid")}
+    for stage, count, amount in matches.with_entities(
+            CashbackWithdrawal.status, func.count(), func.sum(CashbackWithdrawal.amount)
+    ).group_by(CashbackWithdrawal.status):
+        summary[stage] = {"count": count, "amount": float(amount)}
+    q = matches.filter(CashbackWithdrawal.status == status)
     if before is not None:
         q = q.filter(CashbackWithdrawal.id < before)
     rows = q.order_by(CashbackWithdrawal.id.desc()).limit(51).all()
-    return {"withdrawals": [{**withdrawal_detail(db, w), "account_ref": w.account_ref} for w in rows[:50]],
+    return {"summary": summary, "withdrawals": withdrawal_details(db, rows[:50], include_account=True),
             "next": rows[49].id if len(rows) > 50 else None}
 
 
@@ -203,6 +238,6 @@ def review_queue(status: str = "pending", before: int | None = None,
 def review_withdrawal(withdrawal_id: int, body: WithdrawalReview,
                       operator=Depends(require_perm("withdrawals.review")), db: Session = Depends(get_db)):
     w = _handle(lambda: svc.process_withdrawal(db, withdrawal_id, body.status, body.detail, operator.id))
-    result = withdrawal_detail(db, w)
+    result = withdrawal_details(db, [w])[0]
     db.commit()
     return result

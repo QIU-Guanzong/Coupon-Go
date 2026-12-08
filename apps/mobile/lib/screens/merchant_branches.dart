@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api_client.dart';
 import '../language.dart';
@@ -8,7 +9,7 @@ import '../widgets/merchant_layout.dart';
 const _trialMode = bool.fromEnvironment('PUBLIC_TRIAL');
 
 /// Stores and branches the current merchant can actually access.
-class MerchantBranchesScreen extends StatefulWidget {
+class MerchantBranchesScreen extends StatelessWidget {
   const MerchantBranchesScreen({
     super.key,
     required this.api,
@@ -18,12 +19,33 @@ class MerchantBranchesScreen extends StatefulWidget {
   final Widget Function(int shopId)? staffBuilder;
 
   @override
-  State<MerchantBranchesScreen> createState() => _MerchantBranchesScreenState();
+  Widget build(BuildContext context) => MerchantWorkspaceTheme(
+      child: _MerchantBranchesScreenBody(
+          key: ValueKey(api), api: api, staffBuilder: staffBuilder));
 }
 
-class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
+class _MerchantBranchesScreenBody extends StatefulWidget {
+  const _MerchantBranchesScreenBody({
+    super.key,
+    required this.api,
+    this.staffBuilder,
+  });
+  final ApiClient api;
+  final Widget Function(int shopId)? staffBuilder;
+
+  @override
+  State<_MerchantBranchesScreenBody> createState() =>
+      _MerchantBranchesScreenState();
+}
+
+class _MerchantBranchesScreenState extends State<_MerchantBranchesScreenBody> {
   List<Map<String, dynamic>> _shops = [];
   List<Map<String, dynamic>> _branches = [];
+  final _search = TextEditingController();
+  String _term = '';
+  Iterable<Map<String, dynamic>> get _filtered =>
+      _branches.where((row) => ['name', 'address', 'phone'].any((field) =>
+          (row[field] ?? '').toString().toLowerCase().contains(_term)));
   int? _shopId;
   bool _loading = true;
   bool _busy = false;
@@ -51,6 +73,8 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
     if (_session == widget.api.sessionRevision) return;
     _session = widget.api.sessionRevision;
     _loadRevision++;
+    _search.clear();
+    _term = '';
     setState(() {
       _shops = [];
       _branches = [];
@@ -65,6 +89,7 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
 
   @override
   void dispose() {
+    _search.dispose();
     widget.api.removeListener(_sessionChanged);
     super.dispose();
   }
@@ -343,6 +368,7 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
                   if (_shops.isNotEmpty) ...[
                     const SizedBox(height: CgTheme.space16),
                     DropdownButtonFormField<int>(
+                      isExpanded: true,
                       initialValue: _shopId,
                       decoration: InputDecoration(
                         labelText: context.tr('店舖', 'Shop'),
@@ -360,7 +386,12 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
                           ? null
                           : (value) {
                               if (value != null && value != _shopId) {
-                                setState(() => _shopId = value);
+                                _search.clear();
+                                setState(() {
+                                  _shopId = value;
+                                  _term = '';
+                                  _requiresRefresh = false;
+                                });
                                 _loadBranches(value);
                               }
                             },
@@ -390,6 +421,24 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
                           context.tr('目前沒有可管理的店舖。', 'No shops to manage.')),
                     ),
                   if (!_loading && _shopId != null) ...[
+                    if (widget.staffBuilder != null) ...[
+                      const SizedBox(height: CgTheme.space20),
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                final builder = widget.staffBuilder!;
+                                final shopId = _shopId!;
+                                Navigator.of(context).push(MaterialPageRoute(
+                                  builder: (_) => builder(shopId),
+                                ));
+                              },
+                        icon: const Icon(Icons.people_outline),
+                        label: Text(_shop?['can_manage_members'] == true
+                            ? context.tr('員工與角色', 'Staff and roles')
+                            : context.tr('查看員工名冊', 'View staff directory')),
+                      ),
+                    ],
                     if (_canEditShop) ...[
                       const SizedBox(height: CgTheme.space16),
                       OutlinedButton.icon(
@@ -400,8 +449,34 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
                       ),
                     ],
                     const SizedBox(height: CgTheme.space20),
-                    Text(context.tr('分店', 'Branches'),
-                        style: Theme.of(context).textTheme.titleMedium),
+                    Container(
+                      color: CgColors.vendorInk,
+                      padding: const EdgeInsets.all(12),
+                      child: Wrap(
+                          spacing: 12,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                                context.tr('分店 ${_branches.length}',
+                                    'Branches ${_branches.length}'),
+                                style: const TextStyle(
+                                    color: CgColors.vendorGold,
+                                    fontWeight: FontWeight.bold)),
+                            MerchantStatusPill(
+                                active: _shop?['can_manage_branches'] == true,
+                                label: _shop?['can_manage_branches'] == true
+                                    ? context.tr('可管理', 'Manage')
+                                    : context.tr('只供查看', 'Read only')),
+                          ]),
+                    ),
+                    TextField(
+                        key: const ValueKey('branch-directory-search'),
+                        controller: _search,
+                        decoration: InputDecoration(
+                            labelText: context.tr('搜尋分店名稱、地址或電話',
+                                'Search name, address or phone')),
+                        onChanged: (v) =>
+                            setState(() => _term = v.trim().toLowerCase())),
                     if (!_trialMode &&
                         _shop?['can_manage_branches'] == true) ...[
                       const SizedBox(height: CgTheme.space12),
@@ -417,47 +492,51 @@ class _MerchantBranchesScreenState extends State<MerchantBranchesScreen> {
                             vertical: CgTheme.space16),
                         child: Text(context.tr('尚未新增分店。', 'No branches yet.')),
                       ),
-                    for (final branch in _branches)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${branch['name'] ?? ''}'),
-                        subtitle: Text(
-                          [
-                            branch['address'],
-                            branch['phone'],
-                          ]
-                              .where((v) => v is String && v.isNotEmpty)
-                              .join(' · '),
-                        ),
-                        trailing:
-                            !_trialMode && _shop?['can_manage_branches'] == true
-                                ? TextButton(
-                                    onPressed: _busy || _requiresRefresh
-                                        ? null
-                                        : () => _edit(branch),
-                                    child: Text(context.tr('編輯', 'Edit')),
-                                  )
-                                : null,
-                      ),
+                    if (_branches.isNotEmpty && _filtered.isEmpty)
+                      Text(context.tr('沒有符合的分店', 'No matching branches')),
+                    for (final branch in _filtered)
+                      Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text('${branch['name'] ?? ''}',
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
+                              if ((branch['address'] ?? '')
+                                  .toString()
+                                  .trim()
+                                  .isNotEmpty)
+                                Text(branch['address']),
+                              if ((branch['phone'] ?? '').toString().isNotEmpty)
+                                Text(branch['phone']),
+                              Wrap(children: [
+                                if ((branch['address'] ?? '')
+                                    .toString()
+                                    .trim()
+                                    .isNotEmpty)
+                                  IconButton(
+                                      key: ValueKey(
+                                          'branch-copy-address-${branch['id']}'),
+                                      tooltip:
+                                          context.tr('複製地址', 'Copy address'),
+                                      icon: const Icon(Icons.copy_outlined),
+                                      onPressed: () => Clipboard.setData(
+                                          ClipboardData(
+                                              text: branch['address']))),
+                                if (!_trialMode &&
+                                    _shop?['can_manage_branches'] == true)
+                                  TextButton(
+                                      onPressed: _busy || _requiresRefresh
+                                          ? null
+                                          : () => _edit(branch),
+                                      child: Text(context.tr('編輯', 'Edit'))),
+                              ]),
+                            ],
+                          )),
                     if (_shop?['can_manage_branches'] != true)
                       Text(context.tr('你可以查看分店；如需修改，請聯絡店主。',
                           'Contact the shop owner to edit branch details.')),
-                    if (_shop?['can_manage_members'] == true &&
-                        widget.staffBuilder != null) ...[
-                      const SizedBox(height: CgTheme.space20),
-                      OutlinedButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        widget.staffBuilder!(_shopId!),
-                                  ),
-                                ),
-                        icon: const Icon(Icons.people_outline),
-                        label: Text(context.tr('員工與角色', 'Staff and roles')),
-                      ),
-                    ],
                   ],
                 ],
               ),

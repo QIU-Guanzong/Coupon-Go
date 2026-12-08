@@ -8,16 +8,24 @@ import '../widgets/widgets.dart';
 import 'account.dart' show openClaimedCouponWallet;
 
 /// 印花卡列表頁（對齊概念圖 3 & 4）：進行中/已完成切換、貓爪/禮盒印花進度條、換領記錄。
-class StampCardsScreen extends StatefulWidget {
+class StampCardsScreen extends StatelessWidget {
   const StampCardsScreen({super.key, required this.api});
-
   final ApiClient api;
 
   @override
-  State<StampCardsScreen> createState() => _StampCardsScreenState();
+  Widget build(BuildContext context) => ApiSessionView(
+      api: api, child: _StampCardsScreenBody(api: api));
 }
 
-class _StampCardsScreenState extends State<StampCardsScreen> {
+class _StampCardsScreenBody extends StatefulWidget {
+  const _StampCardsScreenBody({required this.api});
+  final ApiClient api;
+
+  @override
+  State<_StampCardsScreenBody> createState() => _StampCardsScreenState();
+}
+
+class _StampCardsScreenState extends State<_StampCardsScreenBody> {
   List<Map<String, dynamic>> _inProgress = [];
   List<Map<String, dynamic>> _completed = [];
   bool _loading = true;
@@ -35,14 +43,18 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
       final data = await widget.api.stampCards();
       if (!mounted) return;
       setState(() {
-        _inProgress = ((data['in_progress'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        _completed = ((data['completed'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+        final cards = [
+          for (final group in ['completed', 'in_progress', 'claimed'])
+            ...((data[group] as List?) ?? const []).whereType<Map<String, dynamic>>(),
+        ];
+        int priority(Map card) => card['status'] == 'completed' ? 0
+            : (card['target_stamps'] ?? 0) - (card['stamps_collected'] ?? 0) == 1 ? 1 : 2;
+        _inProgress = cards.where((c) => c['status'] != 'claimed').toList()
+          ..sort((a, b) {
+            final byStatus = priority(a).compareTo(priority(b));
+            return byStatus != 0 ? byStatus : (a['campaign_id'] as int).compareTo(b['campaign_id'] as int);
+          });
+        _completed = cards.where((c) => c['status'] == 'claimed').toList();
         _loading = false;
       });
     } catch (_) {
@@ -51,9 +63,10 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
   }
 
   Future<void> _openDetail(int campaignId) async {
+    final api = widget.api;
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) =>
-          StampCardDetailScreen(api: widget.api, campaignId: campaignId),
+          StampCardDetailScreen(api: api, campaignId: campaignId),
     ));
     if (mounted) _load();
   }
@@ -232,7 +245,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                           Expanded(
                             child: _TabPill(
                               label:
-                                  '${t('已完成', 'Completed')} (${_completed.length})',
+                                  '${t('已換領', 'Claimed')} (${_completed.length})',
                               selected: _showCompleted,
                               onTap: () =>
                                   setState(() => _showCompleted = true),
@@ -274,7 +287,7 @@ class _StampCardsScreenState extends State<StampCardsScreen> {
                         const SizedBox(height: 12),
                         Text(
                           _showCompleted
-                              ? t('尚未完成任何印花卡', 'No completed stamp cards yet')
+                              ? t('尚無已換領的印花卡', 'No claimed rewards yet')
                               : t('暫時沒有進行中的印花卡', 'No active stamp cards'),
                           style: const TextStyle(
                             color: CgColors.textSecondary,
@@ -429,7 +442,9 @@ class _StampCardSummary extends StatelessWidget {
     final collected = (card['stamps_collected'] as num?)?.toInt() ?? 0;
     final daysLeft = (card['days_left'] as num?)?.toInt() ?? 0;
     final ratio = target > 0 ? (collected / target).clamp(0.0, 1.0) : 0.0;
+    final campaignId = card['campaign_id'];
     return RepaintBoundary(
+      key: ValueKey('stamp-next-action-$campaignId'),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         child: CgHoverSurface(
@@ -612,9 +627,9 @@ class _StampCardSummary extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      collected >= target
-                          ? context.tr('🎉 已集齊！立即換領獎賞',
-                              '🎉 Complete! Claim reward now')
+                      card['status'] == 'claimed' ? context.tr('已換領', 'Reward claimed')
+                          : card['status'] == 'completed' ? context.tr('可換領', 'Ready to claim')
+                          : target - collected == 1 ? context.tr('差一印', 'One stamp to go')
                           : context.tr(
                               '還差 ${target - collected} 個印花即可免費換領',
                               '${target - collected} more stamps to unlock reward',
@@ -738,18 +753,26 @@ class _StampCircle extends StatelessWidget {
 }
 
 /// 印花卡詳情頁（對齊概念圖 2）
-class StampCardDetailScreen extends StatefulWidget {
-  const StampCardDetailScreen(
-      {super.key, required this.api, required this.campaignId});
-
+class StampCardDetailScreen extends StatelessWidget {
+  const StampCardDetailScreen({super.key, required this.api, required this.campaignId});
   final ApiClient api;
   final int campaignId;
 
   @override
-  State<StampCardDetailScreen> createState() => _StampCardDetailScreenState();
+  Widget build(BuildContext context) => ApiSessionView(
+      api: api, child: _StampCardDetailScreenBody(api: api, campaignId: campaignId));
 }
 
-class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
+class _StampCardDetailScreenBody extends StatefulWidget {
+  const _StampCardDetailScreenBody({required this.api, required this.campaignId});
+  final ApiClient api;
+  final int campaignId;
+
+  @override
+  State<_StampCardDetailScreenBody> createState() => _StampCardDetailScreenState();
+}
+
+class _StampCardDetailScreenState extends State<_StampCardDetailScreenBody> {
   Map<String, dynamic>? _card;
   List<Map<String, dynamic>> _events = [];
   bool _loading = true;
@@ -798,11 +821,18 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
   }
 
   Future<void> _claim() async {
+    final session = widget.api.sessionRevision;
     setState(() => _busy = true);
     try {
       final res = await widget.api.claimStampReward(widget.campaignId);
       if (!mounted) return;
+      if (session != widget.api.sessionRevision) return;
       showCgToast(context, '${res['message'] ?? '換領成功'}');
+      final walletId = res['wallet_item_id'];
+      if (walletId is int && walletId > 0) {
+        await openClaimedCouponWallet(context, widget.api, walletItemId: walletId);
+        if (!mounted || session != widget.api.sessionRevision) return;
+      }
       await _load();
     } on ApiException catch (e) {
       if (mounted) showCgToast(context, e.message);
@@ -818,15 +848,15 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
     if (_loading || c == null) {
       return Scaffold(
         appBar: AppBar(title: Text(t('印花卡詳情', 'Stamp Card'))),
-        body: const Center(child: CircularProgressIndicator()),
+        body: Center(child: _loading ? const CircularProgressIndicator()
+            : TextButton(onPressed: _load, child: Text(t('重新載入印花卡', 'Reload stamp card')))),
       );
     }
     final target = (c['target_stamps'] as num?)?.toInt() ?? 5;
     final collected = (c['stamps_collected'] as num?)?.toInt() ?? 0;
     final daysLeft = (c['days_left'] as num?)?.toInt() ?? 0;
     final status = '${c['status'] ?? 'in_progress'}';
-    final canClaim = status == 'completed' ||
-        (collected >= target && status != 'claimed');
+    final canClaim = status == 'completed';
 
     final walletItemId = (c['reward_wallet_item_id'] as num?)?.toInt();
     final remaining = (target - collected).clamp(0, target);
@@ -969,10 +999,10 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
                       const SizedBox(height: 4),
                       Text(
                         status == 'claimed'
-                            ? t('已換領優惠券，可隨時到卡包出示使用',
+                            ? walletItemId == null ? t('已換領獎賞', 'Reward claimed') : t('已換領優惠券，可隨時到卡包出示使用',
                                 'Reward claimed and ready in Q Wallet')
                             : remaining == 0
-                                ? t('已集齊全部印花！立即換領優惠券',
+                                ? t('已集齊全部印花，可換領獎賞',
                                     'All stamps collected! Claim your reward now')
                                 : t('尚差 $remaining 個印花即可換領獎賞',
                                     '$remaining more stamp(s) to unlock reward'),
@@ -1088,15 +1118,15 @@ class _StampCardDetailScreenState extends State<StampCardDetailScreen> {
                       ? Icons.confirmation_number_outlined
                       : canClaim
                           ? Icons.card_giftcard
-                          : Icons.qr_code_scanner),
+                          : Icons.add_circle_outline),
                   label: Text(
                     status == 'claimed'
                         ? (walletItemId != null
                             ? t('前往卡包查看優惠券', 'View coupon in Q Wallet')
                             : t('已換領獎賞', 'Reward claimed'))
                         : canClaim
-                            ? t('立即換領優惠券', 'Claim reward')
-                            : t('掃描收據賺印花', 'Scan receipt for stamp'),
+                            ? t('立即換領獎賞', 'Claim reward')
+                            : t('領取一個印花', 'Collect one stamp'),
                     style: const TextStyle(
                         fontSize: 15, fontWeight: FontWeight.bold),
                   ),

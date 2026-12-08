@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _BotApi extends ApiClient {
   Object? offers;
+  Map<String, dynamic> lookup = {};
   final reads = <String>[];
   final posts = <String>[];
   final postBodies = <Map<String, dynamic>?>[];
@@ -37,6 +38,7 @@ class _BotApi extends ApiClient {
     postBodies.add(body);
     expect(path, '/qbot/chat');
     return {
+      ...lookup,
       'answer': answer,
       if (offers != null) 'offers': offers,
     };
@@ -116,6 +118,27 @@ Future<void> _ask(WidgetTester tester, _BotApi api) async {
 }
 
 void main() {
+  testWidgets('relaxing a chat lookup keeps district and food exclusions', (tester) async {
+    final original = {'package': true, 'district': '旺角', 'walk_in': true,
+      'today': true, 'dislikes': ['seafood'], 'people': 2};
+    final api = _BotApi()..offers = []..lookup = {
+      'shopping_context': original, 'result_kind': 'package', 'relax_one': 'walk_in'};
+    await _ask(tester, api);
+    final relax = find.byKey(const ValueKey('offer-relax-one'));
+    await tester.ensureVisible(relax);
+    await tester.tap(relax);
+    await tester.pumpAndSettle();
+    expect(api.postBodies.last?['shopping_context'], {...original, 'walk_in': false});
+  });
+
+  test('offer cards retain the payable amount including cents', () {
+    final offers = QBotOffer.parse([for (final (id, price) in [(1, '64.00'), (2, '156.80')])
+      {'type': 'package', 'id': id, 'name': 'Lunch', 'shop': '灣仔',
+       'price_hkd': '60', 'payable_hkd': price, 'per_person_hkd': price}]);
+    expect(offers.map((o) => o.perPerson), [64.0, 156.8]);
+    expect(offers.map((o) => o.price), [64.0, 156.8]);
+  });
+
   test('only bounded typed entries are accepted, deduplicated by type and id',
       () {
     final offers = QBotOffer.parse([

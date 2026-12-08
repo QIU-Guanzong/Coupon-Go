@@ -51,97 +51,127 @@ Future<void> showReviewPhotoLightbox(
   await showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.90),
-    builder: (dialogCtx) {
-      var current = start;
-      final pageCtrl = PageController(initialPage: start);
-      return StatefulBuilder(
-        builder: (ctx, setModalState) => Dialog.fullscreen(
-          backgroundColor: Colors.black,
-          child: SafeArea(
-            child: Stack(
-              children: [
-                PageView.builder(
-                  controller: pageCtrl,
-                  itemCount: images.length,
-                  onPageChanged: (idx) => setModalState(() => current = idx),
-                  itemBuilder: (_, idx) => InteractiveViewer(
-                    minScale: 1.0,
-                    maxScale: 3.5,
-                    child: Center(
-                      child: CatalogPhoto(
-                        url: images[idx],
-                        apiBaseUrl: apiBaseUrl,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 10,
-                  left: 14,
-                  right: 14,
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${current + 1} / ${images.length}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        onPressed: () => Navigator.of(dialogCtx).pop(),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.16),
-                          foregroundColor: Colors.white,
-                        ),
-                        tooltip: ctx.tr('關閉', 'Close'),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-                if (caption != null && caption.trim().isNotEmpty)
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 18,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        caption.trim(),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-    },
+    builder: (_) => _PhotoLightbox(
+        images: images,
+        initialIndex: start,
+        apiBaseUrl: apiBaseUrl,
+        caption: caption),
   );
+}
+
+class _PhotoLightbox extends StatefulWidget {
+  const _PhotoLightbox(
+      {required this.images,
+      required this.initialIndex,
+      this.apiBaseUrl,
+      this.caption});
+  final List<String> images;
+  final int initialIndex;
+  final String? apiBaseUrl, caption;
+  @override
+  State<_PhotoLightbox> createState() => _PhotoLightboxState();
+}
+
+class _PhotoLightboxState extends State<_PhotoLightbox> {
+  late int current = widget.initialIndex;
+  late final pageCtrl = PageController(initialPage: widget.initialIndex);
+
+  @override
+  void dispose() {
+    pageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final images = widget.images;
+    final caption = widget.caption;
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: SafeArea(
+        child: Stack(
+          children: [
+            PageView.builder(
+              key: const ValueKey('review-photo-pager'),
+              controller: pageCtrl,
+              itemCount: images.length,
+              onPageChanged: (idx) => setState(() => current = idx),
+              itemBuilder: (_, idx) => InteractiveViewer(
+                minScale: 1.0,
+                maxScale: 3.5,
+                child: Center(
+                  child: CatalogPhoto(
+                    url: images[idx],
+                    apiBaseUrl: widget.apiBaseUrl,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 10,
+              left: 14,
+              right: 14,
+              child: Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${current + 1} / ${images.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.16),
+                      foregroundColor: Colors.white,
+                    ),
+                    tooltip: context.tr('關閉', 'Close'),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (caption != null && caption.trim().isNotEmpty)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 18,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    caption.trim(),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Reusable Dianping/OpenRice-style diner review card for detail screens
@@ -2020,7 +2050,7 @@ class _MerchantReviewReplyScreenState extends State<MerchantReviewReplyScreen> {
 
   Future<void> _reply(Review rev) async {
     if (!_current) return;
-    final ctrl = TextEditingController();
+    var draft = '';
     final text = await showDialog<String>(
       context: context,
       builder: (dialogContext) => ListenableBuilder(
@@ -2041,7 +2071,7 @@ class _MerchantReviewReplyScreenState extends State<MerchantReviewReplyScreen> {
             : AlertDialog(
                 title: Text(c.tr('回覆差評', 'Reply to review')),
                 content: TextField(
-                  controller: ctrl,
+                  onChanged: (value) => draft = value,
                   maxLines: 4,
                   maxLength: 500,
                   decoration: InputDecoration(
@@ -2055,7 +2085,7 @@ class _MerchantReviewReplyScreenState extends State<MerchantReviewReplyScreen> {
                   ),
                   TextButton(
                     onPressed: () =>
-                        Navigator.pop(dialogContext, ctrl.text.trim()),
+                        Navigator.pop(dialogContext, draft.trim()),
                     child: Text(c.tr('發送回覆', 'Send reply')),
                   ),
                 ],
@@ -2381,16 +2411,19 @@ class _AdminScreenState extends State<AdminScreen>
   }
 
   Future<void> _reviewApplication(MerchantApplication app, bool approve) async {
+    final api = widget.api;
+    final session = api.sessionRevision;
+    bool current() => mounted && identical(api, widget.api) && session == api.sessionRevision;
     String reason = '';
+    var draft = '';
     if (!approve) {
       reason = await showDialog<String>(
             context: context,
             builder: (c) {
-              final ctrl = TextEditingController();
               return AlertDialog(
                 title: Text(c.tr('拒絕原因', 'Reason for rejection')),
                 content: TextField(
-                    controller: ctrl,
+                    onChanged: (value) => draft = value,
                     decoration:
                         const InputDecoration(hintText: '請填寫拒絕原因（必填）')),
                 actions: [
@@ -2398,22 +2431,21 @@ class _AdminScreenState extends State<AdminScreen>
                       onPressed: () => Navigator.pop(c, ''),
                       child: const Text('取消')),
                   TextButton(
-                      onPressed: () => Navigator.pop(c, ctrl.text.trim()),
+                      onPressed: () => Navigator.pop(c, draft.trim()),
                       child: const Text('確認拒絕')),
                 ],
               );
             },
           ) ??
           '';
-      if (reason.isEmpty) return;
+      if (!current() || reason.isEmpty) return;
     }
     try {
-      await widget.api
+      await api
           .reviewMerchantApplication(app.id, approve, rejectReason: reason);
-      if (mounted) {
-        showCgToast(context, approve ? '入駐申請已通過' : '入駐申請已拒絕');
-      }
-      _load();
+      if (!mounted || !current()) return;
+      showCgToast(context, approve ? '入駐申請已通過' : '入駐申請已拒絕');
+      await _load();
     } on ApiException catch (e) {
       if (mounted) showCgToast(context, e.message);
     }

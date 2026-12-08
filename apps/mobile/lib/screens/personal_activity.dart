@@ -7,6 +7,7 @@ import '../api_client.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../theme.dart';
+import '../models.dart';
 import '../widgets/widgets.dart';
 
 enum VisitKind { coupon, shop }
@@ -17,6 +18,11 @@ class RecentVisit {
   final VisitKind kind;
   final int id;
   final String name;
+
+  WalletItem? ownedVoucher(Map<String, dynamic> details, bool signedIn) =>
+      signedIn && kind == VisitKind.coupon
+          ? WalletItem.forPresentation(details['presentable_wallet_item'], id)
+          : null;
 
   Map<String, Object> toJson() => {'kind': kind.name, 'id': id, 'name': name};
 

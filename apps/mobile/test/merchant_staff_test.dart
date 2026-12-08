@@ -12,6 +12,7 @@ class StaffApi extends ApiClient {
   String memberName = '阿明';
   int revision = 0;
   bool accepted = false;
+  bool canManage = true;
   final calls = <Map<String, dynamic>>[];
   @override
   int get sessionRevision => revision;
@@ -32,8 +33,25 @@ class StaffApi extends ApiClient {
               ]
       };
     }
+    if (path == '/admin/shops/2/members') {
+      return {
+        'can_manage_members': canManage,
+        'members': [
+          {
+            'id': 6,
+            'user_id': 10,
+            'name': '',
+            'email':
+                'very.long.employee.address@international-merchant.example',
+            'status': 'pending',
+            'role': 'manager'
+          }
+        ]
+      };
+    }
     if (path == '/admin/shops/1/members') {
       return {
+        'can_manage_members': canManage,
         'members': [
           {
             'id': 5,
@@ -87,6 +105,62 @@ class StaffLoginApi extends StaffApi {
 }
 
 void main() {
+  testWidgets('只讀店員可查名冊，沒有邀請及編輯操作', (tester) async {
+    final api = StaffApi()..canManage = false;
+    await tester.pumpWidget(
+        MaterialApp(home: MerchantStaffScreen(api: api, shopId: 1)));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('staff-directory-search')), '阿明');
+    await tester.pump();
+    expect(find.text('staff@example.com'), findsOneWidget);
+    expect(find.text('邀請店員'), findsNothing);
+    expect(find.byType(PopupMenuButton<String>), findsNothing);
+  });
+  testWidgets('切店後清空條件並將邀請發給選中的店', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 840);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = StaffApi();
+    Future<void> shop(int id) async {
+      await tester.pumpWidget(
+          MaterialApp(home: MerchantStaffScreen(api: api, shopId: id)));
+      await tester.pumpAndSettle();
+    }
+
+    await shop(1);
+    await tester.enterText(
+        find.byKey(const ValueKey('staff-directory-search')), 'staff@');
+    await tester.tap(find.byKey(const ValueKey('staff-filter-pending')));
+    await tester.pump();
+    expect(find.text('阿明'), findsNothing);
+    await shop(2);
+    expect(
+        tester
+            .widget<FilterChip>(
+                find.byKey(const ValueKey('staff-filter-pending')))
+            .selected,
+        false);
+    expect(find.text('已加入 0　待確認 1'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const ValueKey('staff-directory-search')), 'INTERNATIONAL');
+    await tester.pump();
+    expect(
+        find.text('very.long.employee.address@international-merchant.example'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('邀請店員'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'invite@example.com');
+    await tester.tap(find.text('發送邀請'));
+    await tester.pumpAndSettle();
+    expect(api.calls.single['path'], '/admin/shops/2/members');
+  }, skip: _trialMode);
+
   testWidgets('narrow English staff list uses one email and a status pill',
       (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -133,7 +207,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('邀請店員'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'staff@example.com');
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'staff@example.com');
     await tester.tap(find.text('發送邀請'));
     await tester.pumpAndSettle();
     expect(api.calls.single['email'], 'staff@example.com');

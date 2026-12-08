@@ -179,6 +179,15 @@ def test_rerun_preserves_resolved_discrepancy(client):
     assert kept["resolved_by"] == finance_id, rep
     assert kept["resolved_at"] is not None, rep
     open_rows = [d for d in rep["discrepancies"] if d["status"] == "open"]
+    reports_path = "/api/v3/admin/reconciliation/reports"
+    matched = client.get(reports_path, headers=fh, params={"shop_id": SHOP_ID, "period": PERIOD}).json()
+    assert [row["id"] for row in matched["reports"]] == [rep["id"]]
+    detail = f"{reports_path}/{rep['id']}"
+    for status, redemption in (("resolved", rid_a), ("open", open_rows[0]["redemption_id"])):
+        filtered = client.get(detail, headers=fh, params={"status": status, "redemption_id": redemption}).json()["report"]
+        assert filtered["settlement_id"] == rep["settlement_id"]
+        assert [(d["status"], d["redemption_id"]) for d in filtered["discrepancies"]] == [(status, redemption)]
+    assert client.get(detail, headers=fh, params={"status": "open", "redemption_id": rid_a}).json()["report"]["discrepancies"] == []
     assert len(open_rows) == 1, rep
     assert open_rows[0]["redemption_id"] == rid_b, rep
     assert rep["status"] == "no_settlement", rep

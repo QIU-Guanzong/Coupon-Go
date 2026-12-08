@@ -14,6 +14,7 @@ import 'discovery.dart';
 import 'guest_auth.dart' show guestLoginPrompt;
 export 'discovery.dart' show DiscoveryScreen;
 import '../models.dart';
+import '../offer_decision.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/shop_discovery_card.dart';
@@ -2434,7 +2435,7 @@ class _PackageHomeCard extends StatelessWidget {
     final branch = package.branches.length == 1
         ? OfferBranch.fromJson(package.branches.single).name : '';
     final perPerson = package.personCount > 0 && package.packagePrice > 0
-        ? (package.packagePrice / package.personCount).round()
+        ? package.payablePerPerson.toStringAsFixed(2)
         : null;
     final saveBadge = package.savePercent >= 5
         ? context.tr('慳 ${package.savePercent.round()}%',
@@ -2608,6 +2609,8 @@ class _SearchScreenState extends State<SearchScreen> {
   final _ctrl = TextEditingController();
   String _query = '';
   String _resultKind = 'all';
+  Set<MealFilter> _mealFilters = {};
+  void _toggleMeal(MealFilter f) => setState(() => _mealFilters = toggleMealFilter(_mealFilters, f));
   bool _clearingHistory = false;
   int _historyRevision = 0;
   int _resultSelection = 0;
@@ -3196,11 +3199,15 @@ class _SearchScreenState extends State<SearchScreen> {
                       'branch' when branchCount > 0 => 'branch',
                       _ => 'all',
                     };
-                    final visibleRows = activeKind == 'all'
+                    final kindRows = activeKind == 'all'
                         ? rows
                         : rows
                             .where((r) => rowKind(r as Map) == activeKind)
                             .toList();
+                    final visibleRows = _mealFilters.isEmpty ? kindRows : kindRows.where((r) =>
+                      rowKind(r) == 'coupon' && OfferDecision.fromJson(r).matches(_mealFilters)).toList();
+                    final relax = visibleRows.isEmpty ? relaxation(_mealFilters, kindRows.where(
+                      (r) => rowKind(r) == 'coupon').map<OfferDecision>((r) => OfferDecision.fromJson(r))) : null;
                     return Column(
                       children: [
                         Container(
@@ -3211,6 +3218,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
+                                MealFilterChips(_mealFilters, _toggleMeal),
                                 for (final (id, label) in [
                                   ('all', t('全部 (${rows.length})', 'All (${rows.length})')),
                                   if (couponCount > 0)
@@ -3258,6 +3266,8 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                           ),
                         ),
+                        if (visibleRows.isEmpty) Text(t('暫無符合條件的優惠', 'No matching offers')),
+                        if (relax != null) RelaxMealFilter(relax, _toggleMeal),
                         Expanded(
                           child: ListView.separated(
                             padding: const EdgeInsets.all(12),
@@ -3290,8 +3300,10 @@ class _SearchScreenState extends State<SearchScreen> {
                                   : isBranch
                                       ? const Color(0xFF9A5B00)
                                       : CgColors.textSecondary;
-                              final subtitle =
-                                  (row['subtitle'] ?? '').toString();
+                              final subtitle = [
+                                if ((row['subtitle'] ?? '').toString().isNotEmpty) row['subtitle'],
+                                if (isCoupon) ...[if (OfferDecision.fromJson(row).priceLabel(t) case final price?) price],
+                              ].join(' · ');
                               return RepaintBoundary(
                                 child: CgHoverSurface(
                                   borderRadius: BorderRadius.circular(14),
@@ -3387,6 +3399,15 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 /// Coupon detail: image, amount, validity, terms, claim button (>=56px).
+String couponBranchScopeText(BuildContext context, Coupon coupon) {
+  if (coupon.branchRestricted) {
+    return context.tr('只限指定分店，請向商戶確認。', 'Selected branches only. Check with the merchant.');
+  }
+  return coupon.branchScopeKnown
+      ? context.tr('全線分店適用', 'Valid at all branches')
+      : context.tr('請向商戶確認適用分店。', 'Check eligible branches with the merchant.');
+}
+
 class CouponDetailScreen extends StatefulWidget {
   const CouponDetailScreen(
       {super.key,
@@ -3640,13 +3661,8 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
     }
   }
 
-  WalletItem? _presentationItem(dynamic raw) {
-    if (raw is! Map<String, dynamic>) return null;
-    final item = WalletItem.fromJson(raw);
-    return item.id > 0 && item.couponId == widget.coupon.id && item.status == 1
-        ? item
-        : null;
-  }
+  WalletItem? _presentationItem(dynamic raw) =>
+      WalletItem.forPresentation(raw, widget.coupon.id);
 
   Future<void> _showClaimedCoupon() async {
     final item = _presentableItem;
@@ -4418,14 +4434,7 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
                                   widget.readOnly ? null : openCouponPage,
                             ),
                       ] else ...[
-                        Text(c.branchRestricted
-                            ? context.tr('只限指定分店，請向商戶確認。',
-                                'Selected branches only. Check with the merchant.')
-                            : c.branchScopeKnown
-                                ? context.tr(
-                                    '全線分店適用', 'Valid at all branches')
-                                : context.tr('請向商戶確認適用分店。',
-                                    'Check eligible branches with the merchant.')),
+                        Text(couponBranchScopeText(context, c)),
                         if (!c.branchRestricted &&
                             c.branchScopeKnown &&
                             _shopBranches.isNotEmpty)
@@ -6204,10 +6213,9 @@ class _LimitedTimeScreenState extends State<LimitedTimeScreen> {
                     availableNowOnly: _availableNowOnly,
                     sortBy: _sortBy,
                     freeOnly: _freeOnly,
-                    onResetQuickFilters: () => setState(() {
-                          _availableNowOnly = false;
-                          _sortBy = 'default';
-                          _freeOnly = false;
+                    onRelaxFilter: (field) => setState(() {
+                          if (field == 'now') _availableNowOnly = false;
+                          if (field == 'free') _freeOnly = false;
                         }),
                     load: _loadFilteredLimited,
                     onOpenCoupon: widget.onOpenCoupon)),

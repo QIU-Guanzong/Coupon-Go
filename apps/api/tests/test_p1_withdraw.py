@@ -148,3 +148,84 @@ def test_withdraw_ok_when_account_name_matches_registered(client):
     r = _withdraw(client, h, 50, "Test")
     assert r.status_code == 200, r.text
     assert r.json()["withdrawal"]["status"] == "pending"
+
+
+def test_withdrawal_page_sql_is_constant_with_cursor_and_account_isolation(client):
+    from sqlalchemy import event
+    from app.models_cashback import CashbackWithdrawal, WithdrawalAllocation, WithdrawalEvent
+
+    owner = _register_and_login(client, "page-withdraw@example.com")
+    other = _register_and_login(client, "other-withdraw@example.com")
+    with TestingSession.begin() as db:
+        uid = db.query(models.User.id).filter_by(email="page-withdraw@example.com").scalar()
+        second = db.query(models.User.id).filter_by(email="other-withdraw@example.com").scalar()
+
+    def insert(db, user, count):
+        rows = [CashbackWithdrawal(user_id=user, amount=12.34, method="fps", account_name="Test")
+                for _ in range(count)]
+        db.add_all(rows)
+        db.flush()
+        return [r.id for r in rows]
+
+    def read(headers, **params):
+        statements = []
+        def capture(conn, cursor, sql, *args):
+            if sql.lstrip().upper().startswith("SELECT"):
+                statements.append(sql)
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            response = client.get("/api/v3/cashback/withdrawals", headers=headers, params=params)
+            assert response.status_code == 200, response.text
+            return len(statements), response.json()
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+
+    with TestingSession.begin() as db:
+        oldest, = insert(db, uid, 1)
+        insert(db, second, 1)
+    one_count, one = read(owner)
+    assert one["withdrawals"][0]["events"] == one["withdrawals"][0]["allocations"] == []
+    with TestingSession.begin() as db:
+        ids = insert(db, uid, 50)
+        db.add(WithdrawalEvent(user_id=uid, withdrawal_id=ids[-1], status="failed", detail="returned"))
+        db.add(WithdrawalAllocation(withdrawal_id=ids[-1], transaction_id=123, amount=12.34))
+    full_count, full = read(owner)
+    assert full_count == one_count
+    assert [r["id"] for r in full["withdrawals"]] == ids[::-1]
+    latest = full["withdrawals"][0]
+    assert latest["hold_released"] and latest["events"][0]["detail"] == "returned"
+    assert latest["allocations"] == [{"transaction_id": 123, "amount": 12.34}]
+    assert full["next"] == ids[0]
+    assert read(owner, before=full["next"])[1] == one
+    assert len(read(other)[1]["withdrawals"]) == 1
+
+
+def test_finance_search_and_totals_cover_the_whole_queue(client):
+    from app.models_cashback import CashbackWithdrawal, WithdrawalEvent
+
+    login = client.post("/api/v3/login", json={
+        "email": "finance@coupon-go.example", "password": "Demo123!"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    with TestingSession.begin() as db:
+        rows = [CashbackWithdrawal(user_id=1, amount=12.34, account_name="Test",
+                                   method="fps", status="paid") for _ in range(51)]
+        db.add_all(rows)
+        db.flush()
+        oldest = rows[0].id
+        for row in rows:
+            db.add(WithdrawalEvent(user_id=1, withdrawal_id=row.id, status="paid",
+                                   detail=f"WaveB-FPS-{row.id}-confirmed"))
+
+    def read(**params):
+        response = client.get("/api/v3/admin/withdrawals", headers=headers, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = read(status="paid", q="waveb-fps")
+    second = read(status="paid", q="waveb-fps", before=first["next"])
+    assert len(first["withdrawals"]) == 50
+    assert [row["id"] for row in second["withdrawals"]] == [oldest]
+    assert first["summary"] == second["summary"] == read(q="waveb-fps")["summary"]
+    assert first["summary"]["paid"] == {"count": 51, "amount": 629.34}
+    for term in (f"#{oldest}", f"WaveB-FPS-{oldest}-confirmed"):
+        assert [w["id"] for w in read(status="paid", q=term)["withdrawals"]] == [oldest]

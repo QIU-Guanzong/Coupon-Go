@@ -270,6 +270,7 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
             CashbackLimits.minWithdrawHkd;
         _dailyLimit = (data['daily_withdraw_limit_hkd'] as num?)?.toDouble() ??
             CashbackLimits.dailyWithdrawLimitHkd;
+        _cashbackActive = data['cashback_enabled'] != false;
         _txns = parsed;
         _loading = false;
       });
@@ -308,10 +309,11 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
     }
   }
 
+  bool _cashbackActive = true;
   bool get _hasDineinPending =>
-      _txns.any((t) => t.status == 'pending' && t.channel == 'dinein');
+      _cashbackActive && _txns.any((t) => t.status == 'pending' && t.channel == 'dinein');
 
-  bool get _canWithdraw => _withdrawable >= _minWithdraw;
+  bool get _canWithdraw => _cashbackActive && _withdrawable >= _minWithdraw;
 
   Future<void> _openMerchantOffers(CashbackTransaction transaction) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -429,7 +431,7 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
                 for (final txn in _shown)
                   _TxnCard(
                     txn: txn,
-                    onOpenOffers: txn.status == 'pending' &&
+                    onOpenOffers: _cashbackActive && txn.status == 'pending' &&
                             txn.channel == 'dinein' && txn.merchantId > 0
                         ? () => _openMerchantOffers(txn)
                         : null,
@@ -593,7 +595,7 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      _canWithdraw
+                      !_cashbackActive ? context.tr('現時暫停提現', 'Withdrawals are paused') : _canWithdraw
                           ? context.tr('已達提現門檻，隨時可提現！',
                               'Minimum reached — ready to withdraw!')
                           : context.tr('距離提現門檻還差 ${formatHkd(gap)}',
@@ -721,7 +723,8 @@ class _TxnCard extends StatelessWidget {
     final t = context.tr;
     if (_awaitingVisit) {
       final deadline = txn.expiresAt?.toUtc().add(const Duration(hours: 8));
-      final visit = t('到同一商戶再次消費並用券，即可解鎖。',
+      if (onOpenOffers == null) return t('查看返現記錄了解最新狀態。', 'Check the ledger for the latest status.');
+      final visit = t('同店再用券，即可解鎖返現。',
           'Redeem another offer at the same merchant to unlock this cashback.');
       if (deadline == null) return visit;
       final day = deadline.toIso8601String().split('T').first;

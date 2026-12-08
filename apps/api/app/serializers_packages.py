@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from . import config, models
 from .cashback_service import dinein_offer_eligible
+from .offer_decision import package_decision
 from .package_templates import current_package_coupon
 from .order_allocation import wallet_order_consistent
 from .models_line_b import Review, ReviewHelpfulVote, ShopRating
@@ -231,7 +232,8 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
     coupon = current_package_coupon(db, p.id)
     images = _package_gallery(p, coupon, shop)
     branches = db.query(models.Branch).filter(models.Branch.shop_id == p.shop_id)
-    if coupon and (assigned := coupon_branch_ids(db, coupon.id)):
+    assigned = coupon_branch_ids(db, coupon.id) if coupon else None
+    if assigned:
         branches = branches.filter(models.Branch.id.in_(assigned))
     branches = branches.order_by(models.Branch.id).all()
     rating_row = db.query(ShopRating).filter(ShopRating.shop_id == p.shop_id).first()
@@ -308,6 +310,7 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
         "valid_from": p.valid_from,
         "valid_to": p.valid_to,
         "usage_rules": rules,
+        "offer_decision": package_decision(p, assigned, [b.id for b in branches]),
         "stock_total": p.stock_total,
         "stock_left": p.stock_left,
         "sold_count": int(sold),
@@ -521,7 +524,7 @@ def packages_out_batch(
         coupon = resolved_coupons.get(p.id)
         images = _package_gallery(p, coupon, shop)
         shop_branches = branches_by_shop.get(p.shop_id, [])
-        assigned = cb_by_coupon.get(coupon.id) if coupon else None
+        assigned = cb_by_coupon.get(coupon.id, set()) if coupon else None
         branches = [b for b in shop_branches if b.id in assigned] if assigned else shop_branches
         try:
             per_user_limit = int(rules["per_user_limit"])
@@ -568,6 +571,7 @@ def packages_out_batch(
                 "valid_from": p.valid_from,
                 "valid_to": p.valid_to,
                 "usage_rules": rules,
+                "offer_decision": package_decision(p, assigned, [b.id for b in branches]),
                 "stock_total": p.stock_total,
                 "stock_left": p.stock_left,
                 "sold_count": sold_by_pkg.get(p.id, 0),
@@ -615,7 +619,7 @@ def payment_out(pay: Payment) -> dict:
     }
 
 
-def order_wallet_refundable(db: Session, order: Order, items=None, payments=None) -> bool:
+def order_wallet_refundable(db: Session, order: Order, items=None, payments=None, *, active_receipts=None) -> bool:
     if order.payment_status != "paid" or order.refund_status not in ("none", "rejected"):
         return False
     if items is None:
@@ -628,9 +632,11 @@ def order_wallet_refundable(db: Session, order: Order, items=None, payments=None
     if any(((db.get(models.Coupon, i.coupon_id).refund_policy or "anytime")
             if db.get(models.Coupon, i.coupon_id) else "anytime") != "anytime" for i in items):
         return False
-    if db.query(models.Redemption.id).filter(
-        models.Redemption.wallet_item_id.in_([i.id for i in items]),
-        models.Redemption.revoked_at.is_(None)).first():
+    if active_receipts is None:
+        active_receipts = db.query(models.Redemption.id).filter(
+            models.Redemption.wallet_item_id.in_([i.id for i in items]),
+            models.Redemption.revoked_at.is_(None)).first()
+    if active_receipts:
         return False
     if payments is None:
         payments = db.query(Payment).filter_by(order_id=order.id).order_by(Payment.id).all()

@@ -74,6 +74,10 @@ def test_coupon_details_support_owner_only_direct_redemption(sqlite_api):
         db.get(models.Coupon, coupon_id).status = "active"
     gift = client.post(f"/api/v3/wallet/items/{first['id']}/gift", headers=owner_headers)
     assert gift.status_code == 200, gift.text
+    pending = client.get("/api/v3/get-favorite-coupons-list?status=1", headers=owner_headers).json()
+    pending_item = next(row for row in pending["items"] if row["id"] == first["id"])
+    assert pending_item["gift_status"] == "pending" and pending_item["presentation_state"] == "ready"
+    assert details(owner_headers)["presentable_wallet_item"]["id"] == first["id"]
     accepted = client.post("/api/v3/wallet/gifts/accept",
                            json={"token": gift.json()["token"]}, headers=auth(other))
     assert accepted.status_code == 200, accepted.text

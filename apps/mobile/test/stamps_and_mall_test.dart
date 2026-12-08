@@ -154,6 +154,44 @@ class _FakeEngagementApi extends ApiClient {
       };
 }
 
+const longRewardTitle = '限量版咖啡禮盒與手工陶瓷濾杯套裝，可於指定分店換領';
+
+class _LongReward extends _FakeEngagementApi {
+  @override
+  Future<Map<String, dynamic>> pointsMall(
+      {String? category, String? q, String sort = 'recommended'}) async {
+    final data = await super.pointsMall();
+    (data['items'] as List).first['title'] = longRewardTitle;
+    return data;
+  }
+}
+
+class _ShortOne extends _FakeEngagementApi {
+  @override
+  Future<Map<String, dynamic>> pointsMall(
+          {String? category, String? q, String sort = 'recommended'}) async =>
+      {...await super.pointsMall(), 'balance': 1199};
+}
+
+class _Orders extends _FakeEngagementApi {
+  @override
+  Future<Map<String, dynamic>> redeemMallItem(int itemId) async =>
+      {'order': {'id': 51, 'item_id': itemId, 'redemption_code': 'QP-0051'}, 'balance': 4669};
+  @override
+  Future<Map<String, dynamic>> mallOrders() async => {'orders': [
+    for (final id in [52, 51]) {'id': id, 'title': '奶茶 $id', 'redemption_code': 'QP-00$id', 'points_spent': 1200},
+  ]};
+}
+
+class _ClaimedCard extends _FakeEngagementApi {
+  @override
+  Future<Map<String, dynamic>> stampCards() async => {
+    'in_progress': [], 'completed': [],
+    'claimed': [{'campaign_id': 11, 'status': 'claimed', 'title': '迎新禮',
+                 'target_stamps': 2, 'stamps_collected': 2, 'reward_title': '咖啡'}],
+  };
+}
+
 class _DeniedLocation extends GeolocatorPlatform {
   @override
   Future<LocationPermission> checkPermission() async =>
@@ -165,6 +203,78 @@ void main() {
     final original = GeolocatorPlatform.instance;
     GeolocatorPlatform.instance = _DeniedLocation();
     addTearDown(() => GeolocatorPlatform.instance = original);
+  });
+  testWidgets('320px 與兩倍字級時長標題使用單列並可打開', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 740);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!),
+        home: PointsMallScreen(api: _LongReward())));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(find.text(longRewardTitle).hitTestable(),
+        find.byType(CustomScrollView), const Offset(0, -220));
+    await tester.pumpAndSettle();
+    final grid = tester.widget<SliverGrid>(find.descendant(
+        of: find.byKey(const ValueKey('mall-results')),
+        matching: find.byType(SliverGrid)));
+    expect(
+        (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount,
+        1);
+    await tester.tap(find.text(longRewardTitle));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('立即兌換'));
+    await tester.pumpAndSettle();
+    expect(find.text('立即兌換').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mall detail disables redemption when short one point',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1100);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(home: PointsMallScreen(api: _ShortOne())));
+    await tester.pumpAndSettle();
+    final item = find.text('珍珠奶茶（大杯）');
+    await tester.ensureVisible(item);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, '尚差 1 分')).onPressed, isNull);
+  });
+  testWidgets('success receipt keeps the code and opens the exact order', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1100);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(home: PointsMallScreen(api: _Orders())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('珍珠奶茶（大杯）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, '立即兌換'));
+    await tester.pumpAndSettle();
+    expect(find.text('複製兌換碼'), findsOneWidget);
+    expect(find.textContaining('QP-0051'), findsOneWidget);
+    await tester.tap(find.text('查看這筆兌換'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mall-order-51')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mall-order-52')), findsNothing);
+  });
+
+  testWidgets('claimed stamp rewards do not prompt another claim', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: StampCardsScreen(api: _ClaimedCard())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('換領記錄'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('stamp-next-action-11')), findsOneWidget);
+    expect(find.text('已換領'), findsOneWidget);
+    expect(find.text('可換領'), findsNothing);
   });
   testWidgets('Home shows Q Point Mall & Stamps without merchant join/location',
       (tester) async {
@@ -221,6 +331,7 @@ void main() {
 
     expect(find.text('印花卡'), findsOneWidget);
     expect(find.text('進行中 (1)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('stamp-next-action-1')), findsOneWidget);
     expect(find.text('櫻花壽司屋'), findsOneWidget);
     expect(find.text('\$50 優惠券'), findsOneWidget);
   });
@@ -242,11 +353,12 @@ void main() {
     expect(find.text('HK\$120 / 位'), findsOneWidget);
     expect(find.text('HK\$130 / 位'), findsOneWidget);
     expect(find.byKey(const ValueKey('package-pk-allin-bar')), findsOneWidget);
-    expect(find.text('真實全包人均'), findsOneWidget);
+    expect(find.text('計及已知收費的人均金額'), findsOneWidget);
     expect(find.byKey(const ValueKey('package-pk-whatsapp-poll')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('package-pk-toggle-tea')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('全包約'), findsNWidgets(2));
+    expect(find.descendant(of: find.byType(PackageCompareSheet),
+        matching: find.textContaining('附加費待確認')), findsNWidgets(2));
   });
 
   testWidgets('ShopDetailScreen renders unified stamp card banner and inline packages',

@@ -268,3 +268,23 @@ def test_customer_cannot_issue_coupon(client):
             "valid_to": "2026-12-16T00:00:00", "total": 10}
     r = client.post("/api/v3/coupon-previewed", json=body, headers=h)
     assert r.status_code == 403
+
+
+def test_records_keep_missing_historical_labels_and_filter_by_holder(client):
+    headers = _register_and_login(client, "record-owner@example.com")
+    other = _register_and_login(client, "record-other@example.com")
+    with TestingSession.begin() as db:
+        user = db.query(models.User).filter_by(email="record-owner@example.com").one()
+        coupon = db.query(models.Coupon).first()
+        item = models.WalletItem(user_id=user.id, coupon_id=coupon.id, status=2)
+        db.add(item)
+        db.flush()
+        receipt = models.Redemption(wallet_item_id=item.id, coupon_id=999999, shop_id=999999,
+                                   scanned_by_vendor_id=coupon.vendor_id)
+        db.add(receipt)
+        db.flush()
+        receipt_id = receipt.id
+    url = "/api/v3/get-user-record-list"
+    row, = client.get(url, headers=headers).json()["records"]
+    assert row["id"] == receipt_id and row["coupon_name"] == row["shop_name"] == ""
+    assert client.get(url, headers=other).json()["records"] == []

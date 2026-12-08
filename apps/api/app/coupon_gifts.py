@@ -40,7 +40,7 @@ def link_ready(gift: models.CouponGift, now) -> bool:
 
 
 def can_gift(db: Session, item: models.WalletItem, coupon: models.Coupon,
-             shop: models.Shop, now) -> bool:
+             shop: models.Shop, now, *, has_history=None) -> bool:
     if not (item.status == 1 and item.source == "claim" and item.order_id is None
             and coupon and coupon.kind == "coupon" and coupon.package_id is None
             and coupon.sale_price in (None, 0) and not coupon.is_points_exchange
@@ -49,12 +49,14 @@ def can_gift(db: Session, item: models.WalletItem, coupon: models.Coupon,
         return False
     # A revoked redemption can put the voucher back in the unused state.
     # Keep all past usage and financial history with that customer.
+    if has_history is not None:
+        return not has_history
     return db.query(models.Redemption.id).filter_by(wallet_item_id=item.id).first() is None
 
 
-def wallet_gift_flags(db, item, coupon, shop, gift) -> dict:
+def wallet_gift_flags(db, item, coupon, shop, gift, *, has_history=None) -> dict:
     now = utcnow()
-    eligible = can_gift(db, item, coupon, shop, now)
+    eligible = can_gift(db, item, coupon, shop, now, has_history=has_history)
     return {
         "gift_eligible": eligible,
         "gift_status": ("sent" if gift and gift.recipient_wallet_item_id is not None

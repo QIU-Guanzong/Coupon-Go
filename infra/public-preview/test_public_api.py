@@ -197,7 +197,7 @@ class PublicPreviewTest(unittest.TestCase):
             self.assertEqual(self.client.post("/api/v3/qbot/chat", json={"message": "x" * 1201}).status_code, 422)
             self.assertEqual(self.client.post("/api/v3/qbot/chat", content=b"x" * 40001,
                                              headers={"content-type": "application/json"}).status_code, 413)
-            self.assertEqual(self.client.post("/api/v3/qbot/chat", data="hello").status_code, 415)
+            self.assertEqual(self.client.post("/api/v3/qbot/chat", content="hello").status_code, 415)
             self.assertEqual(self.client.post("/api/v3/qbot/chat?message=private", json=payload).status_code, 400)
             with sqlite3.connect(quota) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM budgets").fetchone()[0], 2)

@@ -1,6 +1,7 @@
 """Read-only Coupon GO assistant. Ground answers in public catalog data and user-supplied chat text."""
 import json
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_HALF_UP
@@ -16,6 +17,7 @@ from .. import config, models, qbot_providers
 from ..branch_catalog import coupon_applies_to_branch, package_applies_to_branch
 from ..database import get_db
 from ..deps import get_optional_user, points_balance
+from ..offer_decision import dining_decision
 from ..models_packages import Package
 from ..models_bargain import BargainCampaign
 from ..qbot_budget import admit
@@ -117,7 +119,7 @@ def catalog(db, question, comparison=None, *, search=None, places=None, offer=No
                 scopes.append(scope)
             rows = rows.filter(or_(*scopes))
         if kind == "package":
-            rows = rows.add_columns(p.person_count, p.refund_policy, p.usage_rules, p.original_price)
+            rows = rows.add_columns(p.person_count, p.refund_policy, p.usage_rules, p.original_price, p.valid_from, p.stock_left)
         elif kind == "coupon":
             rows = rows.add_columns(c.remaining, c.sale_price, c.min_spend)
         if search:
@@ -155,7 +157,14 @@ def catalog(db, question, comparison=None, *, search=None, places=None, offer=No
             matches = [col.contains(term, autoescape=True) for term in terms
                        for col in (name, name_en, shop.name)]
             rows = rows.order_by(case((or_(*matches), 0), else_=1))
-        for oid, title, english, shop_name, date, value, *details in rows.order_by(model.id).limit(8):
+        candidates = rows.order_by(model.id)
+        rank_by_total = kind == "package" and (search or comparison)
+        candidates = candidates.yield_per(64) if rank_by_total else candidates.limit(8)
+        for oid, title, english, shop_name, date, value, *details in candidates:
+            # Rows arrive by listed price. Required charges are non-negative,
+            # so later rows cannot improve on eight cheaper payable totals.
+            if rank_by_total and len(results) == 8 and value > Decimal(results[-1]["payable_hkd"]):
+                break
             record = dict(type=kind, id=oid, name=title[:120], name_en=(english or "")[:120],
                           shop=shop_name[:100], valid_to=date.date().isoformat())
             if kind == "coupon":
@@ -165,8 +174,22 @@ def catalog(db, question, comparison=None, *, search=None, places=None, offer=No
                               min_spend_hkd=str(minimum or Decimal("0.00")))
                 record["ends_at_hkt"] = date.replace(tzinfo=timezone.utc).astimezone(_HK).isoformat()
             elif kind == "package":
-                people, policy, raw_rules, original_price = details
+                people, policy, raw_rules, original_price, starts, stock = details
+                decision = dining_decision(raw_rules, value, original_price, people, starts, date, stock, now=now)
+                total = Decimal(str(decision["total_hkd"]))
+                if search:
+                    if any(getattr(options, field) and not decision[field]
+                           for field in ("today", "walk_in", "no_service")):
+                        continue
+                    if options.total is not None and total > options.total:
+                        continue
+                    if options.per_person is not None and total > options.per_person * people:
+                        continue
+                elif comparison and budget is not None and total > budget:
+                    continue
+                record["fees_confirmed"] = decision["fees_confirmed"]
                 record["price_hkd"] = str(value)
+                record["payable_hkd"] = f"{total:.2f}"
                 if original_price and original_price > value:
                     saving = original_price - value
                     record.update(listed_price_hkd=str(original_price), saving_hkd=str(saving),
@@ -174,7 +197,7 @@ def catalog(db, question, comparison=None, *, search=None, places=None, offer=No
                                       Decimal("0.1"), rounding=ROUND_HALF_UP)))
                 if people and people > 0:
                     record["person_count"] = people
-                    record["per_person_hkd"] = str((value / people).quantize(
+                    record["per_person_hkd"] = str((total / people).quantize(
                         Decimal("0.01"), rounding=ROUND_HALF_UP))
                 if policy in REFUND_POLICY_TEXT:
                     record["refund_policy"] = policy
@@ -187,8 +210,13 @@ def catalog(db, question, comparison=None, *, search=None, places=None, offer=No
             else:
                 record["floor_price_hkd"] = str(value)
             results.append(record)
+            if rank_by_total:
+                results.sort(key=lambda row: (Decimal(row["payable_hkd"]), row["id"]))
+                del results[8:]
 
-    if comparison or search:
+    if comparison or (search and search.kind == "package"):
+        return results
+    if search:
         return results
 
     def order(item):
@@ -217,6 +245,8 @@ def _offer_card(item, language):
     return dict(type=item["type"], id=item["id"], shop=item["shop"],
                 name=(item["name_en"] or item["name"]) if language == "en" else item["name"],
                 price_hkd=item.get("price_hkd", item.get("claim_price_hkd")),
+                **({"payable_hkd": item["payable_hkd"], "fees_confirmed": item["fees_confirmed"]}
+                   if "payable_hkd" in item else {}),
                 per_person_hkd=item.get("per_person_hkd"))
 
 
@@ -270,15 +300,20 @@ def comparison_answer(public, language, preview, search=None):
         if summary:
             lines.append(summary)
     if public:
-        lines.append("Lowest listed package price first." if en else "按目錄內整份套餐售價，由低至高排列。")
+        lines.append("Lowest known payable total first." if en else "按整份套餐已知實付金額，由低至高排列。")
     for item in public[:3]:
         name = (item["name_en"] or item["name"]) if en else item["name"]
         offers.append(_offer_card(item, language))
         price, average = item["price_hkd"], item["per_person_hkd"]
+        payable = item.get("payable_hkd", price)
         booking = item.get("need_booking")
         original = item.get("listed_price_hkd")
         saving = item.get("saving_hkd")
         pct = item.get("saving_pct")
+        if item.get("fees_confirmed") is False:
+            reserve_note = "Fees to confirm." if en else "附加費待確認。"
+        else:
+            reserve_note = ""
         if en:
             terms = {"anytime": "Refundable before use; automatic refund at expiry",
                      "expiry_only": "Automatic refund at expiry only",
@@ -286,14 +321,14 @@ def comparison_answer(public, language, preview, search=None):
             reserve = {True: "Booking required", False: "No booking required"}.get(booking, "Booking terms unlisted")
             refund = terms.get(item.get("refund_policy"), "Refund terms unlisted")
             saving_note = f" Listed original HK${original}; save HK${saving} ({pct}%)." if saving else ""
-            lines.append(f"{name} ({item['shop']}) · {item['person_count']} people, HK${price} total, "
-                         f"about HK${average} per person.{saving_note} {reserve}. {refund}.")
+            lines.append(f"{name} ({item['shop']}) · {item['person_count']} people, HK${price} listed, HK${payable} payable, "
+                         f"about HK${average} per person.{saving_note} {reserve}. {refund}. {reserve_note}".rstrip())
         else:
             reserve = {True: "須預約", False: "毋須預約"}.get(booking, "預約要求未列明")
             refund = REFUND_POLICY_TEXT.get(item.get("refund_policy"), "退款條款未列明")
             saving_note = f"標示原價 HK${original}，慳 HK${saving}（{pct}%）。" if saving else ""
             lines.append(f"{name}（{item['shop']}）· {item['person_count']} 人用，"
-                         f"全份 HK${price}，人均約 HK${average}。{saving_note}{reserve}。{refund}。")
+                         f"票面 HK${price}，已知實付 HK${payable}，人均約 HK${average}。{saving_note}{reserve}。{refund}。{reserve_note}")
     if len(offers) > 1:
         featured = [item for item in public[:3] if item.get("saving_pct")]
         if featured:
@@ -436,7 +471,20 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["vouc
     items = catalog(db, question.message, search=lookup, places=places)
     if lookup.kind == "coupon":
         return {**_flash_answer(items, question.language, preview, lookup), **context}
-    return {**comparison_answer(items, question.language, preview, lookup), **context}
+    answer = comparison_answer(items, question.language, preview, lookup)
+    if not items:
+        changes = []
+        if options.per_person is not None:
+            changes.append(("per_person", options.per_person + 50))
+        for field in ("today", "walk_in", "no_service"):
+            if getattr(options, field):
+                changes.append((field, False))
+        for field, value in changes:
+            relaxed = replace(lookup, context=options.model_copy(update={field: value}))
+            if catalog(db, question.message, search=relaxed, places=places):
+                answer["relax_one"] = field
+                break
+    return {**answer, **context}
 
 
 @router.post("/qbot/chat")

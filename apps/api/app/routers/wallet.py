@@ -1,19 +1,19 @@
 """Q Wallet, points, records, reviews."""
-from datetime import datetime, timezone
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from .. import config, errors, models, points, points_service, schemas
 from ..database import get_db
 from ..deps import get_current_user, points_balance, require_role
 from ..models_cashback import WithdrawalEvent
 from ..serializers import wallets_out_batch
-from ..shared import issue_wallet_item, paginate
+from ..shared import issue_wallet_item
 from ..timeutil import utcnow
 from .packages import sweep_expired_packages
-from .coupons import _refresh_expiry
+from .coupons import _refresh_expiry, expire_ordinary_wallet_items
 
 router = APIRouter()
 
@@ -29,24 +29,54 @@ def get_wallet(page: int = Query(1, ge=1),
                user: models.User = Depends(get_current_user),
                db: Session = Depends(get_db)):
     sweep_expired_packages(db, user_id=user.id)
-    items = (
-        db.query(models.WalletItem)
-        .options(joinedload(models.WalletItem.coupon))
-        .filter(models.WalletItem.user_id == user.id)
-        .all()
-    )
-    for item in items:
-        _refresh_expiry(db, item)
+    now = utcnow()
+    expire_ordinary_wallet_items(db, user.id, now)
+    w, c, o = models.WalletItem, models.Coupon, models.Order
+    sibling = aliased(w)
+    sibling_count = select(func.count(sibling.id)).where(
+        sibling.order_id == o.id).correlate(o).scalar_subquery()
+    mixed_order = select(sibling.id).where(
+        sibling.order_id == o.id, or_(sibling.user_id != w.user_id,
+        sibling.coupon_id != w.coupon_id, sibling.source != "purchase")
+    ).correlate(o, w).exists()
+    consistent = and_(o.payment_status == "paid", o.refund_status.in_(("none", "rejected")), o.quantity > 0,
+        or_(sibling_count == 1, sibling_count == o.quantity), ~mixed_order,
+        or_(and_(o.order_type == "coupon", c.kind != "package", o.package_id.is_(None), o.coupon_id == c.id),
+            and_(o.order_type == "package", c.kind == "package", o.coupon_id.is_(None), o.package_id == c.package_id,
+                 or_(o.package_coupon_id.is_(None), o.package_coupon_id == c.id))))
+    state = case(
+        (o.refund_status == "requested", "refund_pending"),
+        (o.refund_status == "refunded", "refunded"),
+        (w.status == 2, "used"), (w.status == 3, "expired"),
+        (or_(w.status != 1, c.id.is_(None), models.Shop.id.is_(None), c.valid_to.is_(None),
+             c.valid_from.is_(None), w.refund_hold_previous_status.is_not(None),
+             and_(w.order_id.is_not(None), w.source != "purchase"), and_(w.source == "purchase",
+             or_(o.id.is_(None), consistent.is_not(True)))), "needs_review"),
+        (c.valid_to <= now, "expired"), (c.valid_from > now, "not_started"),
+        (or_(c.status.in_(("active", "sold_out")), and_(w.source == "purchase",
+             c.status.in_(("paused", "scheduled", "pending_review", "draft")))), "ready"),
+        else_="needs_review")
+    query = (db.query(w, state.label("presentation_state"))
+             .outerjoin(c, c.id == w.coupon_id).outerjoin(models.Shop, models.Shop.id == c.shop_id)
+             .outerjoin(o, and_(o.id == w.order_id, o.user_id == w.user_id))
+             .filter(w.user_id == user.id))
     if status in (1, 2, 3):
-        items = [i for i in items if i.status == status]
-    items.sort(key=lambda i: (
-        i.coupon.valid_to if sortby == "expiry" else i.claimed_at, i.id
-    ))
-    out = paginate(items, page, page_size)
+        query = query.filter(w.status == status)
+    # Start of the HK day 15 days from today (exclusive).
+    cutoff = (now + timedelta(hours=8)).replace(hour=0, minute=0, second=0, microsecond=0
+               ) + timedelta(days=15, hours=-8)
+    total, expiring = query.with_entities(func.count(w.id), func.count(case(
+        (and_(state == "ready", c.valid_to < cutoff), 1)))).one()
+    ordering = [case((state == "ready", 0), else_=1), c.valid_to.asc().nullslast()] if sortby == "expiry" else [w.claimed_at]
+    rows = query.order_by(*ordering, w.id).offset((page - 1) * page_size).limit(page_size).all()
+    items = [item for item, _ in rows]
     gifts = {gift.sender_wallet_item_id: gift for gift in db.query(models.CouponGift)
-             .filter(models.CouponGift.sender_wallet_item_id.in_(
-                 item.id for item in out["items"])).all()} if out["items"] else {}
-    return {**out, "items": wallets_out_batch(db, out["items"], gifts)}
+             .filter(models.CouponGift.sender_wallet_item_id.in_([w.id for w in items])).all()} if items else {}
+    payload = wallets_out_batch(db, items, gifts)
+    for dto, (_, presentation) in zip(payload, rows):
+        dto["presentation_state"] = presentation
+    return {"current_page": page, "total_pages": max(1, (total + page_size - 1) // page_size),
+            "total": total, "expiring_count": expiring, "items": payload}
 
 
 @router.get("/wallet/revision")
@@ -92,19 +122,16 @@ def wallet_item_status(item_id: int, redemption_id: int | None = None, user: mod
 @router.get("/get-user-record-list")
 def get_records(user: models.User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
-    reds = (db.query(models.Redemption)
-            .join(models.WalletItem, models.Redemption.wallet_item_id == models.WalletItem.id)
+    r, c, shop = models.Redemption, models.Coupon, models.Shop
+    rows = (db.query(r, c.coupon_name, shop.name)
+            .join(models.WalletItem, r.wallet_item_id == models.WalletItem.id)
+            .outerjoin(c, and_(c.id == r.coupon_id, c.shop_id == r.shop_id))
+            .outerjoin(shop, shop.id == r.shop_id)
             .filter(models.WalletItem.user_id == user.id)
-            .order_by(models.Redemption.scanned_at.desc()).all())
-    out = []
-    for r in reds:
-        c = db.query(models.Coupon).filter(models.Coupon.id == r.coupon_id).first()
-        s = db.query(models.Shop).filter(models.Shop.id == r.shop_id).first()
-        out.append({"id": r.id, "coupon_name": c.coupon_name if c else "",
-                    "shop_name": s.name if s else "",
-                    "scanned_at": r.scanned_at, "revoked_at": r.revoked_at,
-                    "revoked": r.revoked_at is not None})
-    return {"records": out}
+            .order_by(r.scanned_at.desc(), r.id.desc()))
+    return {"records": [{"id": row.id, "coupon_name": coupon_name or "", "shop_name": shop_name or "",
+                         "scanned_at": row.scanned_at, "revoked_at": row.revoked_at,
+                         "revoked": row.revoked_at is not None} for row, coupon_name, shop_name in rows]}
 
 
 @router.get("/points", response_model=schemas.PointsOut)

@@ -75,12 +75,20 @@ def test_qpoint_mall_browse_search_and_atomic_redeem(client_and_db):
     tea_item = food.json()["items"][0]
     assert tea_item["points_cost"] == 1200
 
+    # Reserve the final unit, then retry against the depleted stock.
+    from app.models_engagement import MallItem
+    with client_and_db[2].begin() as db:
+        db.get(MallItem, tea_item["id"]).stock_left = 1
     # Redeem affordable item -> balance & stock decrement, order created
     res = client.post(f"/api/v3/points/mall/{tea_item['id']}/redeem", headers=headers)
     assert res.status_code == 200
     body = res.json()
     assert body["order"]["points_spent"] == 1200
     assert body["order"]["redemption_code"].startswith("QP-")
+
+    retry = client.post(f"/api/v3/points/mall/{tea_item['id']}/redeem", headers=headers)
+    assert retry.status_code == 400 and "已換罄" in retry.text
+    assert client.get("/api/v3/points/mall", headers=headers).json()["balance"] == body["balance"]
 
     # Subsequent expensive item fails with insufficient points
     expensive = next(
@@ -259,3 +267,22 @@ def test_seed_mvp_demo_persona_populates_realistic_user_state(client_and_db):
     assert pts["balance"] == 5869
     mall_orders = client.get("/api/v3/points/mall/orders", headers=headers).json()["orders"]
     assert len(mall_orders) == 1
+
+
+def test_non_coupon_claim_moves_to_claimed_without_wallet_promise(client_and_db):
+    from app.models_engagement import StampCampaign
+    client, headers, sessions = client_and_db
+    url = "/api/v3/stamps/cards"
+    card = client.get(url, headers=headers).json()["in_progress"][0]
+    cid = card["campaign_id"]
+    with sessions.begin() as db:
+        db.get(StampCampaign, cid).reward_coupon_id = None
+    for _ in range(card["target_stamps"] - card["stamps_collected"]):
+        assert client.post(f"{url}/{cid}/earn", headers=headers).status_code == 200
+    assert cid in [r["campaign_id"] for r in client.get(url, headers=headers).json()["completed"]]
+    result = client.post(f"{url}/{cid}/claim-reward", headers=headers).json()
+    assert result["wallet_item_id"] is None and card["reward_title"] in result["message"]
+    assert "Wallet" not in result["message"]
+    groups = client.get(url, headers=headers).json()
+    assert cid in [r["campaign_id"] for r in groups["claimed"]]
+    assert cid not in [r["campaign_id"] for r in groups["completed"]]

@@ -2,6 +2,35 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
+class MerchantWorkspaceTheme extends StatelessWidget {
+  const MerchantWorkspaceTheme({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.fromSeed(
+      seedColor: CgColors.vendorGold,
+      primary: const Color(0xffe2c491),
+      brightness: Brightness.dark,
+      surface: const Color(0xff251f19),
+    );
+    return Theme(
+        data: ThemeData(
+          useMaterial3: true,
+          colorScheme: colors,
+          scaffoldBackgroundColor: const Color(0xff191613),
+          appBarTheme: AppBarTheme(
+              backgroundColor: colors.surface,
+              foregroundColor: colors.onSurface),
+          fontFamilyFallback: const [
+            'Coupon UI Fallback',
+            'Coupon UI Supplemental'
+          ],
+        ),
+        child: child);
+  }
+}
+
 /// Shared merchant presentation; callers keep ownership of business states.
 class MerchantStatusPill extends StatelessWidget {
   const MerchantStatusPill({

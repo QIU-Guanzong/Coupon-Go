@@ -72,6 +72,9 @@ Money = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 
 
 class ShoppingContext(BaseModel):
+    today: bool = False
+    walk_in: bool = False
+    no_service: bool = False
     package: bool = False
     district: str | None = Field(default=None, max_length=32)
     people: int | None = Field(default=None, ge=1, le=99)
@@ -117,6 +120,10 @@ def _last(pattern, message):
 
 def _updates(message, previous):
     changes = {}
+    for field, pattern in (("today", r"今日可用|available today"), ("walk_in", r"免預約|walk-in"),
+                           ("no_service", r"免加一|no service fee")):
+        if re.search(pattern, message, re.I):
+            changes[field] = True
     district = named_place(message)
     if district or _NO_DISTRICT.search(message):
         changes["district"] = district[0] if district and not _NO_DISTRICT.search(message) else None

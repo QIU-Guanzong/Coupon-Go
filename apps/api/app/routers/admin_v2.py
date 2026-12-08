@@ -977,7 +977,8 @@ def _discrepancy_out(d: ReconciliationDiscrepancy) -> dict:
 
 
 def _report_out(db: Session, rep: ReconciliationReport,
-                with_items: bool = False) -> dict:
+                with_items: bool = False, *, status: str | None = None,
+                redemption_id: int | None = None) -> dict:
     shop = db.query(models.Shop).filter(models.Shop.id == rep.shop_id).first()
     out = {
         "id": rep.id, "shop_id": rep.shop_id,
@@ -991,11 +992,13 @@ def _report_out(db: Session, rep: ReconciliationReport,
         "updated_at": rep.updated_at,
     }
     if with_items:
-        out["discrepancies"] = [
-            _discrepancy_out(d) for d in
-            db.query(ReconciliationDiscrepancy)
-            .filter(ReconciliationDiscrepancy.report_id == rep.id)
-            .order_by(ReconciliationDiscrepancy.id).all()]
+        rows = db.query(ReconciliationDiscrepancy).filter_by(report_id=rep.id)
+        if status:
+            rows = rows.filter_by(status=status)
+        if redemption_id is not None:
+            rows = rows.filter_by(redemption_id=redemption_id)
+        out["discrepancies"] = [_discrepancy_out(d) for d in
+                                rows.order_by(ReconciliationDiscrepancy.id)]
     return out
 
 
@@ -1153,22 +1156,24 @@ def list_reconciliation_reports(
         q = q.filter(ReconciliationReport.shop_id == shop_id)
     if period:
         q = q.filter(ReconciliationReport.period == period)
-    out = paginate([_report_out(db, r) for r in q.all()], page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "reports": out["items"]}
+    size = 20
+    total = q.order_by(None).count()
+    rows = q.offset((page - 1) * size).limit(size)
+    return {"current_page": page, "total_pages": max(1, (total + size - 1) // size),
+            "total": total, "reports": [_report_out(db, row) for row in rows]}
 
 
 @router.get("/admin/reconciliation/reports/{report_id}")
 def get_reconciliation_report(
-        report_id: int,
+        report_id: int, status: str | None = Query(None, pattern="^(open|resolved)$"),
+        redemption_id: int | None = Query(None, ge=1),
         user: models.User = Depends(require_perm("reconciliation.read")),
         db: Session = Depends(get_db)):
     rep = db.query(ReconciliationReport).filter(
         ReconciliationReport.id == report_id).first()
     if rep is None:
         raise HTTPException(status_code=404, detail="找不到此對賬報告")
-    return {"report": _report_out(db, rep, with_items=True)}
+    return {"report": _report_out(db, rep, with_items=True, status=status, redemption_id=redemption_id)}
 
 
 @router.post("/admin/reconciliation/discrepancies/{discrepancy_id}/resolve")
@@ -1739,7 +1744,8 @@ def list_shop_members(shop_id: int,
                     "invited_by": m.invited_by,
                     "invited_at": m.invited_at,
                     "created_at": m.created_at})
-    return {"shop_id": shop.id, "shop_name": shop.name, "members": out}
+    return {"shop_id": shop.id, "shop_name": shop.name, "members": out,
+            "can_manage_members": user.role == "admin" or shop.vendor_id == user.id}
 
 
 @router.post("/admin/shops/{shop_id}/members", status_code=201)
@@ -1931,21 +1937,19 @@ def remove_shop_member(shop_id: int, member_user_id: int,
 
 # ---------- review dispute resolution (v1 left disputes unresolved) ----------
 @router.get("/admin/reviews/disputes")
-def list_review_disputes(page: int = Query(1, ge=1),
+def list_review_disputes(page: int = Query(1, ge=1), review_id: int | None = Query(None, ge=1),
                          user: models.User = Depends(
                              require_perm("reviews.disputes.read")),
                          db: Session = Depends(get_db)):
-    rows = (db.query(Review).filter(Review.status == "disputed")
-            .order_by(Review.created_at.desc(), Review.id.desc()).all())
-    items = []
-    for r in rows:
-        out = review_out(db, r)
-        out["dispute_reason"] = r.dispute_reason or ""
-        items.append(out)
-    out = paginate(items, page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "reviews": out["items"]}
+    query = db.query(Review).filter(Review.status == "disputed")
+    if review_id is not None:
+        query = query.filter(Review.id == review_id)
+    total = query.count()
+    size = 20
+    rows = query.order_by(Review.created_at.desc(), Review.id.desc()).offset((page - 1) * size).limit(size)
+    items = [{**review_out(db, row), "dispute_reason": row.dispute_reason or ""} for row in rows]
+    return {"current_page": page, "total_pages": max(1, (total + size - 1) // size),
+            "total": total, "reviews": items}
 
 
 @router.post("/reviews/{review_id}/resolve")

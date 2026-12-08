@@ -245,3 +245,20 @@ def test_six_guests_and_flash_expiry_still_use_catalogue():
 ])
 def test_refund_questions_are_not_treated_as_code_expiry(message):
     assert qbot.local_request(qbot.Question(message=message)) is None
+
+
+def test_qbot_applies_required_charges_before_budget_limit(offers):
+    import json
+    for ident, price, original, rules in [
+        (2, 64, 88, {"includes": ["免收加一"], "need_booking": False}),
+        (1, 138, 188, {"excludes": ["按原價加一"]}),
+    ]:
+        package = offers.get(Package, ident)
+        package.package_price, package.original_price, package.person_count = price, original, 1
+        package.usage_rules = json.dumps(rules)
+    offers.flush()
+    result = ask(offers, "比較旺角1人火鍋套餐，人均 HK$150")
+    assert 1 not in [o["id"] for o in result["offers"]]
+    assert next(o for o in result["offers"] if o["id"] == 2)["per_person_hkd"] == "64.00"
+    rich = ask(offers, "比較旺角1人火鍋套餐，人均 HK$160")
+    assert next(o for o in rich["offers"] if o["id"] == 1)["per_person_hkd"] == "156.80"

@@ -30,11 +30,23 @@ router = APIRouter()
 from ..timeutil import utcnow as _now
 
 
+def expire_ordinary_wallet_items(db, user_id, now):
+    expired = select(models.Coupon.id).where(models.Coupon.kind != "package",
+                                             models.Coupon.valid_to <= now)
+    db.query(models.WalletItem).filter(
+        models.WalletItem.user_id == user_id, models.WalletItem.status == 1,
+        models.WalletItem.coupon_id.in_(expired),
+    ).update({"status": 3, "code": "", "qr_expires_at": None}, synchronize_session=False)
+    db.commit()
+
+
 def _refresh_expiry(db: Session, item: models.WalletItem):
-    if item.status == 1 and item.coupon.valid_to <= _now():
+    if item.status == 1 and item.coupon and item.coupon.valid_to <= _now():
         # Do not overwrite a redemption committed while this wallet was loading.
         db.query(models.WalletItem).filter(
-            models.WalletItem.id == item.id, models.WalletItem.status == 1
+            models.WalletItem.id == item.id, models.WalletItem.user_id == item.user_id,
+            models.WalletItem.status == 1, models.WalletItem.coupon_id.in_(
+                select(models.Coupon.id).where(models.Coupon.valid_to <= _now())),
         ).update({"status": 3, "code": "", "qr_expires_at": None}, synchronize_session=False)
         db.commit()
         db.refresh(item)
@@ -148,6 +160,8 @@ def generate_qr(wallet_item_id: int, user: models.User = Depends(get_current_use
     _refresh_expiry(db, item)
     if item.status != 1:
         raise errors.coupon_not_usable()
+    if item.coupon is None:
+        raise errors.coupon_not_found()
     ensure_paid_voucher(db, item)
     ensure_redeemable(item.coupon, purchased_order=item.source == "purchase")
     # Line A anti-screenshot: a fresh code is generated on EVERY present,

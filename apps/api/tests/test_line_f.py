@@ -510,6 +510,9 @@ def test_shop_members(client):
                       headers=h).status_code == 200
     assert client.get("/api/v3/merchant/shops/2/settlements",
                       headers=h).status_code == 403
+    members_path = "/api/v3/admin/shops/1/members"
+    assert client.get(members_path, headers=h).json()["can_manage_members"] is False
+    assert client.get(members_path, headers=vh).json()["can_manage_members"] is True
     # duplicate add rejected; owner removes the member
     r = client.post("/api/v3/admin/shops/1/members",
                     json={"user_id": uid}, headers=vh)
@@ -559,3 +562,24 @@ def test_review_image_upload(client):
         headers=uh)
     assert r.status_code == 200, r.text
     assert r.json()["review"]["images"] == paths
+
+
+def test_dispute_search_reaches_beyond_first_fifty(client):
+    from app.models_line_b import Review
+
+    with TestingSession.begin() as db:
+        rows = [Review(user_id=1, shop_id=1, redemption_id=100000+i, wallet_item_id=1,
+                       taste=3, ambience=3, service=3, overall=3, status="disputed")
+                for i in range(51)]
+        db.add_all(rows)
+        db.flush()
+        oldest = rows[0].id
+    path = "/api/v3/admin/reviews/disputes"
+    headers = _support_headers(client)
+    first = client.get(path, headers=headers).json()
+    assert oldest not in [r["id"] for r in first["reviews"]]
+    assert first["total_pages"] >= 3
+    matched = client.get(path, params={"review_id": oldest}, headers=headers).json()
+    assert matched["total"] == matched["total_pages"] == 1
+    assert [r["id"] for r in matched["reviews"]] == [oldest]
+    assert client.get(path, params={"page": 2, "review_id": oldest}, headers=headers).json()["reviews"] == []

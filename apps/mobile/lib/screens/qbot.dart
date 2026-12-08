@@ -5,6 +5,7 @@ import '../api_client.dart';
 import '../discovery_location.dart';
 import '../language.dart';
 import '../models.dart';
+import '../offer_decision.dart';
 import '../qbot_offers.dart';
 import '../share_links.dart';
 import '../widgets/widgets.dart';
@@ -236,6 +237,8 @@ class _QBotScreenState extends State<QBotScreen> {
   bool _failedComparison = false;
   bool _allowedForThisVisit = false;
   int _conversation = 0;
+  Set<MealFilter> _mealFilters = {};
+  String? _relaxOne;
   String? _ctxDistrict;
   int? _ctxPeople;
   String? _ctxBudget;
@@ -277,23 +280,28 @@ class _QBotScreenState extends State<QBotScreen> {
     if (_sending) return;
     final t = context.tr;
     final parts = <String>[
+      if (_mealFilters.isNotEmpty) t('比較套餐', 'Compare packages'),
+      for (final field in _mealFilters) t(field.zh, field.en),
       if (_ctxDistrict != null) _ctxDistrict!,
       if (_ctxSlot != null) _ctxSlot!,
       if (_ctxPeople != null) t('$_ctxPeople 位', '$_ctxPeople people'),
       if (_ctxBudget != null)
-        t('預算 HK\$$_ctxBudget 以內', 'within HK\$$_ctxBudget'),
+        t('每人預算 HK\$$_ctxBudget', 'per person HK\$$_ctxBudget'),
       if (_ctxCuisine != null && _packagePreferences.containsKey(_ctxCuisine))
         t(_packagePreferences[_ctxCuisine]!.$1,
             _packagePreferences[_ctxCuisine]!.$2),
     ];
     if (parts.isEmpty) return;
     _shoppingContext = {
+      'today': _mealFilters.contains(MealFilter.today),
+      'walk_in': _mealFilters.contains(MealFilter.walkIn),
+      'no_service': _mealFilters.contains(MealFilter.noService),
       if (_ctxDistrict != null) 'district': _ctxDistrict,
       if (_ctxPeople != null) 'people': _ctxPeople,
       if (_ctxBudget != null) 'per_person': _ctxBudget,
       if (_ctxCuisine != null) 'preference': _ctxCuisine,
       if (_ctxSlot != null) 'slot': _ctxSlot,
-      if (_ctxPeople != null || _ctxBudget != null || _ctxCuisine != null)
+      if (_mealFilters.isNotEmpty || _ctxPeople != null || _ctxBudget != null || _ctxCuisine != null)
         'package': true,
     };
     final query = t('${parts.join(" · ")} 有咩精選優惠？',
@@ -427,16 +435,40 @@ class _QBotScreenState extends State<QBotScreen> {
     );
   }
 
-  void _relaxBudgetAndSearch() {
-    final current = int.tryParse(_ctxBudget ?? '');
-    if (current == null) return;
-    setState(() => _ctxBudget = '${current + 50}');
-    _runPlannerQuery();
+  void _relaxAndSearch() {
+    final previous = _shoppingContext;
+    final key = _relaxOne;
+    if (previous == null || key == null) return;
+    final next = Map<String, dynamic>.of(previous);
+    final field = _relaxField;
+    if (field != null) {
+      next[key] = false;
+    } else if (key == 'per_person') {
+      final current = double.tryParse('${previous[key]}');
+      if (current == null) return;
+      next[key] = (current + 50).toStringAsFixed(2);
+    } else {
+      return;
+    }
+    setState(() {
+      _shoppingContext = next;
+      if (field != null) _mealFilters = {..._mealFilters}..remove(field);
+      if (key == 'per_person') _ctxBudget = next[key].toString();
+    });
+    _ask(context.tr('再比較套餐', 'More options for packages'),
+        localLookup: true, position: _activePosition);
   }
+
+  MealFilter? get _relaxField => switch (_relaxOne) {
+    'today' => MealFilter.today, 'walk_in' => MealFilter.walkIn,
+    'no_service' => MealFilter.noService, _ => null,
+  };
 
   Widget _plannerCapsulesBar() {
     final t = context.tr;
-    final hasAny = _ctxDistrict != null ||
+    final canRelax = _latestLookup?.empty == true && _shoppingContext != null &&
+        (_relaxField != null || _relaxOne == 'per_person');
+    final hasAny = canRelax || _mealFilters.isNotEmpty || _ctxDistrict != null ||
         _ctxPeople != null ||
         _ctxBudget != null ||
         _ctxCuisine != null ||
@@ -447,7 +479,7 @@ class _QBotScreenState extends State<QBotScreen> {
       _ctxBudget,
       _ctxCuisine,
       _ctxSlot,
-    ].where((v) => v != null).length;
+    ].where((v) => v != null).length + _mealFilters.length;
     return Container(
       key: const ValueKey('qbot-intent-mixer'),
       width: double.infinity,
@@ -596,6 +628,8 @@ class _QBotScreenState extends State<QBotScreen> {
                             onSelected: (v) => _ctxSlot = v,
                           ),
                 ),
+                MealFilterChips(_mealFilters, (f) =>
+                  setState(() => _mealFilters = toggleMealFilter(_mealFilters, f)), withBudget: false),
                 if (hasAny) ...[
                   const SizedBox(width: 8),
                   InkWell(
@@ -608,6 +642,7 @@ class _QBotScreenState extends State<QBotScreen> {
                               _ctxBudget = null;
                               _ctxCuisine = null;
                               _ctxSlot = null;
+                              _mealFilters = {};
                             }),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -636,28 +671,24 @@ class _QBotScreenState extends State<QBotScreen> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: CgColors.warmBorder),
               ),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      t('已鎖定 $activeCount 項篩選 · 改動單項自動保留其餘條件',
-                          '$activeCount filters active · Keeps other filters'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: CgColors.textSecondary,
-                      ),
-                    ),
+                  Text(
+                    activeCount == 0 ? t('暫無符合條件的套餐', 'No matching packages')
+                        : t('已選 $activeCount 項條件', '$activeCount filters selected'),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
+                        color: CgColors.textSecondary),
                   ),
-                  const SizedBox(width: 8),
-                  if (_latestLookup?.empty == true && _ctxBudget != null)
+                  if (canRelax)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(999),
-                        onTap: _sending ? null : _relaxBudgetAndSearch,
+                        key: const ValueKey('offer-relax-one'),
+                        onTap: _sending ? null : _relaxAndSearch,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
@@ -666,7 +697,7 @@ class _QBotScreenState extends State<QBotScreen> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            t('放寬 +\$50', '+HK\$50'),
+                            _relaxField == null ? t('放寬 +\$50', '+HK\$50') : t('放寬${_relaxField!.zh}', 'Remove ${_relaxField!.en}'),
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -999,6 +1030,7 @@ class _QBotScreenState extends State<QBotScreen> {
               if (row['shop_id'] is int && row['shop_name'] is String)
                 Shop.fromJson(row),
         ];
+        _relaxOne = data['relax_one'] as String?;
         final kind = data['result_kind'];
         final needsLocation = data['needs_location'] == true;
         if (kind == 'package' || kind == 'nearby' || needsLocation) {
@@ -1131,14 +1163,15 @@ class _QBotScreenState extends State<QBotScreen> {
     };
     final price = offer.price;
     final each = offer.perPerson;
+    final feeNote = offer.feesConfirmed == false ? context.tr(' · 附加費待確認', ' · Fees to confirm') : '';
     final cost = price == null
         ? null
         : price == 0 && offer.kind == QBotOfferKind.coupon
             ? context.tr('免費領取', 'Free to claim')
             : each == null
                 ? formatHkd(price)
-                : context.tr('${formatHkd(price)} · 人均約 ${formatHkd(each)}',
-                    '${formatHkd(price)} · about ${formatHkd(each)} per person');
+                : context.tr('${formatHkd(price)} · 人均約 ${formatHkd(each)}$feeNote',
+                    '${formatHkd(price)} · about ${formatHkd(each)} per person$feeNote');
     return Card(
       margin: const EdgeInsets.only(top: 8),
       elevation: 0,
@@ -1329,6 +1362,7 @@ class _QBotScreenState extends State<QBotScreen> {
                         _ctxBudget = null;
                         _ctxCuisine = null;
                         _ctxSlot = null;
+                        _mealFilters = {};
                         _sending = false;
                         _failed = false;
                         _failedComparison = false;
@@ -1599,7 +1633,7 @@ class _QBotScreenState extends State<QBotScreen> {
                                                       if (o.shop.isNotEmpty)
                                                         o.shop,
                                                       if (o.price != null)
-                                                        'HK\$${o.price!.toStringAsFixed(0)}',
+                                                        'HK\$${o.price!.toStringAsFixed(2)}',
                                                     ].join(' · ');
                                                     buf.writeln(details.isEmpty
                                                         ? '• ${o.name}'
@@ -1920,9 +1954,9 @@ class _DiningPollSheetState extends State<_DiningPollSheet> {
 
   String _formatOfferLine(int rank, QBotOffer o) {
     final priceLabel = o.price != null
-        ? 'HK\$${o.price!.toStringAsFixed(0)}'
+        ? 'HK\$${o.price!.toStringAsFixed(2)}'
         : (o.perPerson != null
-            ? '人均 HK\$${o.perPerson!.toStringAsFixed(0)}'
+            ? '人均 HK\$${o.perPerson!.toStringAsFixed(2)}'
             : '');
     final details = [
       if (o.shop.isNotEmpty) o.shop,
@@ -2102,9 +2136,9 @@ class _DiningPollSheetState extends State<_DiningPollSheet> {
                                       [
                                         if (o.shop.isNotEmpty) o.shop,
                                         if (o.price != null)
-                                          'HK\$${o.price!.toStringAsFixed(0)}'
+                                          'HK\$${o.price!.toStringAsFixed(2)}'
                                         else if (o.perPerson != null)
-                                          '人均 HK\$${o.perPerson!.toStringAsFixed(0)}',
+                                          '人均 HK\$${o.perPerson!.toStringAsFixed(2)}',
                                       ].join(' · '),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,

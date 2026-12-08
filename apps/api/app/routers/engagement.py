@@ -211,11 +211,14 @@ def list_stamp_cards(
 
     in_progress = []
     completed = []
+    claimed = []
     discover = []
     for campaign, shop in rows:
         card = cards_by_campaign.get(campaign.id)
         dto = _stamp_card_out(campaign, shop, card, now)
-        if card and card.status in ("completed", "claimed"):
+        if card and card.status == "claimed":
+            claimed.append(dto)
+        elif card and card.status == "completed":
             completed.append(dto)
         else:
             in_progress.append(dto)
@@ -224,6 +227,7 @@ def list_stamp_cards(
     return {
         "in_progress": in_progress,
         "completed": completed,
+        "claimed": claimed,
         "discover": discover,
     }
 
@@ -369,7 +373,7 @@ def claim_stamp_reward(
     db.commit()
     db.refresh(card)
     return {
-        "message": "換領成功，已存入 Q Wallet",
+        "message": "換領成功，已存入 Q Wallet" if wallet_item_id else f"已換領{campaign.reward_title}",
         "wallet_item_id": wallet_item_id,
         "card": _stamp_card_out(campaign, shop, card, now),
     }

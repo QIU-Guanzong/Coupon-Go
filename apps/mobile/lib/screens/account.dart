@@ -16,7 +16,7 @@ import '../widgets/widgets.dart';
 import '../widgets/wallet_updates.dart';
 import 'cashback.dart';
 import 'coupon_gift.dart';
-import 'customer.dart' show CouponDetailScreen, ShopDetailScreen;
+import 'customer.dart' show CouponDetailScreen, ShopDetailScreen, couponBranchScopeText;
 import 'reviews_admin.dart';
 import 'merchant_staff.dart';
 
@@ -66,6 +66,7 @@ class WalletScreen extends StatefulWidget {
 
 class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletScreen> {
   int? _balance, _expiring, _expiryDays, _orderCount, _refundCount, _availableCount, _usedCount;
+  int? _expiringCoupons;
   String? _name;
   List<Map<String, dynamic>>? _transactions;
   double? _cashbackWithdrawable, _cashbackPending;
@@ -101,6 +102,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     setState(() {
       _balance = _expiring =
           _expiryDays = _orderCount = _refundCount = _availableCount = _usedCount = null;
+      _expiringCoupons = null;
       _name = null;
       _transactions = null;
       _cashbackPending = _cashbackWithdrawable = null;
@@ -296,6 +298,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
         _pages = pages;
         _loading = false;
         if (status == 1) {
+          _expiringCoupons = wallet['expiring_count'] as int?;
           _availableCount = wallet['total'] as int? ?? (pages == 1 ? _items.length : null);
         }
       });
@@ -437,6 +440,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     if (item.refundStatus == 'requested') {
       return context.tr('退款處理中', 'Refund in progress');
     }
+    if (item.presentationState == 'not_started') return context.tr('尚未開始', 'Not started');
+    if (item.presentationState == 'needs_review') return context.tr('券資料待核對', 'Voucher details need review');
     if (item.status == 2) return context.tr('已使用', 'Used');
     final base = item.status == 1 ? context.tr('未使用', 'Unused') : context.tr('已失效', 'Expired');
     return item.refundStatus == 'rejected'
@@ -507,11 +512,10 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
   Widget _couponTile(BuildContext context, WalletItem item) {
     final canGift = couponGiftAvailable && item.status == 1 &&
         (item.giftEligible || item.giftStatus == 'pending');
-    final validTo = widget.showForUse ? item.validTo?.toLocal() : null;
-    final canShow = !item.orderNeedsReview &&
-        !const {'requested', 'refunded'}.contains(item.refundStatus);
+    final validTo = widget.showForUse ? item.validTo?.toUtc().add(const Duration(hours: 8)) : null;
+    final canShow = item.canPresent;
     final activeTicket = item.status == 1;
-    final daysLeft = validTo?.difference(DateTime.now()).inDays;
+    final daysLeft = hongKongDaysLeft(item.validTo);
     final expiringSoon =
         activeTicket && daysLeft != null && daysLeft >= 0 && daysLeft <= 14;
     Future<void> openQr() async {
@@ -604,7 +608,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
           '${item.shopName} · ${_couponStatus(context, item)}'
           '${item.giftStatus == 'pending' ? ' · ${context.tr('待好友領取', 'Gift pending')}' : ''}'
           '${item.orderNeedsReview ? ' · ${context.tr('券資料待核對', 'Voucher details need review')}' : item.isPackage ? ' · ${context.tr('套餐券', 'Package vouchers')} ×${item.quantity}' : ''}'
-          '${validTo == null ? '' : '\n${context.tr('有效期至', 'Valid until')} ${formatDateYmd(validTo)}'}',
+          '${validTo == null ? '' : '\n${context.tr('有效期至', 'Valid until')} ${validTo.toIso8601String().split('T').first}'}',
           style: const TextStyle(
               color: CgColors.textSecondary, fontSize: 12.5, height: 1.35),
         ),
@@ -663,57 +667,50 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                 )
               : null,
     );
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      clipBehavior: Clip.antiAlias,
-      elevation: 0,
-      color: CgColors.warmSurface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: activeTicket
-              ? (item.isPackage
-                  ? const Color(0xFFF0D9B5)
-                  : CgColors.warmBorder)
-              : const Color(0xFFE6E6E6),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: ClipPath(
+        clipper: const CgTicketClipper(horizontalStubWidth: 100, notchRadius: 7),
+        child: CustomPaint(
+          foregroundPainter: const CgTicketBorderPainter(horizontalStubWidth: 100, notchRadius: 7),
+          child: Material(color: CgColors.warmSurface, child: Column(children: [
+            tile,
+            Wrap(alignment: WrapAlignment.end, children: [
+              if (activeTicket && !item.isPackage)
+                TextButton(key: ValueKey('wallet-branches-${item.id}'),
+                  onPressed: () => _branches(item),
+                  child: Text(context.tr('適用分店', 'Valid branches'))),
+              if (canGift)
+                TextButton.icon(key: ValueKey('wallet-gift-${item.id}'),
+                  icon: const Icon(Icons.card_giftcard_outlined, size: 17),
+                  onPressed: () => _gift(item),
+                  label: Text(item.giftStatus == 'pending'
+                      ? context.tr('管理轉贈', 'Manage gift')
+                      : context.tr('轉贈好友', 'Gift to a friend'))),
+            ]),
+          ])),
         ),
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(
-              width: 4.5,
-              color: !activeTicket
-                  ? const Color(0xFFBDBDBD)
-                  : item.isPackage
-                      ? CgColors.brassGold
-                      : CgColors.primary,
-            ),
-          ),
-        ),
-        child: canGift
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  tile,
-                  const Divider(height: 1, indent: 14, endIndent: 14),
-                  Padding(
-                    padding:
-                        const EdgeInsetsDirectional.only(end: 12, bottom: 2),
-                    child: TextButton.icon(
-                      key: ValueKey('wallet-gift-${item.id}'),
-                      icon: const Icon(Icons.card_giftcard_outlined, size: 17),
-                      onPressed: () => _gift(item),
-                      label: Text(item.giftStatus == 'pending'
-                          ? context.tr('管理轉贈', 'Manage gift')
-                          : context.tr('轉贈好友', 'Gift to a friend')),
-                    ),
-                  ),
-                ],
-              )
-            : tile,
       ),
     );
+  }
+
+  Future<void> _branches(WalletItem item) async {
+    final api = widget.api, session = _session;
+    try {
+      final detail = await api.couponDetails(item.couponId);
+      if (!mounted || !_current(api, session)) return;
+      final coupon = Coupon.fromJson(detail['coupon']);
+      if (coupon.id != item.couponId) throw const FormatException();
+      final names = coupon.branches.where((b) => b.name.isNotEmpty)
+          .map((b) => [b.name, b.address].where((s) => s.isNotEmpty).join(' · '));
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('適用分店', 'Valid branches')),
+        content: SingleChildScrollView(child: Text(names.isEmpty
+            ? couponBranchScopeText(ctx, coupon) : names.join('\n'))),
+      ));
+    } catch (_) {
+      if (mounted && _current(api, session)) showCgToast(context, context.tr('未能載入分店，請重試。', 'Could not load branches.'));
+    }
   }
 
   Widget _countEntry(
@@ -1114,6 +1111,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
     int status = 1,
     bool pending = false,
     bool showPoints = true,
+    bool forUse = false,
   }) async {
     if (widget.guest) {
       widget.onRequireSignIn?.call();
@@ -1131,6 +1129,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
             onShowQr: widget.onShowQr,
             initialStatus: status,
             initialPendingReviews: pending,
+            showForUse: forUse,
             showPoints: showPoints,
           ),
         ),
@@ -1360,7 +1359,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(10),
-                    onTap: () => _openWallet(showPoints: false),
+                    onTap: () => _openWallet(showPoints: false, forUse: true),
                     child: Column(
                       children: [
                         Text(
@@ -1579,7 +1578,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                               '$_availableCount to use',
                             )
                           : null,
-                      onTap: () => _openWallet(showPoints: false),
+                      onTap: () => _openWallet(showPoints: false, forUse: true),
                     ),
                   ),
                 ],
@@ -1789,15 +1788,14 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       final wide = MediaQuery.sizeOf(context).width >= 620;
       final now = DateTime.now();
       bool isExpiringSoon(WalletItem item) {
-        final d = item.validTo?.toLocal();
-        if (d == null) return false;
-        final days = d.difference(now).inDays;
+        final days = hongKongDaysLeft(item.validTo, now);
+        if (!item.canPresent || days == null) return false;
         return days >= 0 && days <= 14;
       }
 
       final pkgCount = _items.where((i) => i.isPackage).length;
       final couponCount = _items.where((i) => !i.isPackage).length;
-      final expiringCount = _items.where(isExpiringSoon).length;
+      final expiringCount = _expiringCoupons ?? _items.where(isExpiringSoon).length;
       final filterQuery = _useQuery.trim().toLowerCase();
       final filteredByTab = !forUse || _useFilter == 'all'
           ? _items
@@ -1819,10 +1817,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       int redeemableCount = 0;
       if (forUse && !widget.guest && !_loading && !_error) {
         final redeemable = _items
-            .where((i) =>
-                i.status == 1 &&
-                !i.orderNeedsReview &&
-                !const {'requested', 'refunded'}.contains(i.refundStatus))
+            .where((i) => i.canPresent)
             .toList();
         redeemableCount = redeemable.length;
         if (redeemable.isNotEmpty) {
@@ -1832,7 +1827,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
             if (ad == null && bd == null) return 0;
             if (ad == null) return 1;
             if (bd == null) return -1;
-            return ad.compareTo(bd);
+            return ad == bd ? a.id.compareTo(b.id) : ad.compareTo(bd);
           });
           expressItem = redeemable.first;
         }
@@ -1841,6 +1836,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       Widget filterPill(String key, String label) {
         final active = _useFilter == key;
         return Padding(
+          key: key == 'expiring' ? const ValueKey('wallet-expiry-filter') : null,
           padding: const EdgeInsets.only(right: 8),
           child: Material(
             color: active ? CgColors.primary : Colors.white,
@@ -2038,7 +2034,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                       Builder(builder: (context) {
                         final urgentItem = expressItem!;
                         final daysLeft =
-                            urgentItem.validTo?.toLocal().difference(now).inDays;
+                            hongKongDaysLeft(urgentItem.validTo, now);
                         final expiryHint = daysLeft == null
                             ? context.tr('到店即可掃碼核銷', 'Ready to scan at counter')
                             : daysLeft <= 0
@@ -2159,6 +2155,8 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                                   color: CgColors.textSecondary,
                                                 ),
                                               ),
+                                              if (urgentItem.giftStatus == 'pending')
+                                                Text(context.tr('待好友領取，仍可出示', 'Gift pending · You can still use this coupon')),
                                             ],
                                           ),
                                         ),
@@ -2194,7 +2192,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                           ),
                         );
                       }),
-                    if (!widget.guest && !_loading && !_error && _items.length >= 4)
+                    if (!widget.guest && !_loading && !_error && (_availableCount ?? _items.length) >= 4)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: TextField(
@@ -2412,6 +2410,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
             padding: EdgeInsets.zero,
             children: [
               if (widget.showPoints) _pointsCard(context),
+              if (widget.showPoints && publicTrial && !widget.guest)
+                _tile(
+                  context,
+                  Icons.redeem_outlined,
+                  context.tr('積分兌換', 'Redeem points'),
+                  _exchangePoints,
+                ),
               _section(context.tr('我的優惠券', 'My coupons')),
               Row(
                 children: [
@@ -2519,13 +2524,6 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                   child: Text(context.tr('載入更多', 'Load more')),
                 ),
               const Divider(),
-              if (widget.showPoints && publicTrial && !widget.guest)
-                _tile(
-                  context,
-                  Icons.redeem_outlined,
-                  context.tr('積分兌換', 'Redeem points'),
-                  _exchangePoints,
-                ),
               if (widget.showPoints) ...[
                 _tile(
                   context,
@@ -3132,6 +3130,8 @@ class QrShowScreen extends StatefulWidget {
 
 class _QrShowScreenState extends State<QrShowScreen> {
   String? _code;
+  late final int _codeSession = widget.api.sessionRevision;
+  DateTime? _codeDeadline;
   String? _payload;
   int _secondsLeft = 0;
   int _totalSeconds = 0;
@@ -3191,12 +3191,16 @@ class _QrShowScreenState extends State<QrShowScreen> {
   }
 
   Future<void> _generate({bool auto = false}) async {
-    if (_generating || _receipt != null || _expired) return;
+    if (_generating || _receipt != null || _expired ||
+        widget.api.sessionRevision != _codeSession) {
+      return;
+    }
+    final requestedAt = DateTime.now();
     _timer?.cancel();
     setState(() { _generating = true; _qrError = null; _payload = null; _code = null; _secondsLeft = 0; });
     try {
       final data = await widget.api.generateQr(widget.item.id);
-      if (!mounted || _expired || _receipt != null) return;
+      if (!mounted || _expired || _receipt != null || widget.api.sessionRevision != _codeSession) return;
       final ttl = data['expires_in_seconds'];
       final payload = data['qr_payload'];
       final code = data['code'];
@@ -3206,14 +3210,22 @@ class _QrShowScreenState extends State<QrShowScreen> {
             'Could not confirm when the code expires. Try again.'));
         return;
       }
-      if (payload is! String || payload.isEmpty || code is! String || code.isEmpty) {
+      if (payload is! String || payload.isEmpty || code is! String || !RegExp(r'^\d{6}$').hasMatch(code)) {
         setState(() => _qrError = context.tr('未能取得兌換碼，請重試', 'Could not get the coupon code. Try again.'));
+        return;
+      }
+      var deadline = requestedAt.add(Duration(seconds: ttl));
+      final validTo = widget.item.validTo;
+      if (validTo != null && validTo.isBefore(deadline)) deadline = validTo;
+      final seconds = (deadline.difference(DateTime.now()).inMilliseconds / 1000).ceil();
+      if (seconds <= 0) {
+        setState(() => _qrError = context.tr('兌換碼已到期，請重新取得', 'Code expired. Get a new code.'));
         return;
       }
       setState(() {
         _code = code;
         _payload = payload;
-        _secondsLeft = ttl;
+        _secondsLeft = seconds;
         _totalSeconds = _secondsLeft;
         if (auto) _justRefreshed = true;
       });
@@ -3223,7 +3235,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
         });
       }
       _timer?.cancel();
-      final deadline = DateTime.now().add(Duration(seconds:_secondsLeft));
+      _codeDeadline = deadline;
       _timer = Timer.periodic(const Duration(seconds: 1), (t) {
         final remaining = (deadline.difference(DateTime.now()).inMilliseconds / 1000).ceil();
         if (remaining <= 0) {
@@ -3244,7 +3256,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
       Duration(seconds: _secondsLeft));
 
   String? get _validToText {
-    final date = widget.item.validTo?.toLocal().toString().split(' ').first;
+    final date = widget.item.validTo?.toUtc().add(const Duration(hours: 8)).toString().split(' ').first;
     return date == null ? null : context.tr('有效期至 $date', 'Valid until $date');
   }
 
@@ -3477,12 +3489,14 @@ class _QrShowScreenState extends State<QrShowScreen> {
                             borderRadius: BorderRadius.circular(14),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
+                              key: const ValueKey('qr-copy-live-code'),
                               onTap: () {
+                                if (_codeSession != widget.api.sessionRevision || _code != code || !(_codeDeadline?.isAfter(DateTime.now()) ?? false)) return;
                                 Clipboard.setData(ClipboardData(text: code));
                                 showCgToast(
                                     context,
                                     context.tr(
-                                        '已複製六位驗證碼：$code', 'Copied code: $code'));
+                                        '已複製六位驗證碼', 'Code copied'));
                               },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -4729,19 +4743,20 @@ class _GuideScreenState extends State<GuideScreen> {
   String _topic = 'all';
 
   Future<void> _openFaqSearch() async {
-    final ctrl = TextEditingController(text: _faqQuery);
+    var draft = _faqQuery;
     final res = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(context.tr('搜尋常見問題', 'Search FAQs')),
-        content: TextField(
-          controller: ctrl,
+        content: TextFormField(
+          initialValue: draft,
+          onChanged: (value) => draft = value,
           autofocus: true,
           decoration: InputDecoration(
             hintText: context.tr(
                 '輸入關鍵字（如 QR、積分、退款）', 'Keyword (e.g. QR, points)'),
           ),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
+          onFieldSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
           TextButton(
@@ -4749,13 +4764,12 @@ class _GuideScreenState extends State<GuideScreen> {
             child: Text(context.tr('清除', 'Clear')),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            onPressed: () => Navigator.pop(ctx, draft),
             child: Text(context.tr('搜尋', 'Search')),
           ),
         ],
       ),
     );
-    ctrl.dispose();
     if (res != null && mounted) {
       setState(() => _faqQuery = res);
     }

@@ -666,12 +666,18 @@ class _HomeShellState extends State<HomeShell> {
         onOpen: (visit) async {
           if (!current()) return;
           if (visit.kind == VisitKind.coupon) {
-            final raw = (await api.couponDetails(visit.id))['coupon'];
-            if (!current()) return;
+            final detail = await api.couponDetails(visit.id);
+            final raw = detail['coupon'];
+            if (!mounted || !current()) return;
             if (raw is! Map<String, dynamic>) throw const FormatException();
             final coupon = Coupon.fromJson(raw);
             if (coupon.id != visit.id) throw const FormatException();
-            await _openCoupon(coupon);
+            final item = visit.ownedVoucher(detail, api.isLoggedIn);
+            if (item != null) {
+              await openWalletCouponQr(context, api, item, expectedSession: revision);
+            } else {
+              await _openCoupon(coupon);
+            }
           } else {
             final raw = (await api.shopDetails(visit.id))['shop'];
             if (!current()) return;

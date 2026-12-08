@@ -1,4 +1,9 @@
 import 'dart:math';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
+import '../theme.dart';
 
 import 'package:flutter/material.dart';
 
@@ -21,7 +26,8 @@ String _newRequestKey() {
 typedef _SupplementDetails = ({int? branchId, String reason});
 
 class _SupplementRequest {
-  _SupplementRequest(this.itemId, this.couponName, _SupplementDetails details)
+  _SupplementRequest(
+      int itemId, this.shopId, this.couponName, _SupplementDetails details)
       : body = Map.unmodifiable({
           'wallet_item_id': itemId,
           'idempotency_key': _newRequestKey(),
@@ -29,32 +35,50 @@ class _SupplementRequest {
           if (details.reason.isNotEmpty) 'reason': details.reason,
         });
 
-  final int itemId;
+  _SupplementRequest.restore(this.shopId, this.couponName, this.body);
+  final int shopId;
+  int get itemId => body['wallet_item_id'] as int;
   final String couponName;
   final Map<String, dynamic> body;
 }
 
 /// Find a customer's unused voucher and record a missed redemption.
-class MerchantRedemptionRecoveryScreen extends StatefulWidget {
+class MerchantRedemptionRecoveryScreen extends StatelessWidget {
   const MerchantRedemptionRecoveryScreen({super.key, required this.api});
   final ApiClient api;
 
   @override
-  State<MerchantRedemptionRecoveryScreen> createState() =>
+  Widget build(BuildContext context) => MerchantWorkspaceTheme(
+          child: _MerchantRedemptionRecoveryScreenBody(
+        key: ValueKey(api),
+        api: api,
+      ));
+}
+
+class _MerchantRedemptionRecoveryScreenBody extends StatefulWidget {
+  const _MerchantRedemptionRecoveryScreenBody({super.key, required this.api});
+  final ApiClient api;
+
+  @override
+  State<_MerchantRedemptionRecoveryScreenBody> createState() =>
       _MerchantRedemptionRecoveryScreenState();
 }
 
 class _MerchantRedemptionRecoveryScreenState
-    extends State<MerchantRedemptionRecoveryScreen> {
+    extends State<_MerchantRedemptionRecoveryScreenBody> {
   final _query = TextEditingController();
   String _kind = 'phone';
   List<Map<String, dynamic>>? _items;
   String? _error;
   String? _success;
   _SupplementRequest? _pending;
+  _SupplementRequest? _rejected;
   bool _busy = false;
   bool _confirming = false;
-  bool get _canSearch => !_busy && !_confirming && _pending == null;
+  int? _receipt;
+  String? _ownerPrefix;
+  bool get _canSearch =>
+      _ownerPrefix != null && !_busy && !_confirming && _pending == null;
   late int _session;
 
   @override
@@ -62,6 +86,47 @@ class _MerchantRedemptionRecoveryScreenState
     super.initState();
     _session = widget.api.sessionRevision;
     widget.api.addListener(_sessionChanged);
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    final session = _session;
+    final api = widget.api;
+    bool current() =>
+        mounted && identical(widget.api, api) && session == api.sessionRevision;
+    try {
+      final me = await api.get('/me');
+      final uid = me['id'] as int;
+      final prefix = 'redemption:${api.baseUrl}:$uid:';
+      final prefs = await SharedPreferences.getInstance();
+      if (!current()) return;
+      final keys = prefs.getKeys().where((k) => k.startsWith(prefix)).toList()
+        ..sort();
+      _SupplementRequest? request;
+      if (keys.isNotEmpty) {
+        final key = keys.first;
+        final draft = jsonDecode(prefs.getString(key)!) as Map;
+        final body = Map<String, dynamic>.from(draft['body'] as Map);
+        if (body['wallet_item_id'] is! int ||
+            body['idempotency_key'] is! String) {
+          throw const FormatException();
+        }
+        request = _SupplementRequest.restore(
+            int.parse(key.substring(prefix.length)),
+            draft['coupon_name'] as String,
+            body);
+      }
+      setState(() {
+        _ownerPrefix = prefix;
+        _pending = request;
+        _error = null;
+      });
+    } catch (_) {
+      if (current()) {
+        setState(() => _error = context.tr('未能讀取補記資料，請重新載入。',
+            'Could not load the redemption request. Reload to retry.'));
+      }
+    }
   }
 
   void _sessionChanged() {
@@ -70,6 +135,9 @@ class _MerchantRedemptionRecoveryScreenState
     _query.clear();
     if (mounted) {
       setState(() {
+        _ownerPrefix = null;
+        _receipt = null;
+        _rejected = null;
         _items = null;
         _error = null;
         _success = null;
@@ -78,6 +146,7 @@ class _MerchantRedemptionRecoveryScreenState
         _confirming = false;
       });
     }
+    _restore();
   }
 
   @override
@@ -133,13 +202,15 @@ class _MerchantRedemptionRecoveryScreenState
     if (!_canSearch) return;
     final session = _session;
     final id = item['wallet_item_id'];
-    if (id is! int) return;
+    final shopId = item['shop_id'];
+    if (id is! int || shopId is! int) return;
     _SupplementDetails? confirmed;
     setState(() => _confirming = true);
     try {
       confirmed = await showDialog<_SupplementDetails>(
         context: context,
-        builder: (_) => _SupplementConfirmation(item: item),
+        builder: (_) => _SupplementConfirmation(
+            item: item, previous: _rejected?.itemId == id ? _rejected : null),
       );
     } finally {
       if (mounted && session == _session) setState(() => _confirming = false);
@@ -147,8 +218,8 @@ class _MerchantRedemptionRecoveryScreenState
     if (confirmed == null || !mounted || session != _session || !_canSearch) {
       return;
     }
-    _pending =
-        _SupplementRequest(id, '${item['coupon_name'] ?? ''}', confirmed);
+    _pending = _SupplementRequest(
+        id, shopId, '${item['coupon_name'] ?? ''}', confirmed);
     await _sendPending();
   }
 
@@ -161,7 +232,20 @@ class _MerchantRedemptionRecoveryScreenState
       _error = null;
       _success = null;
     });
+    final storageKey = '${_ownerPrefix!}${request.shopId}';
+    SharedPreferences? prefs;
+    bool sent = false;
     try {
+      prefs = await SharedPreferences.getInstance();
+      if (!mounted || session != _session) return;
+      if (!await prefs.setString(
+          storageKey,
+          jsonEncode(
+              {'coupon_name': request.couponName, 'body': request.body}))) {
+        throw const FormatException('Could not save request');
+      }
+      if (!mounted || session != _session) return;
+      sent = true;
       final response = await widget.api.post(
         '/merchant/redemptions/supplementary-scan',
         body: request.body,
@@ -171,7 +255,11 @@ class _MerchantRedemptionRecoveryScreenState
       if (redemptionId is! int || redemptionId < 1) {
         throw const FormatException('Missing redemption receipt');
       }
+      await prefs.remove(storageKey);
+      if (!mounted || session != _session) return;
       setState(() {
+        _receipt = redemptionId;
+        _rejected = null;
         _pending = null;
         _items?.removeWhere((row) => row['wallet_item_id'] == request.itemId);
         _success = context.tr(
@@ -179,15 +267,22 @@ class _MerchantRedemptionRecoveryScreenState
       });
     } catch (error) {
       if (!mounted || session != _session) return;
+      final rejected = error is ApiException &&
+          const {400, 403, 404, 409, 422}.contains(error.status);
+      if (rejected) await prefs?.remove(storageKey);
+      if (!mounted || session != _session) return;
       setState(() {
-        if (error is ApiException &&
-            const {400, 403, 404, 409, 422}.contains(error.status)) {
+        if (rejected) {
+          _rejected = request;
           _pending = null;
           _error = error.message;
+        } else if (!sent) {
+          _error = context.tr(
+              '未能保存原請求，請重試。', 'Could not save the request. Try again.');
         } else {
           _error = context.tr(
-            '結果未確認。請保持此頁並使用原請求重試。',
-            'The result is unconfirmed. Keep this page open and retry the original request.',
+            '結果未確認，請核對原請求。',
+            'The result is unconfirmed. Check the original request.',
           );
         }
       });
@@ -299,18 +394,46 @@ class _MerchantRedemptionRecoveryScreenState
                 ),
                 const SizedBox(height: 12),
               ],
+              if (_ownerPrefix == null && _error != null)
+                TextButton(
+                    onPressed: _restore,
+                    child: Text(context.tr('重新載入', 'Reload'))),
               if (_success != null)
-                RedemptionNotice(
-                    message: _success!, tone: RedemptionTone.success),
+                Container(
+                    color: CgColors.vendorInk,
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_success!,
+                              style: const TextStyle(color: Colors.white)),
+                          TextButton.icon(
+                              key:
+                                  const ValueKey('recovery-copy-redemption-id'),
+                              onPressed: () => Clipboard.setData(
+                                  ClipboardData(text: '$_receipt')),
+                              icon: const Icon(Icons.copy,
+                                  color: CgColors.vendorGold),
+                              label: Text('$_receipt',
+                                  style: const TextStyle(
+                                      color: CgColors.vendorGold))),
+                        ])),
               if (_pending case final request?) ...[
                 Text(request.couponName, style: theme.textTheme.titleSmall),
+                Text(context.tr('店舖 #${request.shopId} · 券 #${request.itemId}',
+                    'Shop #${request.shopId} · Coupon #${request.itemId}')),
+                if (request.body['branch_id'] != null)
+                  Text(context.tr('分店 #${request.body['branch_id']}',
+                      'Branch #${request.body['branch_id']}')),
+                Text('${request.body['idempotency_key']}'),
                 const SizedBox(height: 8),
                 MerchantPrimaryAction(
+                  key: const ValueKey('recovery-resume-original'),
                   onPressed: _busy ? null : _sendPending,
                   icon: Icons.refresh,
                   label: _busy
                       ? context.tr('正在確認核銷…', 'Confirming redemption…')
-                      : context.tr('使用原請求重試', 'Retry original request'),
+                      : context.tr('核對原請求', 'Check original request'),
                 ),
               ] else if (_items == null && !_busy && _error == null)
                 RedemptionNotice(
@@ -371,7 +494,9 @@ class _MerchantRedemptionRecoveryScreenState
           ),
           onPressed: _canSearch ? () => _confirm(item) : null,
           icon: const Icon(Icons.fact_check_outlined, size: 19),
-          label: Text(context.tr('補記這張券', 'Record this redemption')),
+          label: Text(_rejected?.itemId == item['wallet_item_id']
+              ? context.tr('修正補記資料', 'Edit redemption details')
+              : context.tr('補記這張券', 'Record this redemption')),
         ),
       ],
     );
@@ -379,7 +504,8 @@ class _MerchantRedemptionRecoveryScreenState
 }
 
 class _SupplementConfirmation extends StatefulWidget {
-  const _SupplementConfirmation({required this.item});
+  const _SupplementConfirmation({required this.item, this.previous});
+  final _SupplementRequest? previous;
 
   final Map<String, dynamic> item;
 
@@ -389,8 +515,22 @@ class _SupplementConfirmation extends StatefulWidget {
 }
 
 class _SupplementConfirmationState extends State<_SupplementConfirmation> {
-  final _reason = TextEditingController();
+  late final _reason =
+      TextEditingController(text: widget.previous?.body['reason'] as String?);
   int? _selectedBranch;
+
+  @override
+  void initState() {
+    super.initState();
+    final previous = widget.previous?.body['branch_id'];
+    final branches = widget.item['branches'];
+    if (previous is int &&
+        branches is List &&
+        branches.whereType<Map>().any((b) => b['id'] == previous)) {
+      _selectedBranch = previous;
+    }
+  }
+
   String? _branchError;
 
   @override

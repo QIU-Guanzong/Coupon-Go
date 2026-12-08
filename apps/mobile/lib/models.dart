@@ -32,11 +32,101 @@ List<({String tag, int count})> _parsePopularTags(Object? raw) {
 }
 
 /// Data models matching the FastAPI /api/v3 responses.
+enum MealFilter {
+  today('today', '今日可用', 'Available today'),
+  walkIn('walk-in', '免預約', 'Walk-in'),
+  noService('no-service', '免加一', 'No service fee'),
+  budget('budget', r'人均 HK$150 內', r'Up to HK$150/pp');
+
+  const MealFilter(this.id, this.zh, this.en);
+  final String id, zh, en;
+}
+
+class OfferDecision {
+  const OfferDecision(this.today, this.walkIn, this.noService, this.perPerson,
+      this.requiredExtra, this.feesConfirmed, this.optionalExtras, {this.availableNow});
+
+  factory OfferDecision.fromJson(Map json, {DateTime? at}) {
+    final data = json['offer_decision'];
+    final rules = json['usage_rules'] is Map ? json['usage_rules'] as Map : const {};
+    if (data is Map) {
+      return OfferDecision(data['today'] == true, data['walk_in'] == true,
+          data['no_service'] == true, (data['per_person_hkd'] as num?)?.toDouble(),
+          (data['required_extra'] as num?)?.toDouble() ?? 0, data['fees_confirmed'] == true,
+          (data['optional_extras'] as List? ?? []).whereType<String>().toList(),
+          availableNow: data['available_now'] as bool?);
+    }
+    Iterable<String> terms(dynamic value) =>
+        value is List ? value.whereType<String>() : value is String ? [value] : const [];
+    final notes = [
+      for (final field in ['includes', 'excludes', 'service_charge_note']) ...terms(rules[field]),
+    ];
+    final text = notes.join(' ');
+    final included = terms(rules['includes']).any((n) =>
+        const {'加一服務費', '服務費', '加一', '10%服務費'}.contains(n.trim()));
+    final feeTerms = notes.expand((n) => n.split(RegExp('[；;。]')))
+        .where(RegExp('加一|服務費|service (?:fee|charge)', caseSensitive: false).hasMatch).join(' ');
+    final conditional = RegExp('假期|星期[一二三四五六日天]|週末|周末|平日').hasMatch(feeTerms);
+    final free = !conditional && (included || RegExp(
+        '免(?:收)?(?:加一|服務費)|已包(?:全數)?(?:加一|服務費)|no service (?:fee|charge)',
+        caseSensitive: false).hasMatch(feeTerms));
+    final price = (json['package_price'] as num? ?? (json['coupon_type'] == 'Price' ? json['discount_price'] as num? : null))?.toDouble();
+    final basis = feeTerms.contains('原價') ? ((json['original_price'] ?? json['regular_price']) as num?)?.toDouble() : price;
+    final charged = !conditional && !free && RegExp(r'加一|10\s*%').hasMatch(feeTerms) && basis != null;
+    final service = charged ? (basis * 10).round() / 100 : 0.0;
+    final people = (json['person_count'] as int?) ?? 1;
+    final tea = RegExp(r'(?:茶芥|茶位)(?:費)?[（(\s]*(?:每位|每人)\s*(?:HK)?\$\s*(\d+(?:\.\d+)?)').firstMatch(text);
+    final fee = service + (double.tryParse(tea?[1] ?? '') ?? 0) * people;
+    final stock = (json['stock_left'] ?? json['remaining']) as num?;
+    final now = (at ?? DateTime.now()).toUtc();
+    final slots = terms(json['time_slots'] ?? rules['time_slots']);
+    final availability = _diningWindow(now, rules, slots,
+        apiInstant(json['valid_from']), apiInstant(json['valid_to']),
+        stock != null && stock > 0 && (json['status'] == null || json['status'] == 'active'));
+    return OfferDecision(availability.today, rules['need_booking'] == false, free,
+        price == null || people <= 0 ? null : (price + fee) / people, fee, free || charged,
+        notes.where((n) => RegExp('升級|特飲另加|打包盒|可選|加購').hasMatch(n)).toList(), availableNow: availability.now);
+  }
+
+  final bool today, walkIn, noService, feesConfirmed;
+  final bool? availableNow;
+  final double? perPerson;
+  final double requiredExtra;
+  final List<String> optionalExtras;
+
+  String? priceLabel(String Function(String, String) tr) {
+    final amount = perPerson;
+    if (amount == null) return null;
+    final price = formatHkd(amount);
+    return feesConfirmed ? tr('人均 $price', '$price/pp')
+        : tr('人均 $price 起 · 附加費待確認', 'From $price/pp · Fees to confirm');
+  }
+
+  bool matches(Set<MealFilter> filters) => filters.every((f) => switch (f) {
+    MealFilter.today => today,
+    MealFilter.walkIn => walkIn,
+    MealFilter.noService => noService,
+    MealFilter.budget => perPerson != null && perPerson! <= 150,
+  });
+}
+
+Set<MealFilter> toggleMealFilter(Set<MealFilter> filters, MealFilter field) =>
+    filters.contains(field) ? ({...filters}..remove(field)) : {...filters, field};
+
+MealFilter? relaxation(Set<MealFilter> filters, Iterable<OfferDecision> offers) {
+  for (final field in filters) {
+    final remaining = {...filters}..remove(field);
+    if (offers.any((offer) => offer.matches(remaining))) return field;
+  }
+  return null;
+}
+
 class Coupon {
   Coupon.fromJson(Map<String, dynamic> j)
       : packageId = j['package_id'] as int?,
         id = j['coupon_id'] as int? ?? j['id'] as int? ?? 0,
         shopId = j['shop_id'] as int? ?? 0,
+        decision = OfferDecision.fromJson(j),
         shopName = j['shop_name'] as String? ?? '',
         areaName = j['area_name'] as String? ?? '',
         vendorName = j['vendor_name'] as String? ?? '',
@@ -52,8 +142,8 @@ class Coupon {
         regularPrice = (j['regular_price'] as num?)?.toDouble(),
         minSpend = (j['min_spend'] as num?)?.toDouble() ?? 0,
         image = j['image'] as String? ?? '',
-        validFrom = DateTime.tryParse(j['valid_from'] as String? ?? ''),
-        validTo = DateTime.tryParse(j['valid_to'] as String? ?? ''),
+        validFrom = apiInstant(j['valid_from']),
+        validTo = apiInstant(j['valid_to']),
         remaining = j['remaining'] as int? ?? 0,
         total = j['total'] as int? ?? 0,
         usedCount = j['used_count'] as int?,
@@ -86,6 +176,7 @@ class Coupon {
             (j['distance'] as num?)?.toDouble();
 
   final int id;
+  final OfferDecision decision;
   final int? packageId;
   final int shopId;
   final String shopName;
@@ -262,7 +353,7 @@ class Shop {
         hasPackage = j['has_packages'] as bool? ??
             j['has_package'] as bool? ??
             false,
-        createdAt = DateTime.tryParse(j['created_at'] as String? ?? '');
+        createdAt = apiInstant(j['created_at']);
 
   final int id;
   final String name;
@@ -296,6 +387,17 @@ class Shop {
   final DateTime? createdAt; // UI_SPEC §6: "最新" sort, when sent
 }
 
+int? hongKongDaysLeft(DateTime? expiry, [DateTime? at]) {
+  if (expiry == null) return null;
+  final now = at ?? DateTime.now();
+  if (!expiry.isAfter(now)) return -1;
+  DateTime day(DateTime instant) {
+    final hk = instant.toUtc().add(const Duration(hours: 8));
+    return DateTime.utc(hk.year, hk.month, hk.day);
+  }
+  return day(expiry).difference(day(now)).inDays;
+}
+
 class WalletItem {
   WalletItem.fromJson(Map<String, dynamic> j)
       : id = j['id'] as int? ?? 0,
@@ -306,8 +408,10 @@ class WalletItem {
         type = j['coupon_type'] as String? ?? '',
         status = j['status'] as int? ?? 1,
         code = j['code'] as String? ?? '',
-        qrExpiresAt = DateTime.tryParse(j['qr_expires_at'] as String? ?? ''),
-        validTo = DateTime.tryParse(j['valid_to'] as String? ?? ''),
+        presentationState = j['presentation_state'] as String?,
+        validFrom = apiInstant(j['valid_from']),
+        qrExpiresAt = apiInstant(j['qr_expires_at']),
+        validTo = apiInstant(j['valid_to']),
         reviewed = j['reviewed'] as bool? ?? false,
         source = j['source'] as String? ?? 'claim',
         giftEligible = j['gift_eligible'] == true,
@@ -330,7 +434,19 @@ class WalletItem {
   final String type;
   final int status; // 1 未使用 / 2 已使用 / 3 已失效
   final String code;
-  final DateTime? qrExpiresAt;
+  final DateTime? qrExpiresAt, validFrom;
+  final String? presentationState;
+  bool get canPresent => status == 1 && !orderNeedsReview &&
+      (presentationState == null || presentationState == 'ready') &&
+      !const {'requested', 'refunded'}.contains(refundStatus) &&
+      !(validFrom?.isAfter(DateTime.now()) ?? false) &&
+      (hongKongDaysLeft(validTo) ?? 0) >= 0;
+
+  static WalletItem? forPresentation(dynamic raw, int couponId) {
+    if (raw is! Map<String, dynamic>) return null;
+    final item = WalletItem.fromJson(raw);
+    return item.id > 0 && item.couponId == couponId && item.canPresent ? item : null;
+  }
   final DateTime? validTo;
   final bool reviewed;
   final String source; // claim | purchase | bargain | exchange | gift
@@ -394,13 +510,13 @@ class Review {
         countsTowardRating = j['counts_toward_rating'] as bool? ?? true,
         status = j['status'] as String? ?? '',
         replyText = j['reply_text'] as String? ?? '',
-        repliedAt = _reviewInstant(j['replied_at']),
+        repliedAt = apiInstant(j['replied_at']),
         replyEdited = j['reply_edited'] == true,
         couponName = j['coupon_name'] as String?,
         redeemedOn = _reviewCalendarDate(j['redeemed_on']),
         verifiedUse = j['verified_use'] == true ||
             (!j.containsKey('verified_use') && _reviewCalendarDate(j['redeemed_on']) != null),
-        createdAt = _reviewInstant(j['created_at']),
+        createdAt = apiInstant(j['created_at']),
         helpfulCount = j['helpful_count'] as int? ?? 0,
         helpedByMe = j['helped_by_me'] as bool? ?? false;
 
@@ -428,13 +544,13 @@ class Review {
   final bool helpedByMe;
 }
 
-/// FastAPI's legacy review timestamps are UTC even when their ISO strings
-/// omit a zone suffix. Keep no-zone parsing explicit at the receipt boundary.
-DateTime? _reviewInstant(Object? value) {
+/// Legacy FastAPI timestamps without a zone represent UTC.
+DateTime? apiInstant(Object? value) {
   if (value is! String || value.isEmpty) return null;
-  final parsed = DateTime.tryParse(value);
-  if (parsed == null) return null;
-  return parsed.isUtc ? parsed : DateTime.tryParse('${value}Z');
+  final raw = value.trim();
+  if (RegExp(r'^\d{4}-\d\d-\d\d$').hasMatch(raw)) return DateTime.tryParse('${raw}T00:00:00Z');
+  final zoned = RegExp(r'(?:[zZ]|[+-]\d\d(?::?\d\d)?)$').hasMatch(raw);
+  return DateTime.tryParse(zoned ? raw : '${raw}Z');
 }
 
 /// An HK calendar date, not an instant. Preserve it in every viewer timezone.
@@ -495,7 +611,7 @@ class MerchantApplication {
         photos = (j['shop_photos'] as List?)?.map((e) => '$e').toList() ?? [],
         businessLicense = j['business_license'] as String? ?? '',
         industryLicense = j['industry_license'] as String? ?? '',
-        createdAt = DateTime.tryParse(j['created_at'] as String? ?? '');
+        createdAt = apiInstant(j['created_at']);
 
   final int id;
   final String applicantEmail;
@@ -523,12 +639,12 @@ class CashbackTransaction {
         status = j['status'] as String? ?? 'pending',
         statusText = j['status_text'] as String? ?? '',
         expectedConfirmAt =
-            DateTime.tryParse(j['expected_confirm_at'] as String? ?? ''),
-        expiresAt = DateTime.tryParse(j['expires_at'] as String? ?? ''),
-        confirmedAt = DateTime.tryParse(j['confirmed_at'] as String? ?? ''),
+            apiInstant(j['expected_confirm_at']),
+        expiresAt = apiInstant(j['expires_at']),
+        confirmedAt = apiInstant(j['confirmed_at']),
         remainingAmount = (j['remaining_amount'] as num?)?.toDouble() ?? 0,
         voidReason = j['void_reason'] as String?,
-        createdAt = DateTime.tryParse(j['created_at'] as String? ?? '');
+        createdAt = apiInstant(j['created_at']);
 
   final int id;
   final int merchantId;
@@ -561,7 +677,7 @@ class CashbackWithdrawal {
         allocations = List<Map<String, dynamic>>.from(j['allocations'] ?? []),
         status = j['status'] as String? ?? 'pending',
         failureReason = j['failure_reason'] as String?,
-        createdAt = DateTime.tryParse(j['created_at'] as String? ?? '');
+        createdAt = apiInstant(j['created_at']);
 
   final List<Map<String, dynamic>> allocations;
   final bool holdReleased;
@@ -600,7 +716,7 @@ class BargainCampaign {
         durationMinutes = j['duration_minutes'] as int? ?? 1440,
         lockStock = j['lock_stock'] as bool? ?? true,
         status = j['status'] as String? ?? 'active',
-        expiresAt = DateTime.tryParse(j['expires_at'] as String? ?? ''),
+        expiresAt = apiInstant(j['expires_at']),
         image = j['image'] as String? ??
             j['image_url'] as String? ??
             ((j['images'] as List?)?.firstOrNull?.toString() ?? ''),
@@ -649,7 +765,7 @@ class BargainHelp {
         cutAmount = (j['cut_amount'] as num?)?.toDouble() ?? 0,
         isNewUser = j['is_new_user'] as bool? ?? false,
         avatar = j['avatar'] as String? ?? j['avatar_url'] as String? ?? '',
-        createdAt = DateTime.tryParse(j['created_at'] as String? ?? '');
+        createdAt = apiInstant(j['created_at']);
 
   final int helperUserId;
   final String helperName;
@@ -716,7 +832,7 @@ class BargainSession {
         helperLimit = j['helper_limit'] as int? ?? 5,
         stockLocked = j['stock_locked'] as bool? ?? false,
         walletItemId = j['wallet_item_id'] as int?,
-        expiresAt = DateTime.tryParse(j['expires_at'] as String? ?? ''),
+        expiresAt = apiInstant(j['expires_at']),
         secondsLeft = j['seconds_left'] as int? ?? 0,
         canPurchase = j['can_purchase'] as bool? ?? false,
         shareLink = j['share_link'] as String? ?? '',
@@ -809,6 +925,7 @@ class Package {
   Package.fromJson(Map<String, dynamic> j)
       : id = j['package_id'] as int? ?? j['id'] as int? ?? 0,
         shopId = j['shop_id'] as int? ?? 0,
+        decision = OfferDecision.fromJson(j),
         shopName = j['shop_name'] as String? ?? '',
         shopAddress = j['shop_address'] as String? ?? '',
         shopPhone = j['shop_phone'] as String? ?? '',
@@ -837,8 +954,8 @@ class Package {
         cashbackEligible = j['cashback_eligible'] == true,
         saveAmount = (j['save_amount'] as num?)?.toDouble() ?? 0,
         savePercent = (j['save_percent'] as num?)?.toDouble() ?? 0,
-        validFrom = DateTime.tryParse(j['valid_from'] as String? ?? ''),
-        validTo = DateTime.tryParse(j['valid_to'] as String? ?? ''),
+        validFrom = apiInstant(j['valid_from']),
+        validTo = apiInstant(j['valid_to']),
         usageRules = j['usage_rules'] is Map
             ? Map<String, dynamic>.from(j['usage_rules'] as Map)
             : <String, dynamic>{},
@@ -891,6 +1008,8 @@ class Package {
 
   final int id;
   final int shopId;
+  final OfferDecision decision;
+  double get payablePerPerson => decision.perPerson ?? packagePrice / (personCount > 0 ? personCount : 1);
   final String shopName;
   final String shopAddress;
   final String shopPhone;
@@ -986,10 +1105,10 @@ class PackageOrder {
         walletItemId = j['wallet_item_id'] as int?,
         walletNeedsReview = j['order_wallet_quantity_status'] == 'needs_review' ||
             j['wallet_quantity_status'] == 'needs_review',
-        createdAt = DateTime.tryParse(j['created_at'] as String? ?? ''),
+        createdAt = apiInstant(j['created_at']),
         paymentCount = (j['payments'] as List? ?? []).length,
-        paidAt = DateTime.tryParse(j['paid_at'] as String? ?? '') ??
-            DateTime.tryParse(j['payment_time'] as String? ?? ''),
+        paidAt = apiInstant(j['paid_at']) ??
+            apiInstant(j['payment_time']),
         payments = (j['payments'] as List?)
                 ?.map((e) => Map<String, dynamic>.from(e as Map))
                 .toList() ??
@@ -1130,28 +1249,75 @@ const kHotMtrStations = <String>[
   '觀塘',
 ];
 
-/// Returns true when the coupon has no restricted time slots or current HK
-/// time (`UTC+8`) falls inside at least one of its `HH:MM–HH:MM` slots.
-bool isCouponAvailableNowHk(Coupon coupon, [DateTime? nowUtc]) {
-  if (coupon.timeSlots.isEmpty) return true;
-  final hk = (nowUtc ?? DateTime.now().toUtc()).add(const Duration(hours: 8));
-  final nowMinutes = hk.hour * 60 + hk.minute;
-  final rangeRe = RegExp(r'(\d{1,2}):(\d{2})\s*[-–—~]\s*(\d{1,2}):(\d{2})');
-  var parsedAny = false;
-  for (final slot in coupon.timeSlots) {
-    final m = rangeRe.firstMatch(slot);
-    if (m == null) continue;
-    parsedAny = true;
-    final startMin = int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
-    final endMin = int.parse(m.group(3)!) * 60 + int.parse(m.group(4)!);
-    if (startMin <= endMin) {
-      if (nowMinutes >= startMin && nowMinutes <= endMin) return true;
-    } else {
-      // Overnight range such as 20:00-02:00.
-      if (nowMinutes >= startMin || nowMinutes <= endMin) return true;
+// For older API responses without offer_decision. Hong Kong 1823 general
+// holidays, in addition to Sundays: https://www.1823.gov.hk/common/ical/en.json
+const _hkHolidays = <int, Set<int>>{
+    2025: {101, 129, 130, 131, 404, 418, 419, 421, 501, 505, 531, 701, 1001, 1007, 1029, 1225, 1226},
+    2026: {101, 217, 218, 219, 403, 404, 406, 407, 501, 525, 619, 701, 926, 1001, 1019, 1225, 1226},
+    2027: {101, 206, 208, 209, 326, 327, 329, 405, 501, 513, 609, 701, 916, 1001, 1008, 1225, 1227},
+};
+
+({bool today, bool now}) _diningWindow(DateTime now, Map rules, Iterable<String> slots,
+    DateTime? validFrom, DateTime? validTo, bool available) {
+  final hk = now.toUtc().add(const Duration(hours: 8));
+  final midnight = DateTime.utc(hk.year, hk.month, hk.day).subtract(const Duration(hours: 8));
+  final tomorrow = midnight.add(const Duration(days: 1));
+  final start = validFrom != null && validFrom.isAfter(now) ? validFrom : now;
+  final end = validTo != null && validTo.isBefore(tomorrow) ? validTo : tomorrow;
+  if (!available || !start.isBefore(end)) return (today: false, now: false);
+  bool allowed(int weekday, String slot) {
+    if (rules['holiday'] == false || RegExp(r'(?:公眾)?假期(?:除外|不適用)').hasMatch(slot)) {
+      final dates = _hkHolidays[hk.year];
+      if (dates == null || hk.weekday == DateTime.sunday || dates.contains(hk.month * 100 + hk.day)) {
+        return false;
+      }
+    }
+    if (rules['weekday_only'] == true && weekday > 5) return false;
+    if (slot.contains('週末') || slot.contains('周末')) return weekday >= 6;
+    final match = RegExp(r'(?:星期|週|周)([一二三四五六日天])((?:\s*[至到–—~、及和與,-]?\s*(?:星期|週|周)?[一二三四五六日天])*)').firstMatch(slot);
+    if (match == null) return true;
+    int index(String day) => '一二三四五六日'.indexOf(day.replaceAll('天', '日')) + 1;
+    var previous = index(match[1]!);
+    if (weekday == previous) return true;
+    for (final part in RegExp(r'([至到–—~、及和與,-]?)\s*(?:星期|週|周)?([一二三四五六日天])').allMatches(match[2]!)) {
+      final current = index(part[2]!);
+      if (weekday == current ||
+          (const {'至', '到', '–', '—', '~', '-'}.contains(part[1]) &&
+              (weekday - previous) % 7 <= (current - previous) % 7)) {
+        return true;
+      }
+      previous = current;
+    }
+    return false;
+  }
+  if (slots.isEmpty) {
+    final today = allowed(hk.weekday, '');
+    return (today: today, now: today && !start.isAfter(now));
+  }
+  final range = RegExp(r'([01]?\d|2[0-3]):([0-5]\d)\s*[-–—~至]\s*([01]?\d|2[0-3]):([0-5]\d)');
+  var today = false;
+  for (final origin in [midnight.subtract(const Duration(days: 1)), midnight]) {
+    for (final slot in slots) {
+      if (!allowed(origin.add(const Duration(hours: 8)).weekday, slot)) continue;
+      for (final match in range.allMatches(slot)) {
+        DateTime clock(int n) => origin.add(Duration(hours: int.parse(match[n]!), minutes: int.parse(match[n+1]!)));
+        final left = clock(1);
+        var right = clock(3);
+        if (!right.isAfter(left)) right = right.add(const Duration(days: 1));
+        if (start.isBefore(right) && left.isBefore(end)) {
+          today = true;
+          if (!start.isAfter(now) && !now.isBefore(left)) return (today: true, now: true);
+        }
+      }
     }
   }
-  return !parsedAny;
+  return (today: today, now: false);
+}
+
+bool isCouponAvailableNowHk(Coupon coupon, [DateTime? nowUtc]) {
+  if (nowUtc == null && coupon.decision.availableNow != null) return coupon.decision.availableNow!;
+  return _diningWindow((nowUtc ?? DateTime.now()).toUtc(), coupon.usageRules, coupon.timeSlots,
+      coupon.validFrom, coupon.validTo, coupon.remaining > 0).now;
 }
 
 /// True if the coupon mentions the given HK MTR district/station in its shop,

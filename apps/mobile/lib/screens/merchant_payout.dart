@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_client.dart';
@@ -11,7 +12,7 @@ import '../widgets/merchant_layout.dart';
 
 /// Test-mode Connect payout. A durable client request id is saved before
 /// sending, and server-side unresolved operations are loaded on every visit.
-class MerchantPayoutScreen extends StatefulWidget {
+class MerchantPayoutScreen extends StatelessWidget {
   const MerchantPayoutScreen(
       {super.key,
       required this.api,
@@ -21,10 +22,28 @@ class MerchantPayoutScreen extends StatefulWidget {
   final int shopId;
   final String shopName;
   @override
-  State<MerchantPayoutScreen> createState() => _MerchantPayoutScreenState();
+  Widget build(BuildContext context) => _MerchantPayoutScreenBody(
+      key: ValueKey((api, shopId)),
+      api: api,
+      shopId: shopId,
+      shopName: shopName);
 }
 
-class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
+class _MerchantPayoutScreenBody extends StatefulWidget {
+  const _MerchantPayoutScreenBody(
+      {super.key,
+      required this.api,
+      required this.shopId,
+      required this.shopName});
+  final ApiClient api;
+  final int shopId;
+  final String shopName;
+  @override
+  State<_MerchantPayoutScreenBody> createState() =>
+      _MerchantPayoutScreenState();
+}
+
+class _MerchantPayoutScreenState extends State<_MerchantPayoutScreenBody> {
   final _amount = TextEditingController();
   Map<String, dynamic>? _balance;
   Map<String, dynamic>? _localRequest;
@@ -48,6 +67,7 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
     setState(() {
       _balance = null;
       _localRequest = null;
+      _invalidSavedRequest = false;
       _active = [];
       _key = null;
       _message = null;
@@ -301,16 +321,9 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
       return;
     }
     final revision = widget.api.sessionRevision;
-    final id = row['request_id'];
-    final amount = row['amount'];
-    if (id is! String ||
-        !RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(id) ||
-        amount is! num ||
-        !amount.isFinite) {
-      return;
-    }
-    final value = amount.toStringAsFixed(2);
-    if (!_validAmount(value)) return;
+    if (!_canRestore(row)) return;
+    final id = row['request_id'] as String;
+    final value = (row['amount'] as num).toStringAsFixed(2);
     setState(() {
       _busy = true;
     });
@@ -340,6 +353,53 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
         });
       }
     }
+  }
+
+  bool _canRestore(Map<String, dynamic> row) {
+    final id = row['request_id'];
+    final amount = row['amount'];
+    return id is String &&
+        RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(id) &&
+        amount is num &&
+        amount.isFinite &&
+        _validAmount(amount.toStringAsFixed(2));
+  }
+
+  Widget _receipt(BuildContext context) {
+    final missing =
+        _active.any((r) => (r['request_id'] ?? '').toString().trim().isEmpty);
+    final recoverable = !_invalidSavedRequest &&
+        (_localRequest != null
+            ? _localCanRetry
+            : _active.length == 1 && _canRestore(_active.single));
+    final ids = {
+      for (final row in [..._active, if (_localRequest != null) _localRequest!])
+        if (row['request_id'] is String &&
+            (row['request_id'] as String).trim().isNotEmpty)
+          row['request_id'] as String
+    };
+    return Container(
+        color: CgColors.vendorInk,
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MerchantStatusPill(
+              active: recoverable,
+              label: missing
+                  ? context.tr('舊單缺號', 'Missing request number')
+                  : recoverable
+                      ? context.tr('可恢復原請求', 'Original request available')
+                      : context.tr('有衝突需核對', 'Conflicting request details')),
+          for (final id in ids)
+            TextButton.icon(
+                key: id == ids.first
+                    ? const ValueKey('payout-copy-request-id')
+                    : ValueKey('payout-copy-request-id-$id'),
+                style:
+                    TextButton.styleFrom(foregroundColor: CgColors.vendorGold),
+                onPressed: () => Clipboard.setData(ClipboardData(text: id)),
+                icon: const Icon(Icons.copy, size: 16),
+                label: Text(id)),
+        ]));
   }
 
   @override
@@ -465,6 +525,10 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
                               liveRegion: true, child: Text(_message!)),
                         ),
                       ],
+                        if (_invalidSavedRequest ||
+                            _active.isNotEmpty ||
+                            _localRequest != null)
+                          _receipt(context),
                       if (!_loading && _error == null && _balance != null) ...[
                         const SizedBox(height: CgTheme.space16),
                         Container(
@@ -523,6 +587,33 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
                             child: Text(context.tr('本機提款記錄無法讀取，請聯絡平台核對。',
                                 'Could not read the saved payout request. Contact support to verify it.')),
                           ),
+                        if (_localRequest != null) ...[
+                          const SizedBox(height: CgTheme.space12),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: CgColors.vendorBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(context.tr(
+                                    '本機保留 HK\$${_localRequest!['amount']} 的提款請求；若上次未送達，重試將提交該請求。',
+                                    'A request for HK\$${_localRequest!['amount']} is saved. Retrying submits the same request if it was not received.')),
+                                const SizedBox(height: CgTheme.space8),
+                                OutlinedButton(
+                                    onPressed:
+                                        _busy || !_localCanRetry || !ready
+                                            ? null
+                                            : () => _send(_localRequest!),
+                                    child: Text(context.tr('用同一請求核對或重試',
+                                        'Check or retry this request'))),
+                              ],
+                            ),
+                          ),
+                        ],
                         if (_active.isNotEmpty) ...[
                           const SizedBox(height: CgTheme.space16),
                           Container(
@@ -574,8 +665,7 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
                         if (_active.length == 1 &&
                             _localRequest == null &&
                             !_invalidSavedRequest &&
-                            _active.first['request_id'] is String &&
-                            _active.first['amount'] is num)
+                            _canRestore(_active.first))
                           Align(
                               alignment: Alignment.centerLeft,
                               child: TextButton(
@@ -584,40 +674,15 @@ class _MerchantPayoutScreenState extends State<MerchantPayoutScreen> {
                                       : () => _restore(_active.first),
                                   child: Text(context.tr(
                                       '恢復原提款請求', 'Resume payout request')))),
-                        if (_active.any((row) => row['request_id'] == null))
+                        if (_active.any((row) => (row['request_id'] ?? '')
+                            .toString()
+                            .trim()
+                            .isEmpty))
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: Text(context.tr('舊提款缺少請求編號，請聯絡平台核對。',
                                 'The previous payout has no request number. Contact support to verify it.')),
                           ),
-                        if (_localRequest != null) ...[
-                          const SizedBox(height: CgTheme.space12),
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              border:
-                                  Border.all(color: CgColors.vendorBorder),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(context.tr(
-                                    '本機保留 HK\$${_localRequest!['amount']} 的提款請求；若上次未送達，重試將提交該請求。',
-                                    'A request for HK\$${_localRequest!['amount']} is saved. Retrying submits the same request if it was not received.')),
-                                const SizedBox(height: CgTheme.space8),
-                                OutlinedButton(
-                                    onPressed:
-                                        _busy || !_localCanRetry || !ready
-                                            ? null
-                                            : () => _send(_localRequest!),
-                                    child: Text(context.tr('用同一請求核對或重試',
-                                        'Check or retry this request'))),
-                              ],
-                            ),
-                          ),
-                        ],
                         if (_active.isEmpty &&
                             _localRequest == null &&
                             !_invalidSavedRequest) ...[

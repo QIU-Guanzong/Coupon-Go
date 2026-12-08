@@ -9,6 +9,7 @@ import '../api_client.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
+import '../offer_decision.dart';
 import '../share_links.dart';
 import '../stripe_test_bridge.dart';
 import '../theme.dart';
@@ -80,8 +81,12 @@ class _PackageListScreenState extends State<PackageListScreen> {
   bool _loading = true;
   bool _error = false;
   late int _partyFilter = widget.initialParty; // 0=all, 1=1人, 2=2人, 4=4人+
-  late bool _noBookingOnly = widget.initialScene == 'no_booking';
-  late bool _under150Pp = widget.initialScene == 'under_150_pp';
+  late Set<MealFilter> _mealFilters = {
+    if (widget.initialScene == 'no_booking') MealFilter.walkIn,
+    if (widget.initialScene == 'under_150_pp') MealFilter.budget,
+  };
+  void _toggleMeal(MealFilter field) => setState(() => _mealFilters = toggleMealFilter(_mealFilters, field));
+
   late bool _refundableOnly = widget.initialScene == 'refundable';
   bool _cashbackOnly = false;
   String _sortBy = 'recommended'; // recommended | per_person | save_pct
@@ -129,19 +134,16 @@ class _PackageListScreenState extends State<PackageListScreen> {
     }
   }
 
-  double _perPerson(Package p) =>
-      p.personCount > 0 ? p.packagePrice / p.personCount : p.packagePrice;
+  double _perPerson(Package p) => p.payablePerPerson;
 
-  List<Package> get _filtered {
+  List<Package> _candidates({bool anyParty = false, bool anyRefund = false, bool anyCashback = false}) {
     final q = _searchCtrl.text.trim().toLowerCase();
     final res = _items.where((p) {
-      if (_partyFilter == 1 && p.personCount != 1) return false;
-      if (_partyFilter == 2 && p.personCount != 2) return false;
-      if (_partyFilter == 4 && p.personCount < 4) return false;
-      if (_noBookingOnly && p.needBooking) return false;
-      if (_under150Pp && _perPerson(p) > 150) return false;
-      if (_refundableOnly && p.isNonRefundable) return false;
-      if (_cashbackOnly && !p.cashbackEligible) return false;
+      if (!anyParty && _partyFilter == 1 && p.personCount != 1) return false;
+      if (!anyParty && _partyFilter == 2 && p.personCount != 2) return false;
+      if (!anyParty && _partyFilter == 4 && p.personCount < 4) return false;
+      if (!anyRefund && _refundableOnly && p.isNonRefundable) return false;
+      if (!anyCashback && _cashbackOnly && !p.cashbackEligible) return false;
       if (q.isNotEmpty) {
         final hay = '${p.name} ${p.shopName}'.toLowerCase();
         if (!hay.contains(q)) return false;
@@ -218,7 +220,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
 
   Widget _buildPackageCard(Package p) {
     final inCompare = _compareIds.contains(p.id);
-    final pp = _perPerson(p).round();
+    final pp = p.decision.priceLabel(context.tr) ?? formatHkd(_perPerson(p));
     final totalStock = p.soldCount + p.stockLeft;
     final heatRatio =
         totalStock > 0 ? (p.soldCount / totalStock).clamp(0.05, 0.98) : 0.0;
@@ -345,7 +347,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${p.shopName} · ${p.personCount} 人用 · 人均 \$$pp/位',
+                          '${p.shopName} · ${p.personCount} 人用 · $pp',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -392,7 +394,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                               ),
                             if (cashbackEnabled && p.cashbackEligible)
                               const EligibleCashbackBadge(),
-                            if (!p.needBooking)
+                            if (p.decision.walkIn)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 2),
@@ -486,7 +488,20 @@ class _PackageListScreenState extends State<PackageListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = _filtered;
+    final candidates = _candidates();
+    final visible = candidates.where((p) => p.decision.matches(_mealFilters)).toList();
+    final relax = visible.isEmpty ? relaxation(_mealFilters, candidates.map((p) => p.decision)) : null;
+    (String, VoidCallback)? alternative;
+    if (visible.isEmpty && relax == null) {
+      bool matchesMeal(Package p) => p.decision.matches(_mealFilters);
+      if (_partyFilter != 0 && _candidates(anyParty: true).any(matchesMeal)) {
+        alternative = (context.tr('放寬用餐人數', 'Any party size'), () => setState(() => _partyFilter = 0));
+      } else if (_refundableOnly && _candidates(anyRefund: true).any(matchesMeal)) {
+        alternative = (context.tr('包括不可退款套餐', 'Include non-refundable packages'), () => setState(() => _refundableOnly = false));
+      } else if (_cashbackOnly && _candidates(anyCashback: true).any(matchesMeal)) {
+        alternative = (context.tr('包括無回贈套餐', 'Include packages without cashback'), () => setState(() => _cashbackOnly = false));
+      }
+    }
     final selectedCount = _compareIds.length;
     return Scaffold(
       backgroundColor: CgColors.pageBg,
@@ -721,18 +736,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                   padding: const EdgeInsets.fromLTRB(
                                       12, 2, 12, 4),
                                   children: [
-                                    _scenePill(
-                                      context.tr('免預約', 'Walk-in'),
-                                      _noBookingOnly,
-                                      () => setState(() =>
-                                          _noBookingOnly = !_noBookingOnly),
-                                    ),
-                                    _scenePill(
-                                      context.tr('人均 \$150 內', '≤\$150/pp'),
-                                      _under150Pp,
-                                      () => setState(
-                                          () => _under150Pp = !_under150Pp),
-                                    ),
+                                    MealFilterChips(_mealFilters, _toggleMeal),
                                     _scenePill(
                                       context.tr('隨時退', 'Refundable'),
                                       _refundableOnly,
@@ -838,18 +842,13 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                                     color: CgColors
                                                         .textSecondary)),
                                             const SizedBox(height: 8),
-                                            TextButton(
-                                              onPressed: () => setState(() {
-                                                _partyFilter = 0;
-                                                _noBookingOnly = false;
-                                                _under150Pp = false;
-                                                _refundableOnly = false;
-                                                _cashbackOnly = false;
-                                                _searchCtrl.clear();
-                                              }),
-                                              child: Text(
-                                                  context.tr('重設篩選', 'Reset')),
-                                            ),
+                                            if (relax != null) RelaxMealFilter(relax, _toggleMeal),
+                                            if (alternative case final action?)
+                                              TextButton(
+                                                key: const ValueKey('offer-relax-one'),
+                                                onPressed: action.$2,
+                                                child: Text(action.$1),
+                                              ),
                                           ],
                                         ),
                                       )
@@ -921,24 +920,8 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
   double _pp(Package p) =>
       p.personCount > 0 ? p.packagePrice / p.personCount : p.packagePrice;
 
-  bool _isServiceFree(Package p) => p.excludes.any((e) {
-        final s = e.toLowerCase();
-        return s.contains('免收加一') || s.contains('免加一') || s.contains('no service');
-      });
-
-  double _allInTotal(Package p) {
-    var total = p.packagePrice;
-    if (_includeServiceCharge && !_isServiceFree(p)) {
-      total += p.packagePrice * 0.10;
-    }
-    if (_includeTeaCharge) {
-      total += 15.0 * (p.personCount > 0 ? p.personCount : 1);
-    }
-    return total;
-  }
-
-  double _allInPp(Package p) =>
-      p.personCount > 0 ? _allInTotal(p) / p.personCount : _allInTotal(p);
+  bool _isServiceFree(Package p) => p.decision.noService;
+  double _allInPp(Package p) => p.payablePerPerson;
 
   Future<void> _copyComparison(BuildContext context, {bool pollMode = false}) async {
     final t = context.tr;
@@ -949,13 +932,14 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
               '🍽️ [Coupon GO! Package Comparison]'));
     for (var i = 0; i < widget.packages.length; i++) {
       final p = widget.packages[i];
-      final pp = _pp(p).round();
-      final allIn = _allInPp(p).round();
+      final pp = formatHkd(_pp(p));
+      final price = p.decision.priceLabel(t) ?? formatHkd(_allInPp(p));
       final saveText =
           p.savePercent >= 1 ? ' · 省 ${p.savePercent.toStringAsFixed(0)}%' : '';
-      final bookText = p.needBooking ? t('需預約', 'Booking req.') : t('免預約', 'Walk-in');
+      final bookText = p.needBooking ? t('需預約', 'Booking req.') : p.decision.walkIn ? t('免預約', 'Walk-in') : t('預約待確認', 'Check booking');
       buffer.writeln(
-          '${i + 1}️⃣ ${p.name}（${p.shopName}）— ${formatHkd(p.packagePrice)}｜票面人均 HK\$$pp｜全包約 HK\$$allIn｜$bookText$saveText');
+          t('${i + 1}. ${p.name}（${p.shopName}）｜票面人均 $pp｜$price｜$bookText$saveText',
+            '${i + 1}. ${p.name} (${p.shopName}) · Listed $pp/pp · $price · $bookText'));
     }
     if (pollMode) {
       buffer.writeln(t(
@@ -979,6 +963,10 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
   Widget build(BuildContext context) {
     final t = context.tr;
     final packages = widget.packages;
+    if (packages.isEmpty) {
+      return SafeArea(child: Padding(padding: const EdgeInsets.all(16),
+          child: Text(t('沒有可比較的套餐', 'No packages to compare'))));
+    }
     final minPp = packages.map(_pp).reduce((a, b) => a < b ? a : b);
     final minAllInPp = packages.map(_allInPp).reduce((a, b) => a < b ? a : b);
     final maxSave =
@@ -1128,7 +1116,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                           ),
                         ),
                         child: Text(
-                          t('計入 +10% 加一服務費', '+10% service fee'),
+                          t('必付費用', 'Required charges'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -1159,7 +1147,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                           ),
                         ),
                         child: Text(
-                          t('計入茶芥 HK\$15/位', '+HK\$15/pp tea'),
+                          t('可選加購', 'Optional extras'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -1230,7 +1218,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                       ),
                       // 2. 到手總價
                       rowBand(
-                        context.tr('到手總價', 'Total price'),
+                        context.tr('套餐票面價', 'Listed package price'),
                         shaded: true,
                         [
                           for (final p in packages)
@@ -1310,7 +1298,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                       ),
                       // 3b. 真實全包人均（含加一 / 茶芥估算）
                       rowBand(
-                        t('真實全包人均', 'True all-in / pp'),
+                        t('計及已知收費的人均金額', 'Per person with known fees'),
                         shaded: true,
                         [
                           for (final p in packages)
@@ -1323,8 +1311,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    t('全包約 HK\$${allIn.round()} / 位',
-                                        'All-in ~HK\$${allIn.round()}/pp'),
+                                    p.decision.priceLabel(t) ?? formatHkd(allIn),
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
@@ -1336,7 +1323,11 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                                       ],
                                     ),
                                   ),
-                                  if (scFree || isBestAllIn)
+                                  if (_includeTeaCharge)
+                                    for (final note in p.decision.optionalExtras) Text(note),
+                                  if (_includeServiceCharge && p.decision.requiredExtra > 0)
+                                    Text(t('已計入 ${formatHkd(p.decision.requiredExtra)}', 'Includes ${formatHkd(p.decision.requiredExtra)}')),
+                                  if (scFree || (isBestAllIn && p.decision.feesConfirmed))
                                     Padding(
                                       padding: const EdgeInsets.only(top: 3),
                                       child: Text(
@@ -1413,7 +1404,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                             Text(
                               p.needBooking
                                   ? context.tr('需提前預約', 'Required')
-                                  : context.tr('免預約即用', 'No booking'),
+                                  : p.decision.walkIn ? context.tr('免預約即用', 'No booking') : context.tr('預約待確認', 'Check booking'),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
@@ -1937,7 +1928,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
         ? context.tr('該套餐售出後不可退', 'Non-refundable')
         : _displayRefundRule(context, p);
     final perPerson = p.personCount > 0 && p.packagePrice > 0
-        ? (p.packagePrice / p.personCount).round()
+        ? p.payablePerPerson.toStringAsFixed(2)
         : null;
 
     Widget factBadge(IconData icon, String text, {bool positive = false}) =>
@@ -2252,8 +2243,8 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                 : Icons.flash_on_rounded,
                             p.needBooking
                                 ? sharedText('需提前預約', 'Advance booking required')
-                                : sharedText('免預約即用', 'Walk-in ready'),
-                            positive: !p.needBooking,
+                                : p.decision.walkIn ? sharedText('免預約即用', 'Walk-in ready') : sharedText('預約待確認', 'Check booking'),
+                            positive: p.decision.walkIn,
                           ),
                           factBadge(
                             p.isNonRefundable
@@ -2797,7 +2788,7 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                           label: sharedText('預約提示', 'Booking'),
                           value: p.bookingNotice,
                         )
-                      else if (!_shared && !p.needBooking)
+                      else if (!_shared && p.decision.walkIn)
                         const _RuleRow(
                           icon: Icons.flash_on_outlined,
                           label: '是否需預約',
@@ -3401,8 +3392,8 @@ class _PackageCheckoutScreenState extends State<PackageCheckoutScreen> {
                               Expanded(
                                 child: Text(
                                   context.tr(
-                                    '共 ${(p.personCount > 0 ? p.personCount : 1) * _qty} 位享用 · 人均 ${formatHkd(p.packagePrice / (p.personCount > 0 ? p.personCount : 1))}',
-                                    'For ${(p.personCount > 0 ? p.personCount : 1) * _qty} · ${formatHkd(p.packagePrice / (p.personCount > 0 ? p.personCount : 1))} / pax',
+                                    '共 ${(p.personCount > 0 ? p.personCount : 1) * _qty} 位享用 · 人均 ${formatHkd(p.payablePerPerson)}',
+                                    'For ${(p.personCount > 0 ? p.personCount : 1) * _qty} · ${formatHkd(p.payablePerPerson)} / pax',
                                   ),
                                   style: const TextStyle(
                                     fontSize: 12,
@@ -3722,7 +3713,7 @@ class PackageTermsScreen extends StatelessWidget {
                             '有效期：${p.validFrom == null ? '' : '${formatDateYmd(p.validFrom)} 至 '}${formatDateYmd(p.validTo)}'),
                       if (p.timeSlots.isNotEmpty)
                         Text('可用時段：${p.timeSlots.join('、')}'),
-                      Text(p.needBooking ? '需提前預約。' : '無需預約。'),
+                      Text(p.needBooking ? '需提前預約。' : p.decision.walkIn ? '無需預約。' : '預約要求待確認。'),
                       if (p.perUserLimit != null)
                         Text('每人限購 ${p.perUserLimit} 份。'),
                       if (p.stackable != null)

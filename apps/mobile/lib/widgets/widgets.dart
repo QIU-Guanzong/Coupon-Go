@@ -9,6 +9,21 @@ import '../language.dart';
 import '../models.dart';
 import '../theme.dart';
 
+/// Recreate account-bound page state when credentials or the API change.
+class ApiSessionView extends StatelessWidget {
+  const ApiSessionView({super.key, required this.api, required this.child});
+  final ApiClient api;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: api,
+        builder: (_, child) => KeyedSubtree(
+            key: ValueKey((api, api.sessionRevision)), child: child!),
+        child: child,
+      );
+}
+
 /// The same catalogue item retains its cover across browsing and checkout.
 class CatalogPhoto extends StatelessWidget {
   const CatalogPhoto({
@@ -371,7 +386,8 @@ class CouponCard extends StatelessWidget {
       originalPrice: coupon.comparableOriginalPrice,
       cashbackEligible: coupon.cashbackEligible,
       location: location,
-      condition: condition,
+      condition: [if (coupon.decision.priceLabel(context.tr) case final price?) price,
+        if (condition.isNotEmpty) condition].join(' · '),
     );
     final lowStockBadge = (coupon.remaining > 0 && coupon.remaining <= 5)
         ? Container(
