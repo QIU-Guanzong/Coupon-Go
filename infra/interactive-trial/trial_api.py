@@ -281,6 +281,8 @@ WRITE_PATHS = tuple(re.compile(p) for p in (
     r'/api/v3/orders/[0-9]+/(?:demo-payment|confirm-payment|retry-payment|cancel|refund)',
     r'/api/v3/(?:packages|coupons)/[0-9]+/refund',
     r'/api/v3/notifications/(?:read-all|[0-9]+/read)',
+    r'/api/v3/reviews/[1-9][0-9]{0,17}/helpful',
+    r'/api/v3/limited-time-notification',
 ))
 DENY_READ = re.compile(
     r'/api/v3/(?:_dev|dev|merchant-files|uploads|qbot|public-coupons|'
@@ -290,6 +292,7 @@ SETTLE_ACTION = re.compile(r'/api/v3/(?:new-scan-coupon(?:/batch)?|redemptions/[
 EXCHANGE_OPTIONS = '/api/v3/points/exchange-options'
 MY_REVIEWS = '/api/v3/reviews/mine'
 APPLICATION = '/api/v3/admin/merchant-applications'
+SHOP_MEMBERS = re.compile(r'/api/v3/admin/shops/[1-9][0-9]{0,17}/members')
 APPLICATION_NAMES = frozenset({'海港小店', '山邊小館'})
 TEXT_REVIEW_KEYS = {'wallet_item_id', 'redemption_id', 'taste', 'ambience', 'service',
                     'content', 'images', 'tags', 'claim_points'}
@@ -633,6 +636,8 @@ class TrialGateway:
                 return await JSONResponse({'detail': '請檢查問題內容'}, 422)(scope, receive, send)
             lookup = qbot.local_request(question)
             if not QBOT_URL and lookup is None:
+                lookup = qbot.fallback_local_request(question)
+            if not QBOT_URL and lookup is None:
                 return await JSONResponse({'detail': 'Q仔暫未開放，請稍後再試'}, 503)(scope, receive, send)
             with LOCK:
                 local = lookup is not None
@@ -693,8 +698,11 @@ class TrialGateway:
                               if method == verb and pattern.fullmatch(path)), None)
         is_exchange_list = path == EXCHANGE_OPTIONS and method == 'GET'
         is_my_reviews = path == MY_REVIEWS and method == 'GET'
+        is_shop_members = method == 'GET' and SHOP_MEMBERS.fullmatch(path) is not None
         if (not path.startswith('/api/v3/') or DENY_READ.match(path)
-                or (path.startswith('/api/v3/admin') and not (path == APPLICATION and method == 'POST'))
+                or (path.startswith('/api/v3/admin')
+                    and not (path == APPLICATION and method == 'POST')
+                    and not is_shop_members)
                 or (path == '/api/v3/merchant/connect/payouts' and method not in ('GET', 'HEAD'))):
             return await JSONResponse({'detail': '此功能不可用'}, 403)(scope, receive, send)
         if method not in ('GET', 'HEAD') and not (legacy_allowed or required_role):
@@ -706,10 +714,11 @@ class TrialGateway:
             payload = security.decode_token(token) if scheme.lower() == 'bearer' else None
             if not payload or payload.get('trial') != sid or payload.get('role') not in ('customer', 'vendor'):
                 return await JSONResponse({'detail': '身份已失效，請重新選擇'}, 401)(scope, receive, send)
-        if required_role or is_exchange_list or is_my_reviews:
+        if required_role or is_exchange_list or is_my_reviews or is_shop_members:
             if payload is None:
                 return await JSONResponse({'detail': '請選擇身份'}, 401)(scope, receive, send)
-            if payload.get('role') != (required_role or 'customer'):
+            expected_role = required_role or ('vendor' if is_shop_members else 'customer')
+            if payload.get('role') != expected_role:
                 return await JSONResponse({'detail': '目前身份無權執行此操作'}, 403)(scope, receive, send)
         if is_my_reviews:
             rows = await asyncio.to_thread(_my_reviews, session_path, int(payload['sub']))

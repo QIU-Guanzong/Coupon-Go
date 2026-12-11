@@ -47,15 +47,70 @@ def test_seed_hk_showcase_idempotent_and_assets_exist(tmp_path):
             assert sr.review_count >= 1
             assert sr.overall >= 4.0
 
-    # Verify all referenced image paths exist in apps/mobile/assets/images/
+    # Verify all 15 HK districts (including Sham Shui Po, Tuen Mun, and Tai Wai),
+    # exact dish subtotals, deterministic offer_decision fee confirmation, and local assets.
+    from datetime import datetime, timedelta
+
+    from app.offer_decision import dining_decision
+    from app.seed_hk_showcase import _build_pkg_rules
+
+    districts = {m[4] for m in HK_SHOWCASE_MERCHANTS}
+    for required_district in (
+        "灣仔",
+        "銅鑼灣",
+        "尖沙咀",
+        "旺角",
+        "中環",
+        "佐敦",
+        "觀塘",
+        "沙田",
+        "西環",
+        "荃灣",
+        "元朗",
+        "將軍澳",
+        "深水埗",
+        "屯門",
+        "大圍",
+    ):
+        assert required_district in districts, f"Missing district {required_district}"
+
     repo_root = Path(__file__).resolve().parents[3]
     mobile_root = repo_root / "apps/mobile"
+    ref_weekday = datetime(2026, 12, 10, 5, 0, 0)  # Thursday 13:00 HKT
+    ref_sunday = datetime(2026, 12, 13, 5, 0, 0)   # Sunday 13:00 HKT
     for m in HK_SHOWCASE_MERCHANTS:
-        shop_cover, offers, coupon_spec = m[8], m[10], m[11]
+        shop_en, shop_cover, offers, coupon_spec = m[1], m[8], m[10], m[11]
         assert (mobile_root / shop_cover).is_file(), f"Missing {shop_cover}"
         for offer in offers:
-            assert (mobile_root / offer[6]).is_file(), f"Missing {offer[6]}"
+            title, people, orig, price, slot, booking, pkg_cover, contents, inc, exc = offer
+            assert (mobile_root / pkg_cover).is_file(), f"Missing {pkg_cover}"
+            subtotal = sum(int(item[1]) * float(item[2]) for item in contents)
+            assert round(subtotal, 2) == round(float(orig), 2), (
+                f"Subtotal mismatch for {shop_en} / {title}: {subtotal} != {orig}"
+            )
+            rules = _build_pkg_rules(slot, booking, inc, exc, title)
+            for probe_now in (ref_weekday, ref_sunday):
+                decision = dining_decision(
+                    rules,
+                    price,
+                    orig,
+                    people,
+                    probe_now - timedelta(days=1),
+                    probe_now + timedelta(days=90),
+                    30,
+                    now=probe_now,
+                )
+                assert decision["fees_confirmed"] is True, f"Unconfirmed fees on {title}"
         if coupon_spec:
             assert (mobile_root / coupon_spec[5]).is_file(), f"Missing {coupon_spec[5]}"
+
+    for shop_en, rows in HK_REVIEWS.items():
+        reviewer_indices = [r[0] for r in rows]
+        assert len(reviewer_indices) == len(set(reviewer_indices)), (
+            f"Duplicate reviewer index in {shop_en}"
+        )
+        for row in rows:
+            for img_path in (row[7] if len(row) > 7 and row[7] else []):
+                assert (mobile_root / img_path).is_file(), f"Missing review photo {img_path}"
 
     engine.dispose()

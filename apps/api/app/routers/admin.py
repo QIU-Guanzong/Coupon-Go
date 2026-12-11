@@ -27,7 +27,7 @@ from ..deps import get_current_user, require_role
 from ..models_line_b import AdminAuditLog, MerchantApplication, Review
 from ..notify import notify
 from ..permissions_line_f import ALL_ROLES
-from ..serializers import coupon_out, shop_out
+from ..serializers import coupon_out, coupons_out_batch, shop_out, shops_out_batch
 from ..shared import audit_log as _log, csv_response, paginate
 
 router = APIRouter()
@@ -435,25 +435,56 @@ def admin_shops(page: int = Query(1, ge=1),
                 admin: models.User = Depends(admin_only),
                 db: Session = Depends(get_db)):
     from ..models_line_b import ShopRating
-    shops = db.query(models.Shop).order_by(models.Shop.id).all()
+    all_shops = db.query(models.Shop).order_by(models.Shop.id).all()
+    paged = paginate(all_shops, page, page_size)
+    shops = paged["items"]
+    shop_ids = [s.id for s in shops]
+    vendor_ids = {s.vendor_id for s in shops if s.vendor_id}
+    vendor_emails = (
+        dict(db.query(models.User.id, models.User.email).filter(models.User.id.in_(vendor_ids)).all())
+        if vendor_ids
+        else {}
+    )
+    ratings = (
+        {r.shop_id: r for r in db.query(ShopRating).filter(ShopRating.shop_id.in_(shop_ids)).all()}
+        if shop_ids
+        else {}
+    )
+    coupon_counts = (
+        dict(
+            db.query(models.Coupon.shop_id, func.count(models.Coupon.id))
+            .filter(models.Coupon.shop_id.in_(shop_ids))
+            .group_by(models.Coupon.shop_id)
+            .all()
+        )
+        if shop_ids
+        else {}
+    )
+    redemption_counts = (
+        dict(
+            db.query(models.Redemption.shop_id, func.count(models.Redemption.id))
+            .filter(models.Redemption.shop_id.in_(shop_ids))
+            .group_by(models.Redemption.shop_id)
+            .all()
+        )
+        if shop_ids
+        else {}
+    )
+    base_shops = shops_out_batch(db, shops)
     rows = []
-    for s in shops:
-        vendor = db.query(models.User).filter(models.User.id == s.vendor_id).first()
-        rating = db.query(ShopRating).filter(ShopRating.shop_id == s.id).first()
+    for s, base in zip(shops, base_shops):
+        rating = ratings.get(s.id)
         rows.append({
-            **shop_out(db, s),
-            "vendor_email": vendor.email if vendor else "",
-            "coupon_count": db.query(models.Coupon).filter(
-                models.Coupon.shop_id == s.id).count(),
-            "redemption_count": db.query(models.Redemption).filter(
-                models.Redemption.shop_id == s.id).count(),
+            **base,
+            "vendor_email": vendor_emails.get(s.vendor_id) or "",
+            "coupon_count": int(coupon_counts.get(s.id, 0)),
+            "redemption_count": int(redemption_counts.get(s.id, 0)),
             "rating_overall": rating.overall if rating else None,
             "review_count": rating.review_count if rating else 0,
         })
-    out = paginate(rows, page, page_size)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "shops": out["items"]}
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "shops": rows}
 
 
 @router.get("/admin/coupons")
@@ -467,11 +498,10 @@ def admin_coupons(status: str = Query(None), shop_id: int = Query(None),
         q = q.filter(models.Coupon.status == status)
     if shop_id:
         q = q.filter(models.Coupon.shop_id == shop_id)
-    rows = [coupon_out(db, c) for c in q.all()]
-    out = paginate(rows, page, page_size)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "coupons": out["items"]}
+    paged = paginate(q.all(), page, page_size)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "coupons": coupons_out_batch(db, paged["items"])}
 
 
 @router.get("/admin/redemptions")
@@ -485,28 +515,41 @@ def admin_redemptions(shop_id: int = Query(None), page: int = Query(1, ge=1),
                    models.Redemption.id.desc()))
     if shop_id:
         q = q.filter(models.Redemption.shop_id == shop_id)
-    rows = []
-    for r in q.all():
-        c = db.query(models.Coupon).filter(models.Coupon.id == r.coupon_id).first()
-        s = db.query(models.Shop).filter(models.Shop.id == r.shop_id).first()
-        rows.append({
+    all_reds = q.all()
+    paged = paginate(all_reds, page, page_size)
+    target_reds = all_reds if format == "csv" else paged["items"]
+    cids = {r.coupon_id for r in target_reds if r.coupon_id}
+    sids = {r.shop_id for r in target_reds if r.shop_id}
+    coupon_names = (
+        dict(db.query(models.Coupon.id, models.Coupon.coupon_name).filter(models.Coupon.id.in_(cids)).all())
+        if cids
+        else {}
+    )
+    shop_names = (
+        dict(db.query(models.Shop.id, models.Shop.name).filter(models.Shop.id.in_(sids)).all())
+        if sids
+        else {}
+    )
+    rows = [
+        {
             "id": r.id, "wallet_item_id": r.wallet_item_id,
             "coupon_id": r.coupon_id,
-            "coupon_name": c.coupon_name if c else "",
-            "shop_id": r.shop_id, "shop_name": s.name if s else "",
+            "coupon_name": coupon_names.get(r.coupon_id) or "",
+            "shop_id": r.shop_id, "shop_name": shop_names.get(r.shop_id) or "",
             "scanned_by_vendor_id": r.scanned_by_vendor_id,
             "scanned_at": r.scanned_at.isoformat() if r.scanned_at else None,
-        })
+        }
+        for r in target_reds
+    ]
     if format == "csv":
         columns = ["id", "wallet_item_id", "coupon_id", "coupon_name",
                    "shop_id", "shop_name", "scanned_by_vendor_id",
                    "scanned_at"]
         return csv_response("redemptions.csv", columns,
                             [[row[k] for k in columns] for row in rows])
-    out = paginate(rows, page, page_size)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "redemptions": out["items"]}
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "redemptions": rows}
 
 
 @router.get("/admin/users")

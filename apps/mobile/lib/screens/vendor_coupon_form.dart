@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api_client.dart';
@@ -8,6 +9,7 @@ import '../language.dart';
 import '../theme.dart';
 import '../vendor_coupon_lifecycle.dart';
 import '../widgets/merchant_layout.dart';
+import '../widgets/merchant_pricing_simulator.dart';
 import '../widgets/widgets.dart';
 import 'coupon_branch_scope.dart';
 
@@ -1261,6 +1263,22 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                               _branchIds = ids;
                             }),
                           ),
+                        MerchantCouponPricingSimulatorCard(
+                          couponType: _type,
+                          salePriceController: _salePrice,
+                          regularPriceController: _regularPrice,
+                          discountPriceController: _discountPrice,
+                          cashController: _cash,
+                          percentageController: _percentage,
+                          minSpendController: _minSpend,
+                          totalController: _total,
+                          locked: _controlsLocked,
+                          editing: _editing,
+                          onApplySuggestedMinSpend: (suggested) {
+                            _minSpend.text = suggested;
+                            setState(() => _dirty = true);
+                          },
+                        ),
                         ListenableBuilder(
                           listenable: Listenable.merge([
                               _name,
@@ -1444,6 +1462,53 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                               );
                             },
                           ),
+                        const SizedBox(height: CgTheme.space8),
+                        OutlinedButton.icon(
+                          key: const ValueKey('vendor-coupon-promo-copy'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: CgColors.primary,
+                            side: const BorderSide(color: Color(0xFFE3C6BE)),
+                            backgroundColor: const Color(0xFFFFFBF8),
+                          ),
+                          onPressed: _controlsLocked
+                              ? null
+                              : () {
+                                  final store = _shops
+                                          ?.where((s) => s['id'] == _shopId)
+                                          .map((s) => '${s['name'] ?? ''}')
+                                          .firstOrNull ??
+                                      (widget.editCoupon?['shop_name'] as String?) ??
+                                      '本店';
+                                  final title = _name.text.trim().isEmpty
+                                      ? '限時堂食優惠券'
+                                      : _name.text.trim();
+                                  final minVal = _parseAmount(_minSpend) ?? 0;
+                                  final minLine = minVal > 0
+                                      ? '消費滿 ${formatHkd(minVal)} 即可使用'
+                                      : '免最低消費門檻，即領即用';
+                                  final stockVal = int.tryParse(_total.text.trim()) ?? 0;
+                                  final copy = [
+                                    '🧧【$store｜$title】街坊著數快閃！',
+                                    '✨ $minLine${stockVal > 0 ? '（限量 $stockVal 張，手快有手慢無！）' : ''}',
+                                    if (_terms.text.trim().isNotEmpty)
+                                      '📌 ${_terms.text.trim()}',
+                                    '📲 立即打開 Coupon GO! 免費領券存入 Q Wallet，到店出示 QR Code 一掃即減！',
+                                    '#香港著數 #香港搵食 #CouponGO #${store.replaceAll(RegExp(r'\s+'), '')}',
+                                  ].join('\n');
+                                  Clipboard.setData(ClipboardData(text: copy));
+                                  showCgToast(
+                                    context,
+                                    context.tr('已複製港味推廣文案，可直貼 WhatsApp / IG！',
+                                        'Promo copy copied for WhatsApp / IG!'),
+                                  );
+                                },
+                          icon: const Icon(Icons.campaign_outlined, size: 18),
+                          label: Text(
+                            context.tr('一鍵複製 WhatsApp / IG 港味推廣文案',
+                                'Copy WhatsApp / IG HK promo copy'),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
                         const SizedBox(height: CgTheme.space12),
                         ListTile(
                           contentPadding: EdgeInsets.zero,

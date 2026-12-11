@@ -51,6 +51,29 @@ void main() {
     expect(meal(64, 88, {'includes': ['飲品享 10% 折扣']}).decision.feesConfirmed, isFalse);
     expect(meal(64, 88, {'includes': ['假期需預約'], 'excludes': ['按原價加一']}).decision.requiredExtra, 8.8);
     expect(meal(64, 88, {'service_charge_note': '平日免加一，假期按原價加一'}).decision.noService, isFalse);
+    final fri = DateTime.utc(2026, 12, 11);
+    final sun = DateTime.utc(2026, 12, 13);
+    final xmas = DateTime.utc(2026, 12, 25);
+    final condRules = {'excludes': ['星期日及公眾假期按原價另收加一服務費']};
+    final friDimSum = Package.fromJson({
+      'person_count': 4, 'package_price': 468, 'original_price': 628, 'usage_rules': condRules,
+    }, at: fri);
+    final sunDimSum = Package.fromJson({
+      'person_count': 4, 'package_price': 468, 'original_price': 628, 'usage_rules': condRules,
+    }, at: sun);
+    final xmasDimSum = Package.fromJson({
+      'person_count': 4, 'package_price': 468, 'original_price': 628, 'usage_rules': condRules,
+    }, at: xmas);
+    expect(friDimSum.decision.noService, isFalse);
+    expect(friDimSum.decision.feesConfirmed, isTrue);
+    expect(friDimSum.payablePerPerson, closeTo(117.0, .001));
+    expect(sunDimSum.decision.requiredExtra, closeTo(62.8, .001));
+    expect(sunDimSum.payablePerPerson, closeTo(132.7, .001));
+    expect(xmasDimSum.decision.requiredExtra, closeTo(62.8, .001));
+    final spa = meal(328, 480, {'includes': ['全程零硬銷保證、獨立私密房間、免收小費']});
+    expect(spa.decision.noService, isTrue);
+    expect(spa.decision.feesConfirmed, isTrue);
+    expect(spa.payablePerPerson, 328);
     expect(lunch.decision.walkIn, isTrue);
     expect(beef.decision.walkIn, isFalse);
   });

@@ -9,6 +9,7 @@ import '../language.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
+import 'merchant_reviews.dart' show buildHkPoliteReplyTemplates;
 
 /// Line B screens: 3-dim review form + shop reviews (F6 v1) and the
 /// admin v1 management pages (F4 v1: onboarding review + read-only
@@ -2050,32 +2051,147 @@ class _MerchantReviewReplyScreenState extends State<MerchantReviewReplyScreen> {
 
   Future<void> _reply(Review rev) async {
     if (!_current) return;
-    var draft = '';
-    final text = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => ListenableBuilder(
-        listenable: widget.api,
-        builder: (c, _) => !_current
-            ? AlertDialog(
-                content: Text(c.tr(
-                  '帳戶已切換，請返回重試。',
-                  'The account changed. Go back and try again.',
-                )),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: Text(c.tr('關閉', 'Close')),
-                  ),
-                ],
-              )
-            : AlertDialog(
+    final ctrl = TextEditingController();
+    var smartCursor = 0;
+    String? text;
+    try {
+      text = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogCtx, setDialogState) => ListenableBuilder(
+            listenable: widget.api,
+            builder: (c, _) {
+              if (!_current) {
+                return AlertDialog(
+                  content: Text(c.tr(
+                    '帳戶已切換，請返回重試。',
+                    'The account changed. Go back and try again.',
+                  )),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: Text(c.tr('關閉', 'Close')),
+                    ),
+                  ],
+                );
+              }
+              final templates = buildHkPoliteReplyTemplates(
+                rev,
+                shopName: widget.shopName,
+                english: LanguageScope.of(c).english,
+              );
+              void applyBody(String body) {
+                ctrl.value = TextEditingValue(
+                  text: body,
+                  selection: TextSelection.collapsed(offset: body.length),
+                );
+                setDialogState(() {});
+              }
+
+              return AlertDialog(
                 title: Text(c.tr('回覆差評', 'Reply to review')),
-                content: TextField(
-                  onChanged: (value) => draft = value,
-                  maxLines: 4,
-                  maxLength: 500,
-                  decoration: InputDecoration(
-                    hintText: c.tr('寫下商戶回覆…', 'Write a reply…'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        key: const ValueKey('bad-review-reply-templates'),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFCF5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFEBD7A7)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  c.tr('零算力港味禮貌回評', 'Zero-compute HK reply'),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: CgColors.vendorLink,
+                                  ),
+                                ),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: templates.isEmpty
+                                      ? null
+                                      : () {
+                                          final pick = templates[
+                                              smartCursor % templates.length];
+                                          smartCursor++;
+                                          applyBody(pick.body);
+                                        },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF1D6),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      c.tr('一鍵生成', '1-tap draft'),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF7A4E00),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final tpl in templates)
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () => applyBody(tpl.body),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 9, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                            color: const Color(0xFFE7CE92)),
+                                      ),
+                                      child: Text(
+                                        tpl.label,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF7A4E00),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextField(
+                        controller: ctrl,
+                        maxLines: 4,
+                        maxLength: 500,
+                        decoration: InputDecoration(
+                          hintText: c.tr('寫下商戶回覆…', 'Write a reply…'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 actions: [
@@ -2085,13 +2201,18 @@ class _MerchantReviewReplyScreenState extends State<MerchantReviewReplyScreen> {
                   ),
                   TextButton(
                     onPressed: () =>
-                        Navigator.pop(dialogContext, draft.trim()),
+                        Navigator.pop(dialogContext, ctrl.text.trim()),
                     child: Text(c.tr('發送回覆', 'Send reply')),
                   ),
                 ],
-              ),
-      ),
-    );
+              );
+            },
+          ),
+        ),
+      );
+    } finally {
+      ctrl.dispose();
+    }
     if (!_current || text == null || text.isEmpty) return;
     try {
       await widget.api.replyReview(rev.id, text);

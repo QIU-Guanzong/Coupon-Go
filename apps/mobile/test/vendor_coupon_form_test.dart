@@ -7,6 +7,7 @@ import 'package:coupon_go/language.dart';
 import 'package:coupon_go/screens/vendor.dart';
 import 'package:coupon_go/screens/vendor_coupon_workspace.dart';
 import 'package:coupon_go/theme.dart';
+import 'package:coupon_go/widgets/merchant_pricing_simulator.dart';
 import 'package:coupon_go/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -485,5 +486,48 @@ void main() {
     expect(find.byType(DatePickerDialog), findsOneWidget);
     expect(t.takeException(), isNull);
     expect(api.saves, isEmpty);
+  });
+
+  test('zero-compute coupon margin engine covers Price, Cash, Discount and Gift models', () {
+    final paid = computeCouponMarginEstimate(
+      couponType: 'Price',
+      salePrice: 88,
+      regularPrice: 120,
+      commissionRate: 0.10,
+      directCostRate: 0.30,
+      totalQuantity: 50,
+    )!;
+    expect(paid.isOnlinePaid, isTrue);
+    expect(paid.platformCommission, 8.8);
+    expect(paid.merchantTakeHome, 79.2);
+    expect(paid.estimatedDirectCost, 36.0);
+    expect(paid.estimatedGrossProfit, 43.2);
+    expect(paid.batchNetTakeHome, 3960.0);
+
+    final cash = computeCouponMarginEstimate(
+      couponType: 'Cash',
+      cashAmount: 30,
+      minSpend: 150,
+      directCostRate: 0.30,
+    )!;
+    expect(cash.isOnlinePaid, isFalse);
+    expect(cash.platformCommission, 0.0);
+    expect(cash.merchantTakeHome, 120.0);
+    expect(cash.estimatedGrossProfit, 75.0);
+  });
+
+  testWidgets('coupon pricing simulator recommends min spend for Cash coupon and previews margin', (t) async {
+    final api = _CouponFixture();
+    await _open(t, Scaffold(body: IssueCouponScreen(api: api)));
+    final type = find.byKey(const ValueKey('issue-coupon-type'));
+    await _tap(t, type);
+    await _tap(t, find.text('現金優惠券').last);
+    await _enter(t, find.widgetWithText(TextField, '現金金額'), '35');
+    expect(find.byKey(const ValueKey('vendor-coupon-margin-card')), findsOneWidget);
+    final suggestMin = find.byKey(const ValueKey('coupon-suggest-min-spend'));
+    await _tap(t, suggestMin);
+    // 35 * 4 = 140 min spend -> merchant dine-in take-home = 140 - 35 = HK$105.00
+    expect(find.textContaining(r'實收 HK$105.00'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

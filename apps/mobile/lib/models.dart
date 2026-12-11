@@ -58,33 +58,83 @@ class OfferDecision {
     }
     Iterable<String> terms(dynamic value) =>
         value is List ? value.whereType<String>() : value is String ? [value] : const [];
+    final now = (at ?? DateTime.now()).toUtc();
+    final hk = now.add(const Duration(hours: 8));
     final notes = [
       for (final field in ['includes', 'excludes', 'service_charge_note']) ...terms(rules[field]),
     ];
     final text = notes.join(' ');
     final included = terms(rules['includes']).any((n) =>
         const {'加一服務費', '服務費', '加一', '10%服務費'}.contains(n.trim()));
-    final feeTerms = notes.expand((n) => n.split(RegExp('[；;。]')))
-        .where(RegExp('加一|服務費|service (?:fee|charge)', caseSensitive: false).hasMatch).join(' ');
-    final conditional = RegExp('假期|星期[一二三四五六日天]|週末|周末|平日').hasMatch(feeTerms);
-    final free = !conditional && (included || RegExp(
-        '免(?:收)?(?:加一|服務費)|已包(?:全數)?(?:加一|服務費)|no service (?:fee|charge)',
-        caseSensitive: false).hasMatch(feeTerms));
+    final feeClauseRe = RegExp(
+        r'加一|服務費|小費|附加費|單次明碼實價|無(?:隱藏|額外)?收費|service (?:fee|charge)|no (?:tips?|extra fees?)',
+        caseSensitive: false);
+    final waiveRe = RegExp(
+        r'免(?:收)?(?:加一|服務費|小費|附加費)|已包(?:全數)?(?:加一|服務費)|單次明碼實價(?:收費)?|無(?:隱藏|額外)?(?:收費|附加費)|no service (?:fee|charge)|no (?:tips?|extra fees?)',
+        caseSensitive: false);
+    final chargeRe = RegExp(r'加一|10\s*%');
+    final dayCondRe = RegExp(r'假期|(?:星期|週|周)[一二三四五六日天]|週末|周末|平日');
+    final feeClauses = notes
+        .expand((n) => n.split(RegExp('[；;。]')))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty && feeClauseRe.hasMatch(s))
+        .toList();
+    final feeTerms = feeClauses.join(' ');
+    final conditional = dayCondRe.hasMatch(feeTerms);
+    final free = !conditional && (included || waiveRe.hasMatch(feeTerms));
     final price = (json['package_price'] as num? ?? (json['coupon_type'] == 'Price' ? json['discount_price'] as num? : null))?.toDouble();
-    final basis = feeTerms.contains('原價') ? ((json['original_price'] ?? json['regular_price']) as num?)?.toDouble() : price;
-    final charged = !conditional && !free && RegExp(r'加一|10\s*%').hasMatch(feeTerms) && basis != null;
-    final service = charged ? (basis * 10).round() / 100 : 0.0;
+    final listed = ((json['original_price'] ?? json['regular_price']) as num?)?.toDouble();
+    var service = 0.0;
+    var feesConfirmed = false;
+    if (free) {
+      feesConfirmed = true;
+    } else if (!conditional && chargeRe.hasMatch(feeTerms)) {
+      final basis = feeTerms.contains('原價') ? listed : price;
+      if (basis != null) {
+        service = (basis * 10).round() / 100;
+        feesConfirmed = true;
+      }
+    } else if (conditional) {
+      final subClauses = feeClauses
+          .expand((c) => c.split(RegExp('[，,]')))
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty && feeClauseRe.hasMatch(s))
+          .toList();
+      final waiveSubs = subClauses.where(waiveRe.hasMatch).toList();
+      final chargeSubs = subClauses
+          .where((s) => !waiveRe.hasMatch(s) && chargeRe.hasMatch(s))
+          .toList();
+      String? activeCharge;
+      for (final s in chargeSubs) {
+        if (_feeClauseMatchesHkDay(s, hk).matched) {
+          activeCharge = s;
+          break;
+        }
+      }
+      if (activeCharge != null) {
+        final basis = (activeCharge.contains('原價') || feeTerms.contains('原價')) ? listed : price;
+        if (basis != null) {
+          service = (basis * 10).round() / 100;
+          feesConfirmed = true;
+        }
+      } else if (waiveSubs.any((s) => _feeClauseMatchesHkDay(s, hk).matched)) {
+        feesConfirmed = true;
+      } else if (chargeSubs.isNotEmpty &&
+          waiveSubs.isEmpty &&
+          chargeSubs.every((s) => _feeClauseMatchesHkDay(s, hk).hasDayCond)) {
+        feesConfirmed = true;
+      }
+    }
     final people = (json['person_count'] as int?) ?? 1;
     final tea = RegExp(r'(?:茶芥|茶位)(?:費)?[（(\s]*(?:每位|每人)\s*(?:HK)?\$\s*(\d+(?:\.\d+)?)').firstMatch(text);
     final fee = service + (double.tryParse(tea?[1] ?? '') ?? 0) * people;
     final stock = (json['stock_left'] ?? json['remaining']) as num?;
-    final now = (at ?? DateTime.now()).toUtc();
     final slots = terms(json['time_slots'] ?? rules['time_slots']);
     final availability = _diningWindow(now, rules, slots,
         apiInstant(json['valid_from']), apiInstant(json['valid_to']),
         stock != null && stock > 0 && (json['status'] == null || json['status'] == 'active'));
     return OfferDecision(availability.today, rules['need_booking'] == false, free,
-        price == null || people <= 0 ? null : (price + fee) / people, fee, free || charged,
+        price == null || people <= 0 ? null : (price + fee) / people, fee, feesConfirmed,
         notes.where((n) => RegExp('升級|特飲另加|打包盒|可選|加購').hasMatch(n)).toList(), availableNow: availability.now);
   }
 
@@ -922,10 +972,10 @@ class BargainSession {
 /// Paid set-meal product (line C: 套餐 2A). Buying one generates a
 /// package voucher (kind='package') into Q Wallet.
 class Package {
-  Package.fromJson(Map<String, dynamic> j)
+  Package.fromJson(Map<String, dynamic> j, {DateTime? at})
       : id = j['package_id'] as int? ?? j['id'] as int? ?? 0,
         shopId = j['shop_id'] as int? ?? 0,
-        decision = OfferDecision.fromJson(j),
+        decision = OfferDecision.fromJson(j, at: at),
         shopName = j['shop_name'] as String? ?? '',
         shopAddress = j['shop_address'] as String? ?? '',
         shopPhone = j['shop_phone'] as String? ?? '',
@@ -1247,6 +1297,14 @@ const kHotMtrStations = <String>[
   '尖沙咀',
   '旺角',
   '觀塘',
+  '沙田',
+  '西環',
+  '荃灣',
+  '元朗',
+  '將軍澳',
+  '深水埗',
+  '屯門',
+  '大圍',
 ];
 
 // For older API responses without offer_decision. Hong Kong 1823 general
@@ -1265,8 +1323,21 @@ const _hkHolidays = <int, Set<int>>{
   final start = validFrom != null && validFrom.isAfter(now) ? validFrom : now;
   final end = validTo != null && validTo.isBefore(tomorrow) ? validTo : tomorrow;
   if (!available || !start.isBefore(end)) return (today: false, now: false);
+  final rawExcludes = rules['excludes'];
+  final nonFeeExcludes = (rawExcludes is List
+          ? rawExcludes.whereType<String>()
+          : rawExcludes is String
+              ? [rawExcludes]
+              : const <String>[])
+      .where((e) => !RegExp(
+              r'加一|服務費|小費|附加費|service (?:fee|charge)',
+              caseSensitive: false)
+          .hasMatch(e))
+      .join(' ');
   bool allowed(int weekday, String slot) {
-    if (rules['holiday'] == false || RegExp(r'(?:公眾)?假期(?:除外|不適用)').hasMatch(slot)) {
+    if (rules['holiday'] == false ||
+        RegExp(r'(?:公眾)?假期(?:除外|不適用)').hasMatch(slot) ||
+        RegExp(r'(?:公眾)?假期(?:除外|不適用)').hasMatch(nonFeeExcludes)) {
       final dates = _hkHolidays[hk.year];
       if (dates == null || hk.weekday == DateTime.sunday || dates.contains(hk.month * 100 + hk.day)) {
         return false;
@@ -1274,21 +1345,7 @@ const _hkHolidays = <int, Set<int>>{
     }
     if (rules['weekday_only'] == true && weekday > 5) return false;
     if (slot.contains('週末') || slot.contains('周末')) return weekday >= 6;
-    final match = RegExp(r'(?:星期|週|周)([一二三四五六日天])((?:\s*[至到–—~、及和與,-]?\s*(?:星期|週|周)?[一二三四五六日天])*)').firstMatch(slot);
-    if (match == null) return true;
-    int index(String day) => '一二三四五六日'.indexOf(day.replaceAll('天', '日')) + 1;
-    var previous = index(match[1]!);
-    if (weekday == previous) return true;
-    for (final part in RegExp(r'([至到–—~、及和與,-]?)\s*(?:星期|週|周)?([一二三四五六日天])').allMatches(match[2]!)) {
-      final current = index(part[2]!);
-      if (weekday == current ||
-          (const {'至', '到', '–', '—', '~', '-'}.contains(part[1]) &&
-              (weekday - previous) % 7 <= (current - previous) % 7)) {
-        return true;
-      }
-      previous = current;
-    }
-    return false;
+    return _matchesWeekdayExpr(slot, weekday) ?? true;
   }
   if (slots.isEmpty) {
     final today = allowed(hk.weekday, '');
@@ -1312,6 +1369,46 @@ const _hkHolidays = <int, Set<int>>{
     }
   }
   return (today: today, now: false);
+}
+
+bool? _matchesWeekdayExpr(String text, int weekday) {
+  final match = RegExp(r'(?:星期|週|周)([一二三四五六日天])((?:\s*[至到–—~、及和與,-]?\s*(?:星期|週|周)?[一二三四五六日天])*)').firstMatch(text);
+  if (match == null) return null;
+  int index(String day) => '一二三四五六日'.indexOf(day.replaceAll('天', '日')) + 1;
+  var previous = index(match[1]!);
+  if (weekday == previous) return true;
+  for (final part in RegExp(r'([至到–—~、及和與,-]?)\s*(?:星期|週|周)?([一二三四五六日天])').allMatches(match[2]!)) {
+    final current = index(part[2]!);
+    if (weekday == current ||
+        (const {'至', '到', '–', '—', '~', '-'}.contains(part[1]) &&
+            (weekday - previous) % 7 <= (current - previous) % 7)) {
+      return true;
+    }
+    previous = current;
+  }
+  return false;
+}
+
+bool _isHkPublicHoliday(DateTime hk) {
+  final dates = _hkHolidays[hk.year];
+  return hk.weekday == DateTime.sunday ||
+      (dates != null && dates.contains(hk.month * 100 + hk.day));
+}
+
+({bool hasDayCond, bool matched}) _feeClauseMatchesHkDay(String clause, DateTime hk) {
+  if (!RegExp(r'假期|(?:星期|週|周)[一二三四五六日天]|週末|周末|平日').hasMatch(clause)) {
+    return (hasDayCond: false, matched: true);
+  }
+  var matched = false;
+  if (_matchesWeekdayExpr(clause, hk.weekday) == true) matched = true;
+  if ((clause.contains('週末') || clause.contains('周末')) && hk.weekday >= 6) {
+    matched = true;
+  }
+  if (clause.contains('假期') && _isHkPublicHoliday(hk)) matched = true;
+  if (clause.contains('平日') && hk.weekday <= 5 && !_isHkPublicHoliday(hk)) {
+    matched = true;
+  }
+  return (hasDayCond: true, matched: matched);
 }
 
 bool isCouponAvailableNowHk(Coupon coupon, [DateTime? nowUtc]) {

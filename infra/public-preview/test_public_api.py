@@ -66,7 +66,9 @@ class PublicPreviewTest(unittest.TestCase):
                      "/api/v3/get-classification-coupons",
                      "/api/v3/nearby-shops?lat=22.28&lng=114.17",
                      "/api/v3/shops/1/map", "/api/v3/shops/1/reviews",
-                     "/api/v3/shops/1/rating", "/api/v3/bargain-campaigns"):
+                     "/api/v3/shops/1/rating", "/api/v3/bargain-campaigns",
+                     "/api/v3/points/mall", "/api/v3/stamps/cards",
+                     "/api/v3/banners", "/api/v3/announcements"):
             with self.subTest(path=path):
                 r = self.client.get(path, headers={
                     "Authorization": "Bearer invalid", "Cookie": "session=invalid"})

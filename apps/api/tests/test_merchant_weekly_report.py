@@ -358,5 +358,79 @@ def test_report_funnel_trend_top_offers_and_branches(weekly, monkeypatch):
 
     overall = client.get("/api/v3/merchant/dashboard", params={"days": 9},
                          headers=headers["staff"]).json()
-    for key in ("totals", "trend", "weekly_trend", "top_offers"):
+    for key in ("totals", "trend", "weekly_trend", "top_offers", "diagnostics"):
         assert overall[key] == report[key]
+
+
+def test_zero_compute_operating_diagnostics_covers_conversion_repeat_and_rating(weekly, monkeypatch):
+    from app.models_engagement import StampCampaign
+    from app.models_line_b import Review, ShopRating
+    from app.routers import merchant_stats
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat("2026-11-08T23:45:00+00:00")
+
+    monkeypatch.setattr(merchant_stats, "datetime", FixedDatetime)
+    monkeypatch.setattr(mf, "datetime", FixedDatetime)
+    client, headers, (a, _), sessions = weekly
+
+    with sessions.begin() as db:
+        # Shop A already has multiple valid redemptions by buyer (< 2026-11-09),
+        # so buyer qualifies as a repeat customer. Add a 3D ShopRating + 1 unreplied Review + StampCampaign.
+        red = (
+            db.query(m.Redemption)
+            .filter_by(shop_id=a, scanned_at=datetime.fromisoformat("2026-11-04T09:00:00"))
+            .one()
+        )
+        db.add(ShopRating(
+            shop_id=a,
+            overall=4.33,
+            taste=4.8,
+            ambience=4.2,
+            service=4.0,
+            review_count=3,
+        ))
+        db.add(Review(
+            user_id=db.get(m.WalletItem, red.wallet_item_id).user_id,
+            shop_id=a,
+            redemption_id=red.id,
+            wallet_item_id=red.wallet_item_id,
+            taste=5,
+            ambience=4,
+            service=4,
+            overall=4.33,
+            content="出品好食但午市掃碼稍慢",
+            status="visible",
+            reply_text="",
+        ))
+        db.add(StampCampaign(
+            shop_id=a,
+            title="Shop A 印花卡",
+            rule_text="滿 $80 獲 1 印花",
+            target_stamps=5,
+            reward_title="減 $25",
+            valid_to=datetime(2026, 12, 31),
+            status="active",
+        ))
+
+    resp = client.get(f"/api/v3/merchant/shops/{a}/dashboard", params={"days": 7}, headers=headers["owner"])
+    assert resp.status_code == 200, resp.text
+    diag = resp.json()["diagnostics"]
+    assert diag["engine"] == "rule_v1_zero_compute"
+    assert isinstance(diag["health_score"], int) and 0 <= diag["health_score"] <= 100
+    assert diag["dimensions"]["conversion"]["rate"] == 0.5
+    assert diag["dimensions"]["repeat"]["unique_customers"] == 1
+    assert diag["dimensions"]["repeat"]["repeat_customers"] == 1
+    assert diag["dimensions"]["repeat"]["rate"] == 1.0
+    assert diag["dimensions"]["repeat"]["has_stamp_card"] is True
+    assert diag["dimensions"]["rating"]["overall"] == 4.33
+    assert diag["dimensions"]["rating"]["weakest_dimension"] == "service"
+    assert diag["dimensions"]["rating"]["unreplied_reviews"] == 1
+    codes = {s["code"] for s in diag["suggestions"]}
+    assert "improve_rating_and_replies" in codes
+    assert "PRIVATE_COUPON" not in resp.text or all(
+        "PRIVATE_COUPON" not in (s.get("detail_zh", "") + s.get("title_zh", ""))
+        for s in diag["suggestions"]
+    )

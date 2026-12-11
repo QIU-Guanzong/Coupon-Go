@@ -55,9 +55,14 @@ PUBLIC_GET = frozenset({
     "/api/v3/discover/shops",
     "/api/v3/packages",
     "/api/v3/package-details",
+    "/api/v3/points/mall",
+    "/api/v3/stamps/cards",
+    "/api/v3/banners",
+    "/api/v3/announcements",
 })
 PUBLIC_SHOP = re.compile(r"^/api/v3/shops/[1-9][0-9]{0,9}/(?:map|reviews|rating)$")
 PUBLIC_COUPON = re.compile(r"^/api/v3/public-coupons/[1-9][0-9]{0,9}$")
+PUBLIC_STAMP = re.compile(r"^/api/v3/stamps/cards/[1-9][0-9]{0,9}$")
 SEARCH = "/api/v3/auto-suggestion-new"
 CAMPAIGNS = "/api/v3/bargain-campaigns"
 APP_CONFIG = "/api/v3/app-config"
@@ -200,6 +205,7 @@ class PreviewGateway:
             return
         allowed = (method == "GET" and
                    (path in PUBLIC_GET or PUBLIC_SHOP.fullmatch(path) is not None
+                    or PUBLIC_STAMP.fullmatch(path) is not None
                     or (PUBLIC_COUPON.fullmatch(path) is not None and not request.query_params)))
         if method == "POST" and path == SEARCH:
             keyword = request.query_params.get("keyword", "")

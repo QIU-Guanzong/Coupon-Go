@@ -1814,6 +1814,85 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                     ),
                   ],
                 ],
+                if (active && _isolatedPublicSession) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    key: const ValueKey('bargain-trial-isolation-notice'),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8F2),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFF3D5C8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.shield_outlined,
+                                size: 17, color: CgColors.orange),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                context.tr('單瀏覽器體驗沙盒 · 庫存鎖位已生效',
+                                    'Isolated trial sandbox · Stock reserved'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: CgColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          context.tr(
+                            '體驗版每個瀏覽器擁有獨立私密資料庫，不設跨帳號好友助力與砍價結算；正式版分享以下 WhatsApp 召集令即可邀請好友砍至底價。',
+                            'Each trial browser runs in its own isolated sandbox without cross-user friend cuts; in production, share the WhatsApp invite below so friends can cut the price to the floor.',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: CgColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('bargain-trial-copy-invite'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: CgColors.orange,
+                              side: BorderSide(
+                                  color:
+                                      CgColors.orange.withValues(alpha: 0.5)),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(
+                                  text:
+                                      '🔪 【Coupon GO! 幫我砍一刀】${s.campaign?.name ?? ''}\n'
+                                      '現價 ${formatHkd(s.currentPrice)}，還差 ${formatHkd(s.remainingToFloor)} 到底價 ${formatHkd(s.floorPrice)}！'));
+                              showCgToast(
+                                  context,
+                                  context.tr('已複製示例助砍召集文案！',
+                                      'Sample rally invite copied!'));
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 16),
+                            label: Text(
+                              context.tr('複製示例 WhatsApp 助砍文案',
+                                  'Copy sample WhatsApp invite'),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Card(
                   elevation: 0,

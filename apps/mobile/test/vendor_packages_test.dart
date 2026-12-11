@@ -3,6 +3,7 @@ import 'package:coupon_go/language.dart';
 import 'package:coupon_go/screens/vendor.dart';
 import 'package:coupon_go/screens/vendor_packages.dart';
 import 'package:coupon_go/theme.dart';
+import 'package:coupon_go/widgets/merchant_pricing_simulator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -440,5 +441,114 @@ void main() {
     await tester.enterText(price, 'Infinity');
     await tester.pump();
     expect(find.text(r'HK$—'), findsOneWidget);
+  });
+
+  testWidgets('smart menu parser extracts dishes, subtotal, rules and promo copy',
+      (tester) async {
+    final api = MerchantPackageApi();
+    await tester.pumpWidget(app(VendorPackagesScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('建立套餐'));
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const ValueKey('vendor-smart-menu-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('vendor-smart-menu-input')),
+      '【雙人炭火和牛燒肉餐】鹿兒島A4和牛盛合 x1 \$428；厚切鹽燒牛舌芯 \$128；黑松露凱撒沙律 \$68；日本柚子梳打 x2 \$32；團購價 \$498，晚市需提前預約，另收原價加一，限量 30 份',
+    );
+    await tester.tap(find.byKey(const ValueKey('vendor-smart-menu-apply')));
+    await tester.pumpAndSettle();
+
+    final promoBtn = find.byKey(const ValueKey('vendor-package-promo-copy'));
+    await tester.ensureVisible(promoBtn);
+    await tester.tap(promoBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vendor-package-promo-dialog')), findsOneWidget);
+    expect(find.textContaining('雙人炭火和牛燒肉餐'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('vendor-package-promo-copy-confirm')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('儲存套餐'));
+    await tester.tap(find.text('儲存套餐'));
+    await tester.pumpAndSettle();
+
+    expect(api.lastBody?['name'], '雙人炭火和牛燒肉餐');
+    expect(api.lastBody?['original_price'], 688.0);
+    expect(api.lastBody?['package_price'], 498.0);
+    expect(api.lastBody?['person_count'], 2);
+    expect(api.lastBody?['stock_total'], 30);
+    expect((api.lastBody?['items'] as List).length, 4);
+    expect((api.lastBody?['usage_rules'] as Map)['need_booking'], isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('zero-compute package margin engine computes HK auspicious prices, commission and +10% fee', () {
+    expect(suggestHkAuspiciousPrice(300, 0.72), 218.0);
+    expect(suggestHkAuspiciousPrice(300, 0.78), 238.0);
+    expect(suggestHkAuspiciousPrice(300, 0.85), 258.0);
+
+    final est = computePackageMarginEstimate(
+      originalPrice: 300,
+      packagePrice: 200,
+      personCount: 2,
+      stockTotal: 25,
+      commissionRate: 0.10,
+      directCostRate: 0.30,
+      usageRules: const {
+        'excludes': ['堂食按原價另收加一服務費'],
+      },
+    );
+    expect(est.inStoreServiceCharge, 30.0);
+    expect(est.customerTotalPayable, 230.0);
+    expect(est.customerPerPerson, 115.0);
+    expect(est.platformCommission, 20.0);
+    expect(est.netOnlineSettlement, 180.0);
+    expect(est.merchantTakeHome, 210.0);
+    expect(est.estimatedDirectCost, 90.0);
+    expect(est.estimatedGrossProfit, 120.0);
+    expect(est.batchNetTakeHome, 5250.0);
+    expect(est.healthTier, MarginHealthTier.healthy);
+  });
+
+  testWidgets('package pricing simulator applies auspicious HK price and updates commission tiers', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final api = MerchantPackageApi();
+    await tester.pumpWidget(app(VendorPackagesScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('建立套餐'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '深水埗雙人竹昇麵餐');
+    await tester.enterText(fields.at(1), '竹昇蝦子撈麵 ×2\n炸豬手 ×1');
+    await tester.enterText(fields.at(2), '200');
+    await tester.enterText(fields.at(4), '10');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('vendor-package-margin-card')), findsOneWidget);
+    final suggest78 = find.byKey(const ValueKey('pkg-suggest-price-78'));
+    await tester.ensureVisible(suggest78);
+    await tester.tap(suggest78);
+    await tester.pumpAndSettle();
+
+    // 200 * 0.78 = 156 -> auspicious HK$158; 10% commission = HK$15.80 -> net HK$142.20
+    expect(find.textContaining(r'實收 HK$142.20'), findsOneWidget);
+
+    final comm5 = find.byKey(const ValueKey('pkg-comm-rate-5'));
+    await tester.ensureVisible(comm5);
+    await tester.tap(comm5);
+    await tester.pumpAndSettle();
+    // 5% of 158 = 7.90 -> net HK$150.10
+    expect(find.textContaining(r'實收 HK$150.10'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pkg-sim-batch-summary')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

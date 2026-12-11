@@ -87,14 +87,48 @@ server {
     location ^~ /coupongo/ {
         alias /var/www/coupongo/preview-web/;
         index index.html;
+        gzip_static on;
+        gzip_vary on;
 
-        # 入口首页不强缓存，确保发版切换后立即拉取最新 Flutter bundle
+        # 入口首页与引导配置禁止强缓存，确保发版切换后立即拉取最新 Flutter bundle
         location = /coupongo/index.html {
+            add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo/flutter_bootstrap.js {
             add_header Cache-Control "no-cache" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo/flutter_service_worker.js {
             add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo/version.json {
+            add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo/manifest.json {
+            add_header Cache-Control "no-cache" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+
+        # 显式锁定 Wasm 与 ES Module MIME 类型，保障 WebAssembly.compileStreaming 与 nosniff 零回退
+        location ~ ^/coupongo/(.+\.wasm)$ {
+            alias /var/www/coupongo/preview-web/$1;
+            types { application/wasm wasm; }
+            default_type application/wasm;
+            gzip_static on;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location ~ ^/coupongo/(.+\.mjs)$ {
+            alias /var/www/coupongo/preview-web/$1;
+            types { text/javascript mjs; }
+            default_type text/javascript;
+            gzip_static on;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=86400" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
 
@@ -136,6 +170,8 @@ server {
     location ^~ /coupongo-trial/ {
         alias /var/www/coupongo/trial-web/;
         index index.html;
+        gzip_static on;
+        gzip_vary on;
 
         # 允许同源页面调用摄像头，保障商户端扫码核销体验可用
         add_header Permissions-Policy "camera=(self)" always;
@@ -146,8 +182,44 @@ server {
             add_header Permissions-Policy "camera=(self)" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
+        location = /coupongo-trial/flutter_bootstrap.js {
+            add_header Cache-Control "no-cache" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
         location = /coupongo-trial/flutter_service_worker.js {
             add_header Cache-Control "no-cache" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo-trial/version.json {
+            add_header Cache-Control "no-cache" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location = /coupongo-trial/manifest.json {
+            add_header Cache-Control "no-cache" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+
+        location ~ ^/coupongo-trial/(.+\.wasm)$ {
+            alias /var/www/coupongo/trial-web/$1;
+            types { application/wasm wasm; }
+            default_type application/wasm;
+            gzip_static on;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location ~ ^/coupongo-trial/(.+\.mjs)$ {
+            alias /var/www/coupongo/trial-web/$1;
+            types { text/javascript mjs; }
+            default_type text/javascript;
+            gzip_static on;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=86400" always;
             add_header Permissions-Policy "camera=(self)" always;
             add_header X-Content-Type-Options "nosniff" always;
         }

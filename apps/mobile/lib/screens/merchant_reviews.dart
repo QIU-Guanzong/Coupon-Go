@@ -9,6 +9,159 @@ import '../widgets/merchant_layout.dart';
 import '../widgets/widgets.dart';
 import 'merchant_review_shops.dart';
 
+typedef HkPoliteReplyTemplate = ({String id, String label, String body});
+
+String _weakestReviewDimensionLabel(Review review, {required bool english}) {
+  final dims = <(String, int)>[
+    if (review.taste > 0) ('taste', review.taste),
+    if (review.ambience > 0) ('ambience', review.ambience),
+    if (review.service > 0) ('service', review.service),
+  ];
+  if (dims.isEmpty) {
+    return english ? 'overall visit details' : '整體到店體驗細節';
+  }
+  dims.sort((a, b) => a.$2.compareTo(b.$2));
+  return switch (dims.first.$1) {
+    'taste' => english ? 'food quality & kitchen timing' : '出品火候與味道穩定度',
+    'ambience' => english ? 'seating comfort & ambience' : '卡位環境整潔與舒適度',
+    _ => english ? 'table service & QR scan speed' : '樓面招呼與掃碼核銷效率',
+  };
+}
+
+String _strongestReviewHighlight(Review review, {required bool english}) {
+  final cleanTags = review.tags
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .take(2)
+      .toList();
+  if (cleanTags.isNotEmpty) {
+    return english
+        ? cleanTags.map((t) => '"$t"').join(' & ')
+        : cleanTags.map((t) => '「$t」').join('、');
+  }
+  final coupon = review.couponName?.trim() ?? '';
+  if (coupon.isNotEmpty) {
+    return english ? '"$coupon"' : '《$coupon》';
+  }
+  final dims = <(String, int)>[
+    if (review.taste > 0) ('taste', review.taste),
+    if (review.ambience > 0) ('ambience', review.ambience),
+    if (review.service > 0) ('service', review.service),
+  ];
+  if (dims.isNotEmpty) {
+    dims.sort((a, b) => b.$2.compareTo(a.$2));
+    return switch (dims.first.$1) {
+      'taste' => english ? 'our signature dishes' : '我哋嘅招牌出品',
+      'ambience' => english ? 'our store ambience' : '店內環境氣氛',
+      _ => english ? 'our team\'s hospitality' : '團隊嘅貼心招呼',
+    };
+  }
+  return english ? 'our food and service' : '我哋嘅出品同服務';
+}
+
+/// Zero-compute deterministic HK Cantonese / English polite review reply
+/// templates tailored to overall rating, 3D sub-scores, diner name, and tags.
+List<HkPoliteReplyTemplate> buildHkPoliteReplyTemplates(
+  Review review, {
+  String? shopName,
+  required bool english,
+}) {
+  final rawUser = review.userName.trim();
+  final dinerZh = rawUser.isEmpty ? '閣下' : rawUser;
+  final greetLowZh = rawUser.isEmpty ? '您好，' : '$rawUser 您好，';
+  final dinerEn = rawUser.isEmpty ? 'you' : rawUser;
+  final greetLowEn = rawUser.isEmpty ? 'Hello, ' : 'Dear $rawUser, ';
+  final storeSuffixZh =
+      shopName != null && shopName.trim().isNotEmpty ? '（${shopName.trim()}）' : '';
+  final score = review.overall;
+
+  if (score <= 0 || score >= 4.0) {
+    final highlight = _strongestReviewHighlight(review, english: english);
+    final hasMinorDip = [review.taste, review.ambience, review.service]
+        .any((v) => v > 0 && v <= 3);
+    final polishNoteZh = hasMinorDip
+        ? '我哋亦會繼續執正細節做到更好，'
+        : '師傅同樓面收到您嘅鼓勵超滾動，';
+    final polishNoteEn = hasMinorDip
+        ? 'We will also keep fine-tuning every detail, and '
+        : 'Our kitchen and floor team are thrilled by your kind words, and ';
+    return [
+      (
+        id: 'warm_hk_thanks',
+        label: english ? 'Warm HK Thanks' : '港味熱情致謝',
+        body: english
+            ? 'Thank you so much for supporting us, $dinerEn! So glad you enjoyed $highlight. ${polishNoteEn}we can\'t wait to welcome you back soon!'
+            : '多謝晒 $dinerZh 捧場同五星支持！好開心您鍾意$highlight，$polishNoteZh下次經過記得再嚟搵我哋嘆返餐！',
+      ),
+      (
+        id: 'street_invite',
+        label: english ? 'Friendly Invite' : '街坊熟客邀約',
+        body: english
+            ? 'Cheers for visiting${shopName != null && shopName.trim().isNotEmpty ? ' ${shopName.trim()}' : ''}, $dinerEn! Glad the Coupon GO! QR redemption was smooth—bring your friends along next time for more great deals!'
+            : '多謝 $dinerZh 支持小店$storeSuffixZh！用 Coupon GO! 掃碼核銷夠晒爽快，下次約埋班 friend 一齊過嚟試埋其他招牌優惠，隨時歡迎您！',
+      ),
+      (
+        id: 'pro_courteous',
+        label: english ? 'Polished & Crisp' : '得體專業致謝',
+        body: english
+            ? 'Thank you for taking the time to share your verified review! Our team will keep upholding our quality standards and looks forward to serving you again.'
+            : '感謝 $dinerZh 抽出寶貴時間分享真實核銷食評！團隊會繼續用心保持水準，期待很快再次為您服務。',
+      ),
+    ];
+  }
+
+  final weakSpot = _weakestReviewDimensionLabel(review, english: english);
+  if (score >= 3.0) {
+    return [
+      (
+        id: 'mid_targeted_fix',
+        label: english ? 'Thank & Improve' : '感謝意見・針對優化',
+        body: english
+            ? '${greetLowEn}thank you for your honest review! We noted room to improve on $weakSpot and have already briefed our manager to refine it. Hope to earn your full 5 stars next visit!'
+            : '${greetLowZh}多謝您嘅中肯評價同支持！留意到今次喺$weakSpot方面仲有進步空間，店長已即時同團隊跟進微調，希望下次再臨俾到您滿分體驗！',
+      ),
+      (
+        id: 'mid_hk_sincere',
+        label: english ? 'Sincere Invite' : '港味誠懇回訪',
+        body: english
+            ? 'Thanks for dining with us and sharing constructive feedback, $dinerEn! Neighborhood voices help us grow—we\'re tightening up our workflow and hope to welcome you back soon.'
+            : '多謝 $dinerZh 幫襯同俾寶貴意見我哋！小店最重視街坊真實聲音，我哋會努力執正細節，誠邀您下次再過嚟試下我哋嘅改善成果！',
+      ),
+      (
+        id: 'mid_pro_followup',
+        label: english ? 'Polite Follow-up' : '簡潔禮貌跟進',
+        body: english
+            ? 'Thank you for your feedback. We have logged your comments with our store team for immediate optimization and look forward to serving you better next time.'
+            : '感謝您的真實回饋！我們已記錄您的寶貴意見並與店舖團隊檢討優化，期待下次為您提供更稱心的體驗。',
+      ),
+    ];
+  }
+
+  return [
+    (
+      id: 'low_sincere_apology',
+      label: english ? 'Sincere Apology' : '誠懇致歉・店長跟進',
+      body: english
+          ? '${greetLowEn}we sincerely apologize that your visit fell short! Regarding $weakSpot, our store manager has urgently reviewed the workflow with the on-duty team to fix this immediately.'
+          : '${greetLowZh}唔好意思令您今次體驗未如理想！就住$weakSpot嘅情況，店長已即時同當值團隊嚴肅檢討及改善流程，感謝您坦誠反映幫我哋做得更好。',
+    ),
+    (
+      id: 'low_make_it_right',
+      label: english ? 'Make It Right' : '重視口碑・誠邀再試',
+      body: english
+          ? '${greetLowEn}we are truly sorry we did not meet expectations this time. Every guest matters to us—we have stepped up quality checks and hope for a chance to serve you properly next time.'
+          : '${greetLowZh}非常抱歉今次未能令您滿意！我哋十分重視每位街坊客人嘅感受，已立刻加強培訓與品質把關，衷心希望下次有機會為您奉上應有水準。',
+    ),
+    (
+      id: 'low_formal_review',
+      label: english ? 'Formal Review' : '專人檢討・禮貌致意',
+      body: english
+          ? 'Thank you for bringing this to our attention. We apologize for the inconvenience caused; store management has followed up directly to prevent a recurrence.'
+          : '感謝閣下反映真實情況，對於今次招待不周深感抱歉。店舖管理層已即時跟進改善，祝生活愉快。',
+    ),
+  ];
+}
+
 enum _ReviewFilter { all, pending, replied, low, disputed }
 
 /// Merchant workspace with a scoped public-list fallback for older servers.
@@ -17,6 +170,7 @@ class MerchantReviewsScreen extends StatefulWidget {
     super.key,
     required this.api,
     this.shopRoster,
+    this.initialShopId,
     this.expectedSessionRevision,
     this.canAdministerAllShops = false,
     this.onFirstPagePending,
@@ -26,6 +180,7 @@ class MerchantReviewsScreen extends StatefulWidget {
 
   final ApiClient api;
   final List<Map<String, dynamic>>? shopRoster;
+  final int? initialShopId;
   final int? expectedSessionRevision;
   final bool canAdministerAllShops;
   final ValueChanged<int>? onFirstPagePending;
@@ -111,9 +266,12 @@ class _MerchantReviewsScreenState extends State<MerchantReviewsScreen> {
         rows,
         canAdministerAllShops: supplied != null && widget.canAdministerAllShops,
       );
+      final preferred = widget.initialShopId;
       setState(() {
         _shops = shops;
-        _shopId = shops.keys.firstOrNull;
+        _shopId = preferred != null && shops.containsKey(preferred)
+            ? preferred
+            : shops.keys.firstOrNull;
         _loading = _shopId != null;
       });
       if (_shopId != null) await _loadPage(page: 1);
@@ -324,6 +482,7 @@ class _MerchantReviewsScreenState extends State<MerchantReviewsScreen> {
       builder: (_) => _ReviewActionSheet(
         api: widget.api,
         review: review,
+        shopName: _shops[review.shopId],
         session: _session,
         dispute: dispute,
       ),
@@ -828,12 +987,14 @@ class _ReviewActionSheet extends StatefulWidget {
   const _ReviewActionSheet({
     required this.api,
     required this.review,
+    this.shopName,
     required this.session,
     required this.dispute,
   });
 
   final ApiClient api;
   final Review review;
+  final String? shopName;
   final int session;
   final bool dispute;
 
@@ -845,6 +1006,15 @@ class _ReviewActionSheetState extends State<_ReviewActionSheet> {
   late final TextEditingController _text;
   bool _sending = false;
   String? _error;
+  int _smartCursor = 0;
+
+  void _applyTemplate(String body) {
+    _text.value = TextEditingValue(
+      text: body,
+      selection: TextSelection.collapsed(offset: body.length),
+    );
+    setState(() {});
+  }
 
   bool get _current => mounted && widget.api.sessionRevision == widget.session;
 
@@ -939,122 +1109,166 @@ class _ReviewActionSheetState extends State<_ReviewActionSheet> {
                                 'This review will not count toward the rating during the dispute.')),
                             const SizedBox(height: CgTheme.space12),
                           ] else ...[
-                            Container(
-                              key: const ValueKey('merchant-reply-templates'),
-                              margin:
-                                  const EdgeInsets.only(bottom: CgTheme.space12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    context.tr('快捷回覆範本（一點代入）',
-                                        'Quick reply templates'),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: CgColors.vendorLink,
+                            Builder(
+                              builder: (context) {
+                                final templates = buildHkPoliteReplyTemplates(
+                                  widget.review,
+                                  shopName: widget.shopName,
+                                  english: LanguageScope.of(context).english,
+                                );
+                                return Container(
+                                  key: const ValueKey('merchant-reply-templates'),
+                                  margin: const EdgeInsets.only(
+                                      bottom: CgTheme.space12),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFFFCF5),
+                                        Color(0xFFFFF6E4)
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
                                     ),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0xFFE7CE92)),
                                   ),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      for (final (title, body)
-                                          in (widget.review.overall > 3
-                                              ? [
-                                                  (
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.spaceBetween,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.auto_awesome_rounded,
+                                                size: 15,
+                                                color: Color(0xFF9A640A),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Flexible(
+                                                child: Text(
+                                                  context.tr(
+                                                    '零算力港味禮貌回評模板',
+                                                    'Zero-compute HK reply templates',
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: CgColors.vendorLink,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          InkWell(
+                                            key: const ValueKey(
+                                                'merchant-smart-hk-reply-btn'),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            onTap: _sending || templates.isEmpty
+                                                ? null
+                                                : () {
+                                                    final pick = templates[
+                                                        _smartCursor %
+                                                            templates.length];
+                                                    _smartCursor++;
+                                                    _applyTemplate(pick.body);
+                                                  },
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 9,
+                                                      vertical: 3.5),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFFFEFC7),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                border: Border.all(
+                                                    color: const Color(
+                                                        0xFFE0BE72)),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.bolt_rounded,
+                                                    size: 13.5,
+                                                    color: Color(0xFF7A4E00),
+                                                  ),
+                                                  const SizedBox(width: 3),
+                                                  Text(
                                                     context.tr(
-                                                        '多謝好評', 'Thank you'),
-                                                    context.tr(
-                                                      '多謝閣下支持同好評！我哋會繼續保持水準，期待您下次再臨！',
-                                                      'Thank you for your kind review! We look forward to welcoming you again soon.',
+                                                      '一鍵生成港味回評',
+                                                      '1-Tap HK Reply',
+                                                    ),
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: Color(0xFF7A4E00),
                                                     ),
                                                   ),
-                                                  (
-                                                    context.tr(
-                                                        '誠邀再臨', 'Welcome back'),
-                                                    context.tr(
-                                                      '感謝惠顧！歡迎下次帶埋朋友一齊再來享用我哋嘅精選套餐優惠。',
-                                                      'Thanks for dining with us! Hope to see you and your friends back soon.',
-                                                    ),
-                                                  ),
-                                                  (
-                                                    context.tr(
-                                                        '多謝回饋', 'Appreciate it'),
-                                                    context.tr(
-                                                      '多謝您嘅真實分享，團隊收到您嘅鼓勵好開心，下次見！',
-                                                      'Thank you for sharing your experience! Our team truly appreciates your support.',
-                                                    ),
-                                                  ),
-                                                ]
-                                              : [
-                                                  (
-                                                    context.tr(
-                                                        '誠摯致歉', 'Apologize'),
-                                                    context.tr(
-                                                      '非常抱歉未能令您滿意！我哋已即時向店長及團隊反映跟進，期待有機會為您提供更好體驗。',
-                                                      'We sincerely apologize for falling short. We have shared this with our team to improve immediately.',
-                                                    ),
-                                                  ),
-                                                  (
-                                                    context.tr(
-                                                        '跟進出品', 'Follow up'),
-                                                    context.tr(
-                                                      '多謝閣下寶貴意見，我哋已與廚房團隊檢討出品流程，感謝您幫我哋做得更好。',
-                                                      'Thank you for the honest feedback. Our kitchen team is reviewing this right away.',
-                                                    ),
-                                                  ),
-                                                  (
-                                                    context.tr(
-                                                        '歡迎再試', 'Try again'),
-                                                    context.tr(
-                                                      '很抱歉今次體驗未如理想，我哋正積極改善服務細節，誠邀您下次再給我們一次機會。',
-                                                      'Sorry your visit was not ideal. We are working to improve and hope to serve you better next time.',
-                                                    ),
-                                                  ),
-                                                ]))
-                                        InkWell(
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                          onTap: _sending
-                                              ? null
-                                              : () {
-                                                  _text.value =
-                                                      TextEditingValue(
-                                                    text: body,
-                                                    selection:
-                                                        TextSelection.collapsed(
-                                                            offset:
-                                                                body.length),
-                                                  );
-                                                  setState(() {});
-                                                },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 10, vertical: 5),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFFFF8E8),
-                                              borderRadius:
-                                                  BorderRadius.circular(14),
-                                              border: Border.all(
-                                                  color:
-                                                      const Color(0xFFF0D9A7)),
-                                            ),
-                                            child: Text(
-                                              title,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                                color: Color(0xFF7A4E00),
+                                                ],
                                               ),
                                             ),
                                           ),
-                                        ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          for (var idx = 0;
+                                              idx < templates.length;
+                                              idx++)
+                                            InkWell(
+                                              key: ValueKey(
+                                                  'merchant-reply-template-$idx'),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              onTap: _sending
+                                                  ? null
+                                                  : () => _applyTemplate(
+                                                      templates[idx].body),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 5),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFE8D19A)),
+                                                ),
+                                                child: Text(
+                                                  templates[idx].label,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFF7A4E00),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ],
                                   ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
                           ],
                           TextField(

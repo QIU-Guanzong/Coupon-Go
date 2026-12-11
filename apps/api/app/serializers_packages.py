@@ -769,6 +769,318 @@ def order_out(db: Session, o: Order) -> dict:
     }
 
 
+def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
+    """Batch version of order_out: ~8 SQL queries regardless of order count,
+    preserving 100% field-for-field parity with order_out(db, o)."""
+    if not orders:
+        return []
+    from decimal import Decimal
+
+    order_ids = [o.id for o in orders if o.id]
+    pkg_ids = {o.package_id for o in orders if o.package_id}
+    direct_coupon_ids = {
+        cid for o in orders if (cid := getattr(o, "coupon_id", None))
+    }
+    pkg_coupon_ids = {o.package_coupon_id for o in orders if o.package_coupon_id}
+
+    pkgs_by_id = (
+        {p.id: p for p in db.query(Package).filter(Package.id.in_(pkg_ids)).all()}
+        if pkg_ids
+        else {}
+    )
+
+    wallet_by_order: dict[int, list[models.WalletItem]] = {}
+    if order_ids:
+        for wi in (
+            db.query(models.WalletItem)
+            .filter(models.WalletItem.order_id.in_(order_ids))
+            .order_by(models.WalletItem.id)
+            .all()
+        ):
+            wallet_by_order.setdefault(wi.order_id, []).append(wi)
+
+    wallet_coupon_ids = {
+        wi.coupon_id
+        for items in wallet_by_order.values()
+        for wi in items
+        if wi.coupon_id
+    }
+    all_coupon_ids = direct_coupon_ids | pkg_coupon_ids | wallet_coupon_ids
+    coupons_by_id = (
+        {
+            c.id: c
+            for c in db.query(models.Coupon)
+            .filter(models.Coupon.id.in_(all_coupon_ids))
+            .all()
+        }
+        if all_coupon_ids
+        else {}
+    )
+
+    shop_ids = {
+        p.shop_id for p in pkgs_by_id.values() if p.shop_id
+    } | {
+        coupons_by_id[cid].shop_id
+        for cid in direct_coupon_ids
+        if cid in coupons_by_id and coupons_by_id[cid].shop_id
+    }
+    shops_by_id = (
+        {
+            s.id: s
+            for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()
+        }
+        if shop_ids
+        else {}
+    )
+
+    payments_by_order: dict[int, list[Payment]] = {}
+    if order_ids:
+        for pay in (
+            db.query(Payment)
+            .filter(Payment.order_id.in_(order_ids))
+            .order_by(Payment.id)
+            .all()
+        ):
+            payments_by_order.setdefault(pay.order_id, []).append(pay)
+
+    latest_refund_by_order: dict[int, Refund] = {}
+    refunded_sum_by_order: dict[int, Decimal] = {}
+    if order_ids:
+        for rf in (
+            db.query(Refund)
+            .filter(Refund.order_id.in_(order_ids))
+            .order_by(Refund.id.desc())
+            .all()
+        ):
+            latest_refund_by_order.setdefault(rf.order_id, rf)
+            if rf.status == "refunded":
+                refunded_sum_by_order[rf.order_id] = (
+                    refunded_sum_by_order.get(rf.order_id, Decimal("0"))
+                    + Decimal(str(rf.amount or 0))
+                )
+
+    late_by_order: dict[int, list[LatePaymentRefund]] = {}
+    if order_ids:
+        for lr in (
+            db.query(LatePaymentRefund)
+            .filter(LatePaymentRefund.order_id.in_(order_ids))
+            .order_by(LatePaymentRefund.id)
+            .all()
+        ):
+            late_by_order.setdefault(lr.order_id, []).append(lr)
+
+    all_wi_ids = [
+        wi.id for items in wallet_by_order.values() for wi in items if wi.id
+    ]
+    active_receipt_wi_ids: set[int] = set()
+    latest_line_by_wi: dict[int, tuple] = {}
+    if all_wi_ids:
+        for wi_id, revoked_at, sale, reversal, st in (
+            db.query(
+                models.Redemption.wallet_item_id,
+                models.Redemption.revoked_at,
+                SettlementItem,
+                SettlementReversal,
+                Settlement.status,
+            )
+            .select_from(models.Redemption)
+            .outerjoin(
+                SettlementItem,
+                SettlementItem.redemption_id == models.Redemption.id,
+            )
+            .outerjoin(Settlement, Settlement.id == SettlementItem.settlement_id)
+            .outerjoin(
+                SettlementReversal,
+                SettlementReversal.item_id == SettlementItem.id,
+            )
+            .filter(models.Redemption.wallet_item_id.in_(all_wi_ids))
+            .order_by(models.Redemption.id.desc())
+            .all()
+        ):
+            if revoked_at is None:
+                active_receipt_wi_ids.add(wi_id)
+            latest_line_by_wi.setdefault(wi_id, (revoked_at, sale, reversal, st))
+
+    is_demo_env = bool(config.APP_ENV == "dev" and not config.STRIPE_SECRET_KEY)
+    out: list[dict] = []
+    for o in orders:
+        pkg = pkgs_by_id.get(o.package_id) if o.package_id else None
+        shop = shops_by_id.get(pkg.shop_id) if pkg and pkg.shop_id else None
+        direct_cid = getattr(o, "coupon_id", None)
+        coupon = coupons_by_id.get(direct_cid) if direct_cid else None
+        if coupon is not None and shop is None and coupon.shop_id:
+            shop = shops_by_id.get(coupon.shop_id)
+
+        wallet_items = wallet_by_order.get(o.id, []) if o.id else []
+        wallet_item = wallet_items[0] if wallet_items else None
+        wallet_item_id = wallet_item.id if wallet_item else None
+        latest_refund = latest_refund_by_order.get(o.id)
+        payments = payments_by_order.get(o.id, [])
+        late_refunds = late_by_order.get(o.id, [])
+        order_no = f"CG-{o.id:08d}" if o.id else ""
+        refund_amount = float(refunded_sum_by_order.get(o.id, Decimal("0")))
+
+        voucher_redeemed = any(
+            i.status == 2 or i.used_at is not None for i in wallet_items
+        )
+        if wallet_items and not voucher_redeemed:
+            voucher_redeemed = any(
+                i.id in active_receipt_wi_ids for i in wallet_items
+            )
+
+        consistent = not wallet_items or wallet_order_consistent(o, wallet_items)
+        refundable = False
+        if (
+            o.payment_status == "paid"
+            and o.refund_status in ("none", "rejected")
+            and wallet_order_consistent(o, wallet_items)
+            and not any(
+                i.status != 1
+                or i.used_at is not None
+                or i.refund_hold_previous_status is not None
+                for i in wallet_items
+            )
+            and not any(
+                (
+                    (coupons_by_id[i.coupon_id].refund_policy or "anytime")
+                    if i.coupon_id in coupons_by_id
+                    else "anytime"
+                )
+                != "anytime"
+                for i in wallet_items
+            )
+            and not any(i.id in active_receipt_wi_ids for i in wallet_items)
+        ):
+            succeeded = next(
+                (p for p in reversed(payments) if p.status == "succeeded"), None
+            )
+            refundable = bool(
+                succeeded
+                and succeeded.gateway_ref
+                and succeeded.amount == o.paid_amount
+                and (succeeded.currency or "").upper() == "HKD"
+            )
+
+        fee, net, settlement_status = (
+            o.commission_amount,
+            o.net_amount,
+            o.settlement_status,
+        )
+        if wallet_item and o.settlement_status != "void":
+            line = latest_line_by_wi.get(wallet_item.id)
+            if line:
+                revoked_at, sale, reversal, status = line
+                if sale is not None:
+                    settlement_status = status
+                    fee = sale.commission + (reversal.commission if reversal else 0)
+                    net = (
+                        sale.amount
+                        + (reversal.amount if reversal else 0)
+                        - fee
+                    )
+                if reversal or (revoked_at and sale is None):
+                    settlement_status = "reversed"
+                    if sale is None:
+                        fee = net = 0
+
+        settlement_amount_complete = True
+        if len(wallet_items) > 1 and o.settlement_status != "void":
+            row_states = []
+            fee, net = Decimal("0"), Decimal("0")
+            for item in wallet_items:
+                line = latest_line_by_wi.get(item.id)
+                if not line:
+                    row_states.append("unsettled")
+                    settlement_amount_complete = False
+                    continue
+                revoked_at, sale, reversal, status = line
+                if sale is None:
+                    row_states.append("reversed" if revoked_at else "unsettled")
+                    settlement_amount_complete = False
+                    continue
+                line_fee = sale.commission + (reversal.commission if reversal else 0)
+                fee += line_fee
+                net += (
+                    sale.amount
+                    + (reversal.amount if reversal else 0)
+                    - line_fee
+                )
+                row_states.append("reversed" if reversal or revoked_at else status)
+            settlement_status = (
+                row_states[0] if len(set(row_states)) == 1 else "partial"
+            )
+
+        wi_coupon = (
+            coupons_by_id.get(wallet_item.coupon_id)
+            if wallet_item and wallet_item.coupon_id
+            else None
+        )
+        pkg_coupon = (
+            coupons_by_id.get(o.package_coupon_id) if o.package_coupon_id else None
+        )
+        qty_status = "ok" if consistent else "needs_review"
+        out.append(
+            {
+                "id": o.id,
+                "order_id": o.id,
+                "order_no": order_no,
+                "demo_payment": bool(
+                    is_demo_env
+                    and payments
+                    and (payments[-1].gateway_ref or "").startswith("pi_test_")
+                ),
+                "user_id": o.user_id,
+                "order_type": o.order_type,
+                "package_id": o.package_id,
+                "coupon_id": direct_cid,
+                "coupon_name": coupon.coupon_name if coupon else "",
+                "quantity": o.quantity or 1,
+                "package_name": (
+                    wi_coupon.coupon_name
+                    if wi_coupon
+                    else pkg_coupon.coupon_name
+                    if pkg_coupon
+                    else pkg.name
+                    if pkg
+                    else ""
+                ),
+                "shop_name": shop.name if shop else "",
+                "amount": float(o.amount or 0),
+                "paid_amount": float(o.paid_amount or 0),
+                "payment_method": o.payment_method or "",
+                "payment_status": o.payment_status,
+                "refund_status": o.refund_status,
+                "late_payment_refunds": [
+                    {
+                        "amount": float(r.amount),
+                        "currency": r.currency,
+                        "status": r.status,
+                    }
+                    for r in late_refunds
+                ],
+                "latest_refund_reason": (
+                    latest_refund.reason if latest_refund else ""
+                ),
+                "wallet_status": wallet_item.status if wallet_item else None,
+                "refund_amount": refund_amount,
+                "refundable": refundable,
+                "voucher_redeemed": voucher_redeemed,
+                "settlement_status": settlement_status,
+                "settlement_amount_complete": settlement_amount_complete,
+                "commission_amount": float(fee or 0),
+                "net_amount": float(net or 0),
+                "wallet_item_id": wallet_item_id,
+                "wallet_item_ids": [i.id for i in wallet_items],
+                "wallet_quantity_status": qty_status,
+                "order_wallet_quantity_status": qty_status,
+                "created_at": o.created_at,
+                "paid_at": o.paid_at,
+                "payments": [payment_out(p) for p in payments],
+            }
+        )
+    return out
+
+
 def refund_out(r: Refund) -> dict:
     return {
         "id": r.id,

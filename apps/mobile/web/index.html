@@ -33,8 +33,13 @@
   <link rel="preload" href="flutter_bootstrap.js" as="script" fetchpriority="high">
   <script>
     try {
-      if (typeof WebAssembly === 'object' &&
-          WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0]))) {
+      // Align strictly with Flutter 3.35 loader's skwasm engine allowlist (Blink + WasmGC)
+      // so Safari/iOS WebKit & Firefox preload main.dart.js instead of wasting multi-MB Wasm bandwidth.
+      const isBlink = navigator.vendor === 'Google Inc.' ||
+          (typeof navigator.userAgent === 'string' && navigator.userAgent.includes('Edg/'));
+      const hasWasmGc = typeof WebAssembly === 'object' &&
+          WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0]));
+      if (isBlink && hasWasmGc) {
         const w = document.createElement('link');
         w.rel = 'preload';
         w.href = 'main.dart.wasm';
@@ -46,6 +51,13 @@
         m.rel = 'modulepreload';
         m.href = 'main.dart.mjs';
         document.head.append(w, m);
+      } else {
+        const j = document.createElement('link');
+        j.rel = 'preload';
+        j.href = 'main.dart.js';
+        j.as = 'script';
+        j.setAttribute('fetchpriority', 'high');
+        document.head.append(j);
       }
     } catch (_) {}
   </script>

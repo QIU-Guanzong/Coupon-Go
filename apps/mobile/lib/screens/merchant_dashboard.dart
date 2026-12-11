@@ -9,6 +9,7 @@ import '../widgets/merchant_layout.dart';
 import '../widgets/merchant_trend.dart';
 import '../widgets/widgets.dart';
 import 'merchant_payout.dart';
+import 'merchant_reviews.dart' show MerchantReviewsScreen;
 import 'vendor_coupon_form.dart' show IssueCouponScreen;
 import 'vendor_coupon_workspace.dart' show VendorCouponDetail;
 import 'vendor_packages.dart' show VendorPackagesScreen;
@@ -226,6 +227,16 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
                           api: widget.api,
                           copyCoupon: draft,
                         ),
+                      ),
+                    ),
+                    onOpenPackages: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => VendorPackagesScreen(api: widget.api),
+                      ),
+                    ),
+                    onOpenReviews: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MerchantReviewsScreen(api: widget.api),
                       ),
                     ),
                   ),
@@ -467,7 +478,30 @@ class _MerchantShopDashboardScreenState
               if (dashboard == null)
                 _ReportState(error: _dashboardError, retry: _loadOverview)
               else ...[
-                _OperatingResults(report: dashboard),
+                _OperatingResults(
+                  report: dashboard,
+                  onCreateDraft: (draft) => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => IssueCouponScreen(
+                        api: widget.api,
+                        copyCoupon: draft,
+                      ),
+                    ),
+                  ),
+                  onOpenPackages: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => VendorPackagesScreen(api: widget.api),
+                    ),
+                  ),
+                  onOpenReviews: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MerchantReviewsScreen(
+                        api: widget.api,
+                        initialShopId: widget.shopId,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -969,9 +1003,16 @@ class _ReportState extends StatelessWidget {
 }
 
 class _OperatingResults extends StatelessWidget {
-  const _OperatingResults({required this.report, this.onCreateDraft});
+  const _OperatingResults({
+    required this.report,
+    this.onCreateDraft,
+    this.onOpenPackages,
+    this.onOpenReviews,
+  });
   final Map report;
   final void Function(Map<String, dynamic>)? onCreateDraft;
+  final VoidCallback? onOpenPackages;
+  final VoidCallback? onOpenReviews;
   @override
   Widget build(BuildContext context) {
     final totals = _map(report['totals']);
@@ -1063,12 +1104,18 @@ class _OperatingResults extends StatelessWidget {
             value: (totals['redeemed_orders'] as num? ?? 0) > 0
                 ? _money(totals['avg_order_value'])
                 : '—'),
-        if (onCreateDraft != null)
-          _MerchantActionableInsightsCard(
+        if (onCreateDraft != null ||
+            onOpenPackages != null ||
+            onOpenReviews != null ||
+            report['diagnostics'] is Map)
+          _MerchantAiDiagnosticsCard(
+            report: report,
             claims: claims.toInt(),
             redemptions: redemptions.toInt(),
             totals: totals,
-            onCreateDraft: onCreateDraft!,
+            onCreateDraft: onCreateDraft,
+            onOpenPackages: onOpenPackages,
+            onOpenReviews: onOpenReviews,
           ),
       ],
     ]);
@@ -1231,152 +1278,630 @@ class _MerchantConversionFunnelBar extends StatelessWidget {
   }
 }
 
-class _MerchantActionableInsightsCard extends StatelessWidget {
-  const _MerchantActionableInsightsCard({
+class _MerchantAiDiagnosticsCard extends StatelessWidget {
+  const _MerchantAiDiagnosticsCard({
+    required this.report,
     required this.claims,
     required this.redemptions,
     required this.totals,
-    required this.onCreateDraft,
+    this.onCreateDraft,
+    this.onOpenPackages,
+    this.onOpenReviews,
   });
 
+  final Map report;
   final int claims;
   final int redemptions;
   final Map totals;
-  final void Function(Map<String, dynamic>) onCreateDraft;
+  final void Function(Map<String, dynamic>)? onCreateDraft;
+  final VoidCallback? onOpenPackages;
+  final VoidCallback? onOpenReviews;
+
+  static const Map<String, dynamic> _flashDraft = {
+    'coupon_name': '閒時 75 折快閃堂食券',
+    'name_en': 'Off-Peak 25% Off Flash Coupon',
+    'coupon_type': 'Discount',
+    'percentage': 75,
+    'min_spend': 0,
+    'per_user_limit': 1,
+    'refund_policy': 'anytime',
+    'additional_terms': '限 14:30–17:00 下午茶及 20:30 後尾市堂食使用，免預約。',
+  };
+
+  static const Map<String, dynamic> _welcomeDraft = {
+    'coupon_name': '迎新滿 HK\$120 減 HK\$25',
+    'name_en': 'Welcome Spend HK\$120 Save HK\$25',
+    'coupon_type': 'Cash',
+    'cash_amount': 25,
+    'min_spend': 120,
+    'per_user_limit': 1,
+    'refund_policy': 'anytime',
+    'additional_terms': '堂食消費滿 HK\$120 立減 HK\$25，免預約即領即用。',
+  };
+
+  static const Map<String, dynamic> _duoDraft = {
+    'coupon_name': '人氣雙人堂食分享套餐券',
+    'name_en': 'Signature 2-Person Dine-In Deal',
+    'coupon_type': 'Price',
+    'regular_price': 298,
+    'discount_price': 198,
+    'min_spend': 0,
+    'per_user_limit': 2,
+    'refund_policy': 'anytime',
+    'additional_terms': '適用平日午市及晚市堂食，免收加一服務費。',
+  };
 
   @override
   Widget build(BuildContext context) {
-    final rate = claims > 0 ? redemptions / claims : 0.0;
-    final redeemedOrders = (totals['redeemed_orders'] as num?)?.toInt() ?? 0;
-    final avgOrder = totals['avg_order_value'];
-    late final String insightLead;
-    late final String actionLabel;
-    late final Map<String, dynamic> draft;
+    final diag = _map(report['diagnostics']);
+    final dims = _map(diag['dimensions']);
+    final convDim = _map(dims['conversion']);
+    final repeatDim = _map(dims['repeat']);
+    final ratingDim = _map(dims['rating']);
 
-    if (claims > 0 && rate < 0.35) {
-      insightLead = context.tr(
-        '本期領券核銷率為 ${(rate * 100).toStringAsFixed(1)}%，建議增設 14:30–17:00 閒時閃購券提升到店核銷轉化。',
-        'Claim-to-redemption rate is ${(rate * 100).toStringAsFixed(1)}%. Add an off-peak flash deal to boost visits.',
-      );
-      actionLabel = context.tr('一鍵開立閒時 75 折閃購券', 'Draft 25% off flash voucher');
-      draft = const {
-        'coupon_name': '閒時 75 折快閃堂食券',
-        'name_en': 'Off-Peak 25% Off Flash Coupon',
-        'coupon_type': 'Discount',
-        'percentage': 75,
-        'min_spend': 0,
-        'per_user_limit': 1,
-        'refund_policy': 'anytime',
-        'additional_terms': '限 14:30–17:00 下午茶及 20:30 後尾市堂食使用，免預約。',
-      };
-    } else if (claims < 10) {
-      insightLead = context.tr(
-        '本期累計領券 $claims 張，建議上架門檻親民的迎新滿減券吸納附近港鐵站新客。',
-        '$claims claims recorded in this period. Launch a welcome cash voucher for nearby commuters.',
-      );
-      actionLabel = context.tr('一鍵開立滿 HK\$120 減 HK\$25 迎新券',
-          'Draft Spend HK\$120 Save HK\$25');
-      draft = const {
-        'coupon_name': '迎新滿 HK\$120 減 HK\$25',
-        'name_en': 'Welcome Spend HK\$120 Save HK\$25',
-        'coupon_type': 'Cash',
-        'cash_amount': 25,
-        'min_spend': 120,
-        'per_user_limit': 1,
-        'refund_policy': 'anytime',
-        'additional_terms': '堂食消費滿 HK\$120 立減 HK\$25，免預約即領即用。',
-      };
-    } else {
-      insightLead = context.tr(
-        '本期核銷率達 ${(rate * 100).toStringAsFixed(1)}%，表現理想！可趁熱推出雙人套餐券拉升整桌客單。',
-        'Strong ${(rate * 100).toStringAsFixed(1)}% redemption rate. Launch a 2-person set to grow ticket size.',
-      );
-      actionLabel =
-          context.tr('一鍵複製雙人分享套餐券', 'Draft 2-person shareable deal');
-      draft = const {
-        'coupon_name': '人氣雙人堂食分享套餐券',
-        'name_en': 'Signature 2-Person Dine-In Deal',
-        'coupon_type': 'Price',
-        'regular_price': 298,
-        'discount_price': 198,
-        'min_spend': 0,
-        'per_user_limit': 2,
-        'refund_policy': 'anytime',
-        'additional_terms': '適用平日午市及晚市堂食，免收加一服務費。',
-      };
-    }
+    final redeemedClaims =
+        (convDim['redeemed_claims'] as num?)?.toInt() ??
+            (totals['redeemed_claims'] as num?)?.toInt() ??
+            redemptions;
+    final convRate = (convDim['rate'] as num?)?.toDouble() ??
+        (totals['conversion_rate'] as num?)?.toDouble() ??
+        (claims > 0 ? redeemedClaims / claims : null);
+    final lowConvCount = (convDim['low_conversion_count'] as num?)?.toInt() ??
+        _rows(report['low_conversion_offers']).length;
 
-    final basketNote = redeemedOrders > 0 && avgOrder is num
-        ? context.tr(
-            '平均核銷訂單 ${_money(avgOrder)}，可於核銷後推薦飲品/甜品續攤券提高復購。',
-            'Average redeemed order is ${_money(avgOrder)}. Pair with beverage add-ons for repeat visits.',
-          )
-        : context.tr(
-            '顧客核銷後將觸發 10 秒評價與續攤推薦卡，有助提升店舖評分曝光。',
-            'Post-redemption receipt encourages quick 10-second reviews to boost shop ranking.',
+    final uniqueCustomers = (repeatDim['unique_customers'] as num?)?.toInt() ?? 0;
+    final repeatCustomers = (repeatDim['repeat_customers'] as num?)?.toInt() ?? 0;
+    final repeatRate = (repeatDim['rate'] as num?)?.toDouble() ??
+        (uniqueCustomers > 0 ? repeatCustomers / uniqueCustomers : null);
+    final hasStampCard = repeatDim['has_stamp_card'] == true;
+
+    final ratingOverall = (ratingDim['overall'] as num?)?.toDouble();
+    final taste = (ratingDim['taste'] as num?)?.toDouble();
+    final ambience = (ratingDim['ambience'] as num?)?.toDouble();
+    final service = (ratingDim['service'] as num?)?.toDouble();
+    final reviewCount = (ratingDim['review_count'] as num?)?.toInt() ?? 0;
+    final unrepliedReviews =
+        (ratingDim['unreplied_reviews'] as num?)?.toInt() ?? 0;
+
+    final healthScore = (diag['health_score'] as num?)?.toInt();
+    final healthBand = diag['health_band'] as String?;
+
+    final serverSuggestions = _rows(diag['suggestions']).toList();
+    final suggestions = serverSuggestions.isNotEmpty
+        ? serverSuggestions
+        : _fallbackSuggestions(
+            claims: claims,
+            convRate: convRate,
+            lowConvCount: lowConvCount,
+            totals: totals,
           );
 
+    Map<String, dynamic> primaryDraft = _welcomeDraft;
+    String primaryActionLabel = context.tr(
+        '一鍵開立滿 HK\$120 減 HK\$25 迎新券', 'Draft Spend HK\$120 Save HK\$25');
+    if (claims > 0 && (convRate ?? 0) < 0.35 || lowConvCount > 0) {
+      primaryDraft = _flashDraft;
+      primaryActionLabel =
+          context.tr('一鍵開立閒時 75 折閃購券', 'Draft 25% off flash voucher');
+    } else if (claims >= 10) {
+      primaryDraft = _duoDraft;
+      primaryActionLabel =
+          context.tr('一鍵複製雙人分享套餐券', 'Draft 2-person shareable deal');
+    }
+    for (final s in suggestions) {
+      final rawDraft = s['draft_coupon'];
+      if (rawDraft is Map) {
+        primaryDraft = Map<String, dynamic>.from(rawDraft);
+        final zh = s['action_label_zh'];
+        final en = s['action_label_en'];
+        if (zh is String && zh.isNotEmpty && en is String && en.isNotEmpty) {
+          primaryActionLabel = context.tr(zh, en);
+        }
+        break;
+      }
+    }
+
+    final (bandBg, bandFg, bandText) = switch (healthBand) {
+      'excellent' => (
+          const Color(0xFFE7F6EE),
+          const Color(0xFF146C3B),
+          context.tr('優秀', 'Excellent'),
+        ),
+      'steady' => (
+          const Color(0xFFFFF4D8),
+          const Color(0xFF8A5600),
+          context.tr('穩健', 'Steady'),
+        ),
+      'attention' => (
+          const Color(0xFFFFEFEA),
+          CgColors.primary,
+          context.tr('待優化', 'Needs focus'),
+        ),
+      _ => (
+          const Color(0xFFF3EFE6),
+          const Color(0xFF6B5322),
+          context.tr('本地規則', 'Rule engine'),
+        ),
+    };
+
+    final convSummary = claims > 0 && convRate != null
+        ? context.tr(
+            '核銷率 ${(convRate * 100).toStringAsFixed(1)}% · $redeemedClaims/$claims 張',
+            'Conv. ${(convRate * 100).toStringAsFixed(1)}% · $redeemedClaims/$claims',
+          )
+        : context.tr('待累積領券樣本', 'Awaiting claim cohort');
+    final repeatSummary = uniqueCustomers > 0 && repeatRate != null
+        ? context.tr(
+            '復購率 ${(repeatRate * 100).toStringAsFixed(1)}% · $repeatCustomers/$uniqueCustomers 位熟客${hasStampCard ? ' · 印花卡生效' : ''}',
+            'Repeat ${(repeatRate * 100).toStringAsFixed(1)}% · $repeatCustomers/$uniqueCustomers guests${hasStampCard ? ' · Stamp active' : ''}',
+          )
+        : context.tr('待累積復購客群', 'Awaiting repeat cohort');
+    final ratingSummary = reviewCount > 0 && ratingOverall != null
+        ? context.tr(
+            '${ratingOverall.toStringAsFixed(1)} ★ ($reviewCount 評)${taste != null && ambience != null && service != null ? ' · 味${taste.toStringAsFixed(1)}/環${ambience.toStringAsFixed(1)}/服${service.toStringAsFixed(1)}' : ''}${unrepliedReviews > 0 ? ' · 待回覆 $unrepliedReviews' : ''}',
+            '${ratingOverall.toStringAsFixed(1)} ★ ($reviewCount rev)${taste != null && ambience != null && service != null ? ' · T${taste.toStringAsFixed(1)}/A${ambience.toStringAsFixed(1)}/S${service.toStringAsFixed(1)}' : ''}${unrepliedReviews > 0 ? ' · $unrepliedReviews unreplied' : ''}',
+          )
+        : context.tr('暫無食評紀錄', 'No reviews yet');
+
     return Container(
+      key: const ValueKey('merchant-ai-diagnostics-card'),
       margin: const EdgeInsets.only(top: 16),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFBF4),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFFFCF5), Color(0xFFFFF6E4)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFEAD29A)),
+        border: Border.all(color: const Color(0xFFE7CE92)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(Icons.tips_and_updates_outlined,
-                  size: 17, color: Color(0xFF9A640A)),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  context.tr('經營行動建議', 'Actionable insights'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
-                    color: _ink,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.auto_awesome_rounded,
+                      size: 17, color: Color(0xFF9A640A)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      context.tr('AI 智能經營診斷', 'AI Operating Diagnostics'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: _ink,
+                      ),
+                    ),
                   ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3ECE0),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      context.tr('零算力本地診斷', 'Zero-compute'),
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF6B5322),
+                      ),
+                    ),
+                  ),
+                  if (healthScore != null)
+                    Container(
+                      key: const ValueKey('merchant-ai-health-score'),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: bandBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        context.tr('健康度 $healthScore 分 · $bandText',
+                            'Health $healthScore · $bandText'),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: bandFg,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _DiagnosticDimensionRow(
+            key: const ValueKey('merchant-ai-dim-conversion'),
+            icon: Icons.qr_code_scanner_rounded,
+            label: context.tr('核銷轉化', 'Conversion'),
+            summary: convSummary,
+            alert: lowConvCount > 0
+                ? context.tr('$lowConvCount 款低轉化', '$lowConvCount low conv.')
+                : null,
+          ),
+          const SizedBox(height: 6),
+          _DiagnosticDimensionRow(
+            key: const ValueKey('merchant-ai-dim-repeat'),
+            icon: Icons.repeat_rounded,
+            label: context.tr('復購客群', 'Repeat'),
+            summary: repeatSummary,
+          ),
+          const SizedBox(height: 6),
+          _DiagnosticDimensionRow(
+            key: const ValueKey('merchant-ai-dim-rating'),
+            icon: Icons.star_rounded,
+            label: context.tr('口碑評分', 'Rating'),
+            summary: ratingSummary,
+            alert: unrepliedReviews > 0
+                ? context.tr('待回評', 'Reply due')
+                : null,
+            onTapAlert: unrepliedReviews > 0 ? onOpenReviews : null,
+          ),
+          const SizedBox(height: 10),
+          for (final item in suggestions.take(3)) ...[
+            _DiagnosticSuggestionTile(
+              suggestion: item,
+              onOpenReviews:
+                  item['dimension'] == 'rating' && unrepliedReviews > 0
+                      ? onOpenReviews
+                      : null,
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (onCreateDraft != null ||
+              onOpenPackages != null ||
+              (onOpenReviews != null && unrepliedReviews > 0)) ...[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (onCreateDraft != null)
+                  OutlinedButton(
+                    key: const ValueKey('merchant-insight-draft-action'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                    ),
+                    onPressed: () => onCreateDraft!(primaryDraft),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.bolt_rounded, size: 16),
+                        const SizedBox(width: 6),
+                        Flexible(child: Text(primaryActionLabel)),
+                      ],
+                    ),
+                  ),
+                if (onOpenReviews != null && unrepliedReviews > 0)
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('merchant-insight-open-reviews'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      backgroundColor: const Color(0xFFFFEFEA),
+                      foregroundColor: CgColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                    ),
+                    onPressed: onOpenReviews,
+                    icon: const Icon(Icons.rate_review_outlined, size: 16),
+                    label: Text(context.tr(
+                      '去回覆食評 ($unrepliedReviews)',
+                      'Reply to reviews ($unrepliedReviews)',
+                    )),
+                  ),
+                if (onOpenPackages != null)
+                  TextButton.icon(
+                    key: const ValueKey('merchant-insight-open-packages'),
+                    onPressed: onOpenPackages,
+                    icon: const Icon(Icons.restaurant_menu_rounded, size: 16),
+                    label: Text(context.tr('套餐工作台', 'Package Studio')),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Map> _fallbackSuggestions({
+    required int claims,
+    required double? convRate,
+    required int lowConvCount,
+    required Map totals,
+  }) {
+    final items = <Map>[];
+    final rate = convRate ?? 0.0;
+    if ((claims > 0 && rate < 0.35) || lowConvCount > 0) {
+      items.add({
+        'dimension': 'conversion',
+        'priority': 'high',
+        'title_zh': '核銷轉化待提振：增設下午茶／尾市快閃券',
+        'title_en': 'Boost conversion with an off-peak flash deal',
+        'detail_zh':
+            '建議增設 14:30–17:00 免預約快閃折扣券，縮短顧客領券後的到店猶豫期。',
+        'detail_en':
+            'Add a walk-in off-peak flash deal to convert unredeemed claims into visits.',
+        'draft_coupon': _flashDraft,
+      });
+    } else if (claims < 10) {
+      items.add({
+        'dimension': 'conversion',
+        'priority': 'medium',
+        'title_zh': '擴大派券基數：上架港鐵商圈迎新滿減券',
+        'title_en': 'Grow claim volume with a commuter welcome voucher',
+        'detail_zh':
+            '期內累計領券 $claims 張，建議上架低門檻滿減券吸納附近港鐵站新客。',
+        'detail_en':
+            '$claims claims recorded in this period. Launch a welcome cash voucher for nearby commuters.',
+        'draft_coupon': _welcomeDraft,
+      });
+    } else {
+      items.add({
+        'dimension': 'conversion',
+        'priority': 'low',
+        'title_zh': '核銷效率理想：趁勢加推雙人分享套餐拉升客單',
+        'title_en': 'Strong conversion: launch a 2-person set to grow basket',
+        'detail_zh': '現有派券核銷順暢，可搭配雙人套餐券進一步拉高整桌客單價。',
+        'detail_en':
+            'Healthy claim-to-visit velocity. Add a 2-person bundle to grow ticket size.',
+        'draft_coupon': _duoDraft,
+      });
+    }
+    final redeemedOrders = (totals['redeemed_orders'] as num?)?.toInt() ?? 0;
+    final avgOrder = totals['avg_order_value'];
+    if (redeemedOrders > 0 && avgOrder is num && avgOrder > 0) {
+      items.add({
+        'dimension': 'repeat',
+        'priority': 'medium',
+        'title_zh': '熟客復購留存：配合核銷後 14 日回訪券鎖定回頭客',
+        'title_en': 'Repeat retention: pair visits with a 14-day return offer',
+        'detail_zh':
+            '平均核銷客單 ${_money(avgOrder)}，可於核銷後搭配飲品甜品續攤券或印花卡提升二訪率。',
+        'detail_en':
+            'Average order is ${_money(avgOrder)}. Pair with beverage add-ons or stamp cards for repeat visits.',
+      });
+    }
+    return items;
+  }
+}
+
+class _DiagnosticDimensionRow extends StatelessWidget {
+  const _DiagnosticDimensionRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.summary,
+    this.alert,
+    this.onTapAlert,
+  });
+
+  final IconData icon;
+  final String label;
+  final String summary;
+  final String? alert;
+  final VoidCallback? onTapAlert;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = alert == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFEFEA),
+              borderRadius: BorderRadius.circular(999),
+              border: onTapAlert != null
+                  ? Border.all(color: const Color(0xFFF3C3B7))
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  alert!,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: CgColors.primary,
+                  ),
+                ),
+                if (onTapAlert != null) ...[
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 13,
+                    color: CgColors.primary,
+                  ),
+                ],
+              ],
+            ),
+          );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEDE3CC)),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: const Color(0xFF9A640A)),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(insightLead,
-              style: const TextStyle(fontSize: 12.5, height: 1.45, color: _ink)),
-          const SizedBox(height: 4),
-          Text(basketNote,
-              style: const TextStyle(
-                  fontSize: 12,
-                  height: 1.4,
-                  color: CgColors.textSecondary)),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-              key: const ValueKey('merchant-insight-draft-action'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 42),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                summary,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: CgColors.textSecondary,
+                ),
               ),
-              onPressed: () => onCreateDraft(draft),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.bolt_rounded, size: 16),
-                  const SizedBox(width: 6),
-                  Flexible(child: Text(actionLabel)),
-                ],
-              ),
-            ),
+              if (badge != null)
+                onTapAlert == null
+                    ? badge
+                    : InkWell(
+                        key: const ValueKey('merchant-ai-rating-reply-alert'),
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: onTapAlert,
+                        child: badge,
+                      ),
+            ],
           ),
         ],
       ),
     );
+  }
+}
+
+class _DiagnosticSuggestionTile extends StatelessWidget {
+  const _DiagnosticSuggestionTile({
+    required this.suggestion,
+    this.onOpenReviews,
+  });
+  final Map suggestion;
+  final VoidCallback? onOpenReviews;
+
+  @override
+  Widget build(BuildContext context) {
+    final dim = '${suggestion['dimension'] ?? 'conversion'}';
+    final priority = '${suggestion['priority'] ?? 'medium'}';
+    final (dimTag, tagBg, tagFg) = switch (dim) {
+      'repeat' => (
+          context.tr('復購', 'Repeat'),
+          const Color(0xFFEAF3FF),
+          const Color(0xFF1756A9),
+        ),
+      'rating' => (
+          context.tr('口碑', 'Rating'),
+          const Color(0xFFFFF3DC),
+          const Color(0xFF8A5600),
+        ),
+      _ => (
+          context.tr('轉化', 'Conv.'),
+          priority == 'high'
+              ? const Color(0xFFFFEFEA)
+              : const Color(0xFFE7F6EE),
+          priority == 'high' ? CgColors.primary : const Color(0xFF146C3B),
+        ),
+    };
+    final title = context.tr(
+      '${suggestion['title_zh'] ?? ''}',
+      '${suggestion['title_en'] ?? suggestion['title_zh'] ?? ''}',
+    );
+    final detail = context.tr(
+      '${suggestion['detail_zh'] ?? ''}',
+      '${suggestion['detail_en'] ?? suggestion['detail_zh'] ?? ''}',
+    );
+    final card = Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEDE4D2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: tagBg,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  dimTag,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: tagFg,
+                  ),
+                ),
+              ),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
+                ),
+              ),
+              if (onOpenReviews != null)
+                const Icon(
+                  Icons.open_in_new_rounded,
+                  size: 13,
+                  color: CgColors.primary,
+                ),
+            ],
+          ),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              detail,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.42,
+                color: CgColors.textSecondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    return onOpenReviews == null
+        ? card
+        : InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onOpenReviews,
+            child: card,
+          );
   }
 }
 

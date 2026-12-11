@@ -15,6 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, models
+from .models_engagement import StampCampaign
+from .models_line_b import Review, ShopRating
 from .models_line_f import (
     MerchantCommissionRate, Settlement, SettlementItem,
     SettlementReversal, SettlementTransfer,
@@ -339,6 +341,7 @@ def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
 
     order_keys = set()
     redeemed_claim_ids = set()
+    active_user_ids = set()
     for red in redemptions:
         item = wallets.get(red.wallet_item_id)
         if item is None or item.coupon_id != red.coupon_id:
@@ -347,6 +350,8 @@ def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
         amount = settlement_basis(db, coupon=coupon, redemption=red, wallet_item=item)
         if amount is None:
             continue
+        if item.user_id is not None:
+            active_user_ids.add(item.user_id)
         order_keys.add(('order', item.order_id) if item.order_id else ('voucher', item.id))
         fee = (amount * redemption_commission_rate(red, rate)).quantize(CENT)
         savings = _offer_savings(coupon, amount, item.order_id)
@@ -431,13 +436,23 @@ def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
         "claims": sum(row["claims"] for row in coupon_results),
         "redeemed_claims": len(redeemed_claim_ids),
     }
+    low_conv = rank_low_conversion_offers(offers)
+    diagnostics = _shop_operating_diagnostics(
+        db,
+        shop_ids=[shop.id],
+        stop=stop,
+        active_user_ids=active_user_ids,
+        totals=totals,
+        low_conversion_count=len(low_conv),
+    )
     return {
         "shop_id": shop.id, "shop_name": shop.name,
         "period": {"from": start_date.isoformat(), "to": end_date.isoformat(), "days": days},
         "totals": {**totals, "conversion_rate": conversion(totals)},
         "trend": trend, "weekly_trend": weekly_trend(trend),
         "coupons": coupon_results, "top_offers": rank_offers(offers),
-        "low_conversion_offers": rank_low_conversion_offers(offers),
+        "low_conversion_offers": low_conv,
+        "diagnostics": diagnostics,
         "branches": [
             {"branch_id": row["branch_id"], "branch_name": row["branch_name"],
              **activity_totals([row])}
@@ -445,6 +460,463 @@ def shop_dashboard(db: Session, shop: models.Shop, days: int = 30,
                 row["branch_id"] is None, -row["redemptions"], row["branch_id"] or 0))
         ],
     }
+
+
+def build_operating_diagnostics(
+    *,
+    claims: int,
+    redeemed_claims: int,
+    redemptions: int,
+    redeemed_orders: int,
+    avg_order_value: float,
+    low_conversion_count: int,
+    unique_customers: int,
+    repeat_customers: int,
+    rating_overall: float | None,
+    taste: float | None,
+    ambience: float | None,
+    service: float | None,
+    review_count: int,
+    unreplied_reviews: int,
+    has_stamp_card: bool,
+) -> dict:
+    """Zero-compute deterministic rule engine evaluating merchant operating health
+    across conversion rate, repeat customer retention, and 3D diner ratings."""
+    conv_rate = round(redeemed_claims / claims, 4) if claims > 0 else None
+    if claims <= 0:
+        conv_status = "no_data"
+        conv_score = None
+    elif conv_rate >= 0.40:
+        conv_status = "strong"
+        conv_score = min(100.0, max(70.0, (conv_rate / 0.55) * 100.0))
+    elif conv_rate >= 0.25:
+        conv_status = "steady"
+        conv_score = min(82.0, max(45.0, (conv_rate / 0.55) * 100.0))
+    else:
+        conv_status = "needs_boost"
+        conv_score = max(18.0, (conv_rate / 0.55) * 100.0)
+
+    repeat_rate = (
+        round(repeat_customers / unique_customers, 4)
+        if unique_customers > 0
+        else None
+    )
+    if unique_customers <= 0:
+        repeat_status = "no_data"
+        repeat_score = None
+    elif repeat_rate >= 0.30:
+        repeat_status = "strong"
+        repeat_score = min(100.0, (repeat_rate / 0.42) * 100.0 + (6.0 if has_stamp_card else 0.0))
+    elif repeat_rate >= 0.15:
+        repeat_status = "steady"
+        repeat_score = min(84.0, max(48.0, (repeat_rate / 0.42) * 100.0 + (6.0 if has_stamp_card else 0.0)))
+    else:
+        repeat_status = "needs_boost"
+        repeat_score = max(22.0, (repeat_rate / 0.42) * 100.0 + (8.0 if has_stamp_card else 0.0))
+
+    weakest_dim = None
+    has_rating = review_count > 0 and rating_overall is not None
+    if has_rating:
+        sub_dims = [
+            (k, float(v))
+            for k, v in (("taste", taste), ("ambience", ambience), ("service", service))
+            if v is not None
+        ]
+        if sub_dims:
+            min_dim, min_val = min(sub_dims, key=lambda pair: pair[1])
+            max_val = max(pair[1] for pair in sub_dims)
+            if min_val < 4.4 or (max_val - min_val) >= 0.35:
+                weakest_dim = min_dim
+        if rating_overall >= 4.5 and unreplied_reviews == 0:
+            rating_status = "strong"
+        elif rating_overall >= 4.0:
+            rating_status = "steady"
+        else:
+            rating_status = "needs_attention"
+        penalty = min(15.0, unreplied_reviews * 3.0)
+        rating_score = min(
+            100.0, max(18.0, ((float(rating_overall) - 2.5) / 2.5) * 100.0 - penalty)
+        )
+    else:
+        rating_status = "no_data"
+        rating_score = None
+
+    weighted_parts = []
+    if conv_score is not None:
+        weighted_parts.append((conv_score, 0.40))
+    if repeat_score is not None:
+        weighted_parts.append((repeat_score, 0.30))
+    if rating_score is not None:
+        weighted_parts.append((rating_score, 0.30))
+
+    if not weighted_parts:
+        health_score = None
+        health_band = "insufficient_data"
+    else:
+        total_w = sum(w for _, w in weighted_parts)
+        health_score = int(round(sum(s * w for s, w in weighted_parts) / total_w))
+        health_band = (
+            "excellent"
+            if health_score >= 80
+            else ("steady" if health_score >= 60 else "attention")
+        )
+
+    suggestions = []
+
+    # 1. Conversion prescription
+    if (claims > 0 and conv_rate is not None and conv_rate < 0.35) or low_conversion_count > 0:
+        pct_text = f"{conv_rate * 100:.1f}%" if conv_rate is not None else "偏低"
+        pct_en = f"{conv_rate * 100:.1f}%" if conv_rate is not None else "low"
+        low_note_zh = f"（含 {low_conversion_count} 款高領低核優惠）" if low_conversion_count > 0 else ""
+        low_note_en = f" ({low_conversion_count} low-conversion offers)" if low_conversion_count > 0 else ""
+        suggestions.append({
+            "code": "boost_offpeak_conversion",
+            "dimension": "conversion",
+            "priority": "high",
+            "title_zh": "核銷轉化待提振：增設下午茶／尾市快閃券",
+            "title_en": "Boost conversion with an off-peak flash deal",
+            "detail_zh": f"本期領券核銷率 {pct_text}{low_note_zh}，建議加推 14:30–17:00 免預約快閃折扣券縮短到店猶豫期。",
+            "detail_en": f"Cohort conversion is {pct_en}{low_note_en}. Add a walk-in off-peak flash deal to turn claims into store visits.",
+            "action_kind": "draft_coupon",
+            "action_label_zh": "一鍵開立閒時 75 折閃購券",
+            "action_label_en": "Draft 25% off flash voucher",
+            "draft_coupon": {
+                "coupon_name": "閒時 75 折快閃堂食券",
+                "name_en": "Off-Peak 25% Off Flash Coupon",
+                "coupon_type": "Discount",
+                "percentage": 75,
+                "min_spend": 0,
+                "per_user_limit": 1,
+                "refund_policy": "anytime",
+                "additional_terms": "限 14:30–17:00 下午茶及 20:30 後尾市堂食使用，免預約。",
+            },
+        })
+    elif claims < 10:
+        suggestions.append({
+            "code": "expand_commuter_claims",
+            "dimension": "conversion",
+            "priority": "medium",
+            "title_zh": "擴大派券曝光：上架港鐵商圈迎新滿減券",
+            "title_en": "Grow claim pool with a commuter welcome voucher",
+            "detail_zh": f"本期累計領券 {claims} 張，建議增設門檻親民的滿減迎新券吸納附近港鐵站及寫字樓新客。",
+            "detail_en": f"{claims} claims recorded in this period. Launch an accessible cash voucher for nearby MTR commuters.",
+            "action_kind": "draft_coupon",
+            "action_label_zh": "一鍵開立滿 HK$120 減 HK$25 迎新券",
+            "action_label_en": "Draft Spend HK$120 Save HK$25",
+            "draft_coupon": {
+                "coupon_name": "迎新滿 HK$120 減 HK$25",
+                "name_en": "Welcome Spend HK$120 Save HK$25",
+                "coupon_type": "Cash",
+                "cash_amount": 25,
+                "min_spend": 120,
+                "per_user_limit": 1,
+                "refund_policy": "anytime",
+                "additional_terms": "堂食消費滿 HK$120 立減 HK$25，免預約即領即用。",
+            },
+        })
+    else:
+        aov_zh = f"（現時平均客單 HK${avg_order_value:.0f}）" if redeemed_orders > 0 and avg_order_value > 0 else ""
+        aov_en = f" (current avg order HK${avg_order_value:.0f})" if redeemed_orders > 0 and avg_order_value > 0 else ""
+        suggestions.append({
+            "code": "upsell_two_person_bundle",
+            "dimension": "conversion",
+            "priority": "low",
+            "title_zh": "核銷效率理想：加推雙人分享套餐拉升客單",
+            "title_en": "Strong conversion: launch a 2-person set to lift basket size",
+            "detail_zh": f"本期核銷率達 {conv_rate * 100:.1f}%{aov_zh}，可趁勢推出雙人分享套餐券放大整桌收益。",
+            "detail_en": f"Healthy {conv_rate * 100:.1f}% conversion rate{aov_en}. Add a 2-person shareable bundle to grow revenue per table.",
+            "action_kind": "packages",
+            "action_label_zh": "一鍵複製雙人分享套餐券",
+            "action_label_en": "Draft 2-person shareable deal",
+            "draft_coupon": {
+                "coupon_name": "人氣雙人堂食分享套餐券",
+                "name_en": "Signature 2-Person Dine-In Deal",
+                "coupon_type": "Price",
+                "regular_price": 298,
+                "discount_price": 198,
+                "min_spend": 0,
+                "per_user_limit": 2,
+                "refund_policy": "anytime",
+                "additional_terms": "適用平日午市及晚市堂食，免收加一服務費。",
+            },
+        })
+
+    # 2. Repeat-customer retention prescription
+    if unique_customers > 0 and repeat_rate is not None and repeat_rate < 0.25:
+        stamp_tip_zh = (
+            "並配合店內印花卡累積回訪動力"
+            if has_stamp_card
+            else "或同步開通店舖印花卡鎖定熟客"
+        )
+        stamp_tip_en = (
+            "paired with your active stamp card"
+            if has_stamp_card
+            else "and consider activating a stamp card"
+        )
+        suggestions.append({
+            "code": "boost_repeat_visits",
+            "dimension": "repeat",
+            "priority": "high" if not has_stamp_card else "medium",
+            "title_zh": "提升熟客回頭率：派發 14 日內次訪回贈券",
+            "title_en": "Lift repeat visits with a 14-day bounce-back voucher",
+            "detail_zh": f"期內到店客群復購率為 {repeat_rate * 100:.1f}%（{repeat_customers}/{unique_customers} 位），建議派發次訪滿減券{stamp_tip_zh}。",
+            "detail_en": f"Repeat customer rate is {repeat_rate * 100:.1f}% ({repeat_customers}/{unique_customers}). Offer a 14-day return voucher {stamp_tip_en}.",
+            "action_kind": "draft_coupon",
+            "action_label_zh": "一鍵開立熟客回訪減 HK$30 券",
+            "action_label_en": "Draft HK$30 repeat-visit voucher",
+            "draft_coupon": {
+                "coupon_name": "熟客回訪滿 HK$150 減 HK$30",
+                "name_en": "Returning Guest Spend HK$150 Save HK$30",
+                "coupon_type": "Cash",
+                "cash_amount": 30,
+                "min_spend": 150,
+                "per_user_limit": 2,
+                "refund_policy": "anytime",
+                "additional_terms": "限到店核銷後 14 日內回訪堂食使用，免預約。",
+            },
+        })
+    elif unique_customers > 0 and repeat_rate is not None:
+        suggestions.append({
+            "code": "maintain_vip_retention",
+            "dimension": "repeat",
+            "priority": "low",
+            "title_zh": "熟客黏性穩健：以多人聚餐套餐帶動舊客帶新客",
+            "title_en": "Healthy loyalty: use group sets for word-of-mouth referrals",
+            "detail_zh": f"期內復購客群佔比達 {repeat_rate * 100:.1f}%（{repeat_customers}/{unique_customers} 位），適合上架 2–4 人聚餐套餐鼓勵熟客帶朋友回訪。",
+            "detail_en": f"{repeat_rate * 100:.1f}% of visiting diners ({repeat_customers}/{unique_customers}) are repeat guests. Add 2-4 person sets to encourage referrals.",
+            "action_kind": "packages",
+            "action_label_zh": "前往套餐工作台配置聚餐餐牌",
+            "action_label_en": "Open Package Builder",
+        })
+
+    # 3. 3D Rating & Review engagement prescription
+    dim_labels_zh = {
+        "taste": "口味出品（出餐溫度與招牌菜穩定度）",
+        "ambience": "環境體驗（卡位整潔與冷氣抽風）",
+        "service": "服務效率（掃碼核銷流暢度與斟茶招呼）",
+    }
+    dim_labels_en = {
+        "taste": "taste & dish consistency",
+        "ambience": "ambience & seating comfort",
+        "service": "service & QR scan speed",
+    }
+    if not has_rating:
+        suggestions.append({
+            "code": "seed_verified_reviews",
+            "dimension": "rating",
+            "priority": "medium",
+            "title_zh": "累積真實口碑：引導到店客人完成 10 秒核銷食評",
+            "title_en": "Build trust badges with verified post-visit reviews",
+            "detail_zh": "目前尚未累積公開評分，店員核銷後可提醒顧客填寫 10 秒評價領取 +15 Q Points，快速點亮店舖星級標籤。",
+            "detail_en": "No public ratings yet. Remind diners after QR scan that a 10-second review earns +15 Q Points.",
+            "action_kind": "none",
+        })
+    elif rating_overall < 4.3 or weakest_dim is not None or unreplied_reviews > 0:
+        parts_zh = []
+        parts_en = []
+        if weakest_dim is not None:
+            sub_val = {"taste": taste, "ambience": ambience, "service": service}.get(weakest_dim)
+            parts_zh.append(f"三維評分中以{dim_labels_zh[weakest_dim]}（{sub_val:.1f} 分）最具提升空間")
+            parts_en.append(f"{dim_labels_en[weakest_dim]} ({sub_val:.1f}★) is your weakest dimension")
+        else:
+            parts_zh.append(f"目前綜合評分 {rating_overall:.1f} 分（共 {review_count} 條食評）")
+            parts_en.append(f"Overall rating is {rating_overall:.1f}★ across {review_count} reviews")
+        if unreplied_reviews > 0:
+            parts_zh.append(f"另有 {unreplied_reviews} 條真實食評待店東回覆，及時致謝可提升新客買券轉化")
+            parts_en.append(f"{unreplied_reviews} verified reviews await a merchant reply to boost buyer trust")
+        suggestions.append({
+            "code": "improve_rating_and_replies",
+            "dimension": "rating",
+            "priority": "high" if (rating_overall < 4.2 or unreplied_reviews >= 3) else "medium",
+            "title_zh": "口碑精細化運營：跟進待回覆食評與體驗短板",
+            "title_en": "Reputation focus: reply to reviews and shore up weak spots",
+            "detail_zh": "；".join(parts_zh) + "。",
+            "detail_en": "; ".join(parts_en) + ".",
+            "action_kind": "reviews" if unreplied_reviews > 0 else "none",
+            **(
+                {
+                    "action_label_zh": f"去回覆待處理食評（{unreplied_reviews} 條）",
+                    "action_label_en": f"Reply to pending reviews ({unreplied_reviews})",
+                }
+                if unreplied_reviews > 0
+                else {}
+            ),
+        })
+    else:
+        suggestions.append({
+            "code": "leverage_high_reputation",
+            "dimension": "rating",
+            "priority": "low",
+            "title_zh": "高分口碑護城河：將好評招牌菜置頂至套餐標題",
+            "title_en": "High rating moat: spotlight top-rated dishes in package titles",
+            "detail_zh": f"綜合評分達 {rating_overall:.1f} 星（{review_count} 條食評全數已跟進），建議於套餐封面及推廣文案突出高評招牌菜。",
+            "detail_en": f"Strong {rating_overall:.1f}★ rating ({review_count} reviews, all replied). Highlight signature dishes in package titles and social copy.",
+            "action_kind": "packages",
+            "action_label_zh": "用港味文案生成器推廣好評套餐",
+            "action_label_en": "Promote top sets in Package Studio",
+        })
+
+    priority_rank = {"high": 0, "medium": 1, "low": 2}
+    suggestions.sort(key=lambda item: (priority_rank.get(item["priority"], 9), item["code"]))
+
+    return {
+        "engine": "rule_v1_zero_compute",
+        "health_score": health_score,
+        "health_band": health_band,
+        "dimensions": {
+            "conversion": {
+                "claims": claims,
+                "redeemed_claims": redeemed_claims,
+                "redemptions": redemptions,
+                "rate": conv_rate,
+                "low_conversion_count": low_conversion_count,
+                "status": conv_status,
+            },
+            "repeat": {
+                "unique_customers": unique_customers,
+                "repeat_customers": repeat_customers,
+                "rate": repeat_rate,
+                "has_stamp_card": has_stamp_card,
+                "status": repeat_status,
+            },
+            "rating": {
+                "overall": round(float(rating_overall), 2) if rating_overall is not None else None,
+                "taste": round(float(taste), 2) if taste is not None else None,
+                "ambience": round(float(ambience), 2) if ambience is not None else None,
+                "service": round(float(service), 2) if service is not None else None,
+                "review_count": review_count,
+                "unreplied_reviews": unreplied_reviews,
+                "weakest_dimension": weakest_dim,
+                "status": rating_status,
+            },
+        },
+        "suggestions": suggestions[:3],
+    }
+
+
+def _shop_operating_diagnostics(
+    db: Session,
+    *,
+    shop_ids: list[int],
+    stop: datetime,
+    active_user_ids: set[int] | None,
+    totals: dict,
+    low_conversion_count: int,
+    start: datetime | None = None,
+) -> dict:
+    """Query repeat customer cohort, 3D ShopRating, unreplied review count, and
+    stamp card availability in batched SQL queries across one or more shops."""
+    if not shop_ids:
+        return build_operating_diagnostics(
+            claims=0,
+            redeemed_claims=0,
+            redemptions=0,
+            redeemed_orders=0,
+            avg_order_value=0.0,
+            low_conversion_count=0,
+            unique_customers=0,
+            repeat_customers=0,
+            rating_overall=None,
+            taste=None,
+            ambience=None,
+            service=None,
+            review_count=0,
+            unreplied_reviews=0,
+            has_stamp_card=False,
+        )
+
+    if active_user_ids is None:
+        q = (
+            db.query(models.WalletItem.user_id)
+            .join(models.Redemption, models.Redemption.wallet_item_id == models.WalletItem.id)
+            .outerjoin(Order, Order.id == models.WalletItem.order_id)
+            .filter(
+                models.Redemption.shop_id.in_(shop_ids),
+                models.Redemption.scanned_at < stop,
+                models.Redemption.revoked_at.is_(None),
+                or_(Order.id.is_(None), Order.refund_status != "refunded"),
+            )
+        )
+        if start is not None:
+            q = q.filter(models.Redemption.scanned_at >= start)
+        active_user_ids = {uid for (uid,) in q.distinct().all() if uid is not None}
+
+    unique_customers = len(active_user_ids)
+    repeat_customers = 0
+    if active_user_ids:
+        prior_counts = dict(
+            db.query(models.WalletItem.user_id, func.count(models.Redemption.id))
+            .join(models.Redemption, models.Redemption.wallet_item_id == models.WalletItem.id)
+            .outerjoin(Order, Order.id == models.WalletItem.order_id)
+            .filter(
+                models.Redemption.shop_id.in_(shop_ids),
+                models.Redemption.scanned_at < stop,
+                models.Redemption.revoked_at.is_(None),
+                models.WalletItem.user_id.in_(active_user_ids),
+                or_(Order.id.is_(None), Order.refund_status != "refunded"),
+            )
+            .group_by(models.WalletItem.user_id)
+            .all()
+        )
+        repeat_customers = sum(1 for cnt in prior_counts.values() if cnt >= 2)
+
+    ratings = (
+        db.query(ShopRating)
+        .filter(ShopRating.shop_id.in_(shop_ids), ShopRating.review_count > 0)
+        .all()
+    )
+    review_count = sum(int(r.review_count or 0) for r in ratings)
+    if review_count > 0:
+        def _weighted(attr: str):
+            vals = [(getattr(r, attr), int(r.review_count or 0)) for r in ratings if getattr(r, attr) is not None]
+            denom = sum(w for _, w in vals)
+            return sum(float(v) * w for v, w in vals) / denom if denom > 0 else None
+
+        rating_overall = _weighted("overall")
+        taste = _weighted("taste")
+        ambience = _weighted("ambience")
+        service = _weighted("service")
+    else:
+        rating_overall = taste = ambience = service = None
+
+    unreplied_reviews = (
+        db.query(func.count(Review.id))
+        .filter(
+            Review.shop_id.in_(shop_ids),
+            Review.status == "visible",
+            or_(Review.reply_text.is_(None), Review.reply_text == ""),
+        )
+        .scalar()
+        or 0
+    )
+    has_stamp_card = (
+        db.query(StampCampaign.id)
+        .filter(
+            StampCampaign.shop_id.in_(shop_ids),
+            StampCampaign.status == "active",
+            StampCampaign.valid_to >= stop - timedelta(days=1),
+        )
+        .first()
+        is not None
+    )
+
+    return build_operating_diagnostics(
+        claims=int(totals.get("claims") or 0),
+        redeemed_claims=int(totals.get("redeemed_claims") or 0),
+        redemptions=int(totals.get("redemptions") or 0),
+        redeemed_orders=int(totals.get("redeemed_orders") or 0),
+        avg_order_value=float(totals.get("avg_order_value") or 0.0),
+        low_conversion_count=low_conversion_count,
+        unique_customers=unique_customers,
+        repeat_customers=repeat_customers,
+        rating_overall=rating_overall,
+        taste=taste,
+        ambience=ambience,
+        service=service,
+        review_count=review_count,
+        unreplied_reviews=int(unreplied_reviews),
+        has_stamp_card=has_stamp_card,
+    )
 
 
 _WEEKLY_COMPARISON_FIELDS = (

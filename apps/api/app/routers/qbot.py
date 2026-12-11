@@ -355,6 +355,41 @@ _REFUND_CATALOGUE = re.compile(
 _VOUCHER_CODE = re.compile(r"(?:[兌兑][換换]|六位|6位)[碼码]|\b(?:QR|redemption code|six.digit code)\b", re.I)
 _EXPIRY_HELP = re.compile(
     r"出示|核[銷销]|[兌兑][換换]|[碼码]|\b(?:redeem|show|scan|code|can I use)\b", re.I)
+_REDEEM_GUIDE = re.compile(
+    r"(?:點樣|點先可以|點用|如何|怎樣|怎样|流程|教學).*(?:核[銷销]|用券|使用優惠券|出示\s*QR|掃[碼码])|"
+    r"(?:兩|两)步核[銷销]|預核[銷销]|"
+    r"\bhow (?:do I |to )?(?:redeem|use (?:a |my )?(?:coupon|voucher))\b",
+    re.I,
+)
+_POINTS_GUIDE = re.compile(
+    r"(?:點樣|點先|點|如何|怎樣|怎样).*(?:賺|拎|儲|用|計|換).*(?:積分|积分|Q\s*Points?)|"
+    r"(?:積分|积分|Q\s*Points?).*(?:規則|规则|點計|点计|點用|点用|點賺|点赚|換券|商城)|"
+    r"\bhow (?:do |to )?(?:earn|use|get|redeem|do) (?:q\s*)?points?(?: work)?\b|"
+    r"\b(?:q\s*)?points? rules?\b",
+    re.I,
+)
+_STAMP_GUIDE = re.compile(
+    r"(?:印花卡|儲印花|集印花).*(?:點玩|點用|點儲|規則|规则|教學|獎賞|奖赏)|"
+    r"(?:點樣|如何|怎樣|怎样).*(?:儲印花|集齊印花|玩印花卡)|"
+    r"\bhow (?:do |to )?(?:use |collect )?stamp cards?(?: work)?\b",
+    re.I,
+)
+_BARGAIN_GUIDE = re.compile(
+    r"(?:砍價|砍价).*(?:點玩|點砍|規則|规则|流程|教學|退差價|未成團)|"
+    r"(?:點樣|如何|怎樣|怎样).*(?:發起砍價|幫人砍價|參與砍價|砍價)|"
+    r"\bhow (?:does |do )?bargains?(?: work)?\b",
+    re.I,
+)
+_BARGAIN_CATALOGUE = re.compile(r"有咩|有冇|有無|推薦|推介|比較|附近", re.I)
+
+LocalGuide = Literal[
+    "voucher_expiry",
+    "redeem_guide",
+    "points_guide",
+    "stamp_guide",
+    "bargain_guide",
+    "refund_guide",
+]
 
 
 def local_request(question):
@@ -363,10 +398,26 @@ def local_request(question):
         _VOUCHER_CODE.search(message) or re.search(r"券|\b(?:voucher|coupon)\b", message, re.I)
     ):
         return "voucher_expiry"
+    if not _REFUND_QUESTION.search(message) and not _EXPIRY.search(message) and _REDEEM_GUIDE.search(message):
+        return "redeem_guide"
+    if _POINTS_GUIDE.search(message):
+        return "points_guide"
+    if _STAMP_GUIDE.search(message):
+        return "stamp_guide"
+    if _BARGAIN_GUIDE.search(message) and not _BARGAIN_CATALOGUE.search(message):
+        return "bargain_guide"
     if _VOUCHER_CODE.search(message):
         return None
     search = request_for(question, comparison_request(question.message))
     return search if search is not None else place_lookup(question)
+
+
+def fallback_local_request(question) -> LocalGuide | None:
+    """Zero-compute fallback used only when no external LLM provider is configured."""
+    message = question.message
+    if _REFUND_QUESTION.search(message) and not _REFUND_CATALOGUE.search(message):
+        return "refund_guide"
+    return None
 
 
 def _flash_answer(items, language, preview, search):
@@ -409,9 +460,9 @@ def _flash_answer(items, language, preview, search):
     return {"answer": "\n\n".join(lines), "points_balance": None, "offers": offers}
 
 
-def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["voucher_expiry"], *, preview):
+def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *, preview, user=None):
+    en = question.language == "en"
     if lookup == "voucher_expiry":
-        en = question.language == "en"
         answer = (
             "If only the redemption code expired, open the unused voucher in Q Wallet and show it again "
             "to generate a new code, as long as the voucher is still valid. "
@@ -420,6 +471,64 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | Literal["vouc
             if en else
             "如果只係兌換碼過期，而張券仍有效同未使用，可以喺 Q Wallet 打開未使用嘅券，重新出示就會換新碼。\n\n"
             "如果張券本身已過期，就唔可以再出示或核銷。付費券或套餐可以喺「我的訂單」睇退款條款同狀態。"
+        )
+        return {"answer": answer, "points_balance": None, "offers": []}
+    if lookup == "redeem_guide":
+        ttl_min = max(1, config.QR_TTL_SECONDS // 60)
+        answer = (
+            f"Open the unused voucher in Q Wallet and show the dynamic QR code or 6-digit code (valid for {ttl_min} minutes; "
+            "re-opening refreshes the code). Store staff tap Prepare Redemption on the merchant screen, verify the store and "
+            "offer title, and confirm redemption. You only need to present the code."
+            if en else
+            f"到店後打開 Q Wallet「未使用」嘅優惠券或套餐券，向店員出示動態 QR 碼或 6 位兌換碼（有效期 {ttl_min} 分鐘，重新出示會即時換新碼）。\n\n"
+            "店員喺商家端掃碼進入「預核銷」，核對店名同套餐內容無誤後按「確認核銷」即完成，顧客全程只需出示二維碼，毋須自己撳確認。"
+        )
+        return {"answer": answer, "points_balance": None, "offers": []}
+    if lookup == "points_guide":
+        bal = points_balance(db, user.id) if (user is not None and db is not None) else None
+        answer = (
+            f"Earn Q Points by claiming free coupons (+{config.POINTS_CLAIM}), redeeming free coupons (+{config.POINTS_REDEEM}), "
+            f"and writing verified reviews (+{config.POINTS_REVIEW}). Paid vouchers and packages earn {config.POINTS_PER_HKD} point(s) "
+            f"per HKD paid upon redemption. Spend {config.POINTS_EXCHANGE_COST} points to exchange selected coupons or redeem gifts "
+            "in Q Point Mall. Points cannot be cashed out."
+            if en else
+            f"Q Point 積分賺取規則：免費領券 +{config.POINTS_CLAIM} 分、免費券到店核銷 +{config.POINTS_REDEEM} 分、核銷後發表真實食評 +{config.POINTS_REVIEW} 分；"
+            f"付費券及套餐於到店核銷時，按該券實付港幣每 HK$1 賺取 {config.POINTS_PER_HKD} 分（向下取整）。\n\n"
+            f"你可以用 {config.POINTS_EXCHANGE_COST} 分兌換指定精選優惠券，或到「Q Point 商城」換領茶飲、禮券及數碼禮品（積分不可兌現或提取）。"
+        )
+        return {"answer": answer, "points_balance": bal, "offers": []}
+    if lookup == "stamp_guide":
+        answer = (
+            "Open Stamp Cards from the home screen or your profile to join a store's stamp campaign. "
+            "Collect stamps on qualifying visits and tap Claim Reward once you reach the target count; "
+            "the reward voucher lands directly in Q Wallet."
+            if en else
+            "喺首頁或個人中心打開「印花卡」，揀選心水商戶即可領卡儲印花。每次符合消費條件即可累積印花，集齊目標數量後撳「領取獎賞」，獎賞優惠券會即時存入你嘅 Q Wallet！"
+        )
+        return {"answer": answer, "points_balance": None, "offers": []}
+    if lookup == "bargain_guide":
+        answer = (
+            "Pick an active deal on the Bargain page to reserve 1 unit of stock, then share the invite with friends "
+            "so each helper cuts the price once. Once it hits the floor price (or before expiry), confirm purchase at the "
+            "cut price to receive the package voucher in Q Wallet; unformed or expired sessions release automatically."
+            if en else
+            "喺「砍價」專區揀選套餐發起砍價即可鎖定 1 份庫存，分享連結邀請好友每人幫砍一刀（新用戶助力砍得更多）。\n\n"
+            "砍到底價或成團後確認購買，套餐券即存入 Q Wallet 到店掃碼核銷；若逾時未成團則自動釋放庫存並按條款原路退回差額。"
+        )
+        return {"answer": answer, "points_balance": None, "offers": []}
+    if lookup == "refund_guide":
+        demo_note = (
+            " In the interactive trial sandbox, refunds update simulated order records without real money charges."
+            if en else "（體驗沙盒內退款只更新模擬訂單與卡包狀態，不涉及真實扣款。）"
+        ) if preview else ""
+        answer = (
+            "Unused vouchers marked 'Refundable before use' (anytime) can be refunded from My Orders -> Order Details -> "
+            "Request Refund, and auto-refund after expiry. 'Refund on expiry only' refunds automatically after expiry, "
+            f"while 'Non-refundable' deals cannot be refunded. Redeemed vouchers cannot be refunded (if staff revoked a scan, check Order Details).{demo_note}"
+            if en else
+            "套餐及付費券退款按商品條款處理：標示「未使用隨時退」可喺「我的訂單」打開訂單詳情撳「申請退款」，過期未使用亦會自動退；"
+            "「僅過期自動退」於到期後自動處理；「特價券不設退款」則不可退。\n\n"
+            f"已核銷嘅券不可退款；如店員剛撤銷誤掃核銷，請重新打開「我的訂單 → 訂單詳情」查看並提交退款申請。{demo_note}"
         )
         return {"answer": answer, "points_balance": None, "offers": []}
     if isinstance(lookup, PlaceLookup):
@@ -507,9 +616,12 @@ def chat(body: Question, request: Request, db: Session = Depends(get_db),
     preview = request.scope.get("state", {}).get("qbot_preview")
     lookup = local_request(body)
     if lookup is not None:
-        return local_answer(db, body, lookup, preview=preview)
+        return local_answer(db, body, lookup, preview=preview, user=user)
     providers = qbot_providers.configured_providers(body.allow_provider_fallback)
     if not providers:
+        fallback = fallback_local_request(body)
+        if fallback is not None:
+            return local_answer(db, body, fallback, preview=preview, user=user)
         raise HTTPException(503, "Q仔暫時未能連線，請稍後再試")
     # Keep balances and identity in this service. The app renders this
     # optional account result separately from the model's public advice.

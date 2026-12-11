@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api_client.dart';
 import '../language.dart';
 import '../theme.dart';
 import '../vendor_coupon_lifecycle.dart';
 import '../widgets/merchant_layout.dart';
-
+import '../widgets/merchant_pricing_simulator.dart';
 import '../widgets/widgets.dart';
 import 'vendor_coupon_workspace.dart'
     show
@@ -563,6 +564,9 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
   late final bool _initialBooking;
   late final bool _hasUnknownRules;
   late DateTime _from, _to;
+  final _smartMenu = TextEditingController();
+  bool _showSmartMenu = false;
+  bool _rulesChanged = false;
   bool _fromChanged = false,
       _toChanged = false,
       _saving = false,
@@ -628,10 +632,338 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
   @override
   void dispose() {
     widget.api.removeListener(_accountChanged);
-    for (final c in [_name, _items, _original, _price, _stock, _people]) {
+    for (final c in [_name, _items, _original, _price, _stock, _people, _smartMenu]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  String _formatSmartAmount(double value) =>
+      value == value.roundToDouble() ? '${value.round()}' : value.toStringAsFixed(2);
+
+  double _suggestGroupPrice(double orig) {
+    if (orig <= 20) return (orig * 0.8).roundToDouble().clamp(1, orig);
+    final raw = (orig * 0.72).round();
+    final base10 = (raw ~/ 10) * 10 + 8;
+    final candidate = base10 < orig ? base10.toDouble() : raw.toDouble();
+    return candidate.clamp(1, orig);
+  }
+
+  void _applySmartMenu(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty || _saving || _editing) return;
+    var working = text;
+    String? extractedTitle;
+    final bracketTitle =
+        RegExp(r'^[【《\[]([^】》\]]{2,36})[】》\]]\s*(.*)$', dotAll: true)
+            .firstMatch(working);
+    if (bracketTitle != null) {
+      extractedTitle = bracketTitle.group(1)!.trim();
+      working = bracketTitle.group(2)!.trim();
+    }
+
+    int? pax;
+    final numPax = RegExp(r'([1-9]\d?)\s*(?:人|位)').firstMatch(text);
+    if (numPax != null) {
+      pax = int.tryParse(numPax.group(1)!);
+    } else if (RegExp(r'雙人|二人|兩人|兩位').hasMatch(text)) {
+      pax = 2;
+    } else if (RegExp(r'四人|四位').hasMatch(text)) {
+      pax = 4;
+    } else if (RegExp(r'三人|三位').hasMatch(text)) {
+      pax = 3;
+    } else if (RegExp(r'六人|六位').hasMatch(text)) {
+      pax = 6;
+    } else if (RegExp(r'單人|一人').hasMatch(text)) {
+      pax = 1;
+    }
+
+    final origMatch = RegExp(
+            r'(?:原價|門售價|總值|價值)\s*(?:HK\$|\$)?\s*(\d+(?:\.\d{1,2})?)')
+        .firstMatch(text);
+    final dealMatch = RegExp(
+            r'(?:團購價|套餐價|優惠價|特價|現價|震撼價)\s*(?:HK\$|\$)?\s*(\d+(?:\.\d{1,2})?)')
+        .firstMatch(text);
+    final stockMatch = RegExp(r'(?:限量|限售|限發|供應)\s*(\d+)\s*(?:份|套|張|席)')
+        .firstMatch(text);
+
+    final segments = working
+        .split(RegExp(r'[\n；;]+'))
+        .expand((line) => (line.contains('，') || line.contains(',')) &&
+                RegExp(r'團購價|套餐價|優惠價|特價|免收?加一|另收.*加一|預約|限量')
+                    .hasMatch(line)
+            ? line.split(RegExp(r'[，,]'))
+            : [line])
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final itemRows = <String>[];
+    var computedOriginal = 0.0;
+    final ruleOnlyRe = RegExp(
+      r'^(?:原價|門售價|總值|團購價|套餐價|優惠價|特價|現價|免收?加一|已包加一|堂食.*加一|另收.*加一|(?:午市|晚市|下午茶)?(?:需|須).*預約|(?:午市|晚市|下午茶)?免預約|即買即用|限量\s*\d+|限售\s*\d+|適用時段)',
+    );
+
+    for (var i = 0; i < segments.length; i++) {
+      var seg = segments[i]
+          .replaceFirst(RegExp(r'^[•·\-*\d+\.、)\s]+'), '')
+          .trim();
+      if (seg.isEmpty || ruleOnlyRe.hasMatch(seg)) continue;
+      if (i == 0 &&
+          extractedTitle == null &&
+          !RegExp(r'(?:HK\$|\$)\s*\d|[×xX*]\s*\d').hasMatch(seg) &&
+          RegExp(r'套餐|餐|宴|席|組|Set|Menu', caseSensitive: false)
+              .hasMatch(seg)) {
+        extractedTitle = seg;
+        continue;
+      }
+      var isLineTotal = false;
+      double? dishPrice;
+      final totalPriceMatch =
+          RegExp(r'共\s*(?:HK\$|\$)\s*(\d+(?:\.\d{1,2})?)').firstMatch(seg);
+      final unitPriceMatch =
+          RegExp(r'(?:HK\$|\$)\s*(\d+(?:\.\d{1,2})?)(?:\s*[/／]\s*(?:份|位|杯|客|隻))?')
+              .firstMatch(seg);
+      if (totalPriceMatch != null) {
+        isLineTotal = true;
+        dishPrice = double.tryParse(totalPriceMatch.group(1)!);
+        seg = seg.replaceFirst(totalPriceMatch.group(0)!, ' ').trim();
+      } else if (unitPriceMatch != null) {
+        dishPrice = double.tryParse(unitPriceMatch.group(1)!);
+        seg = seg.replaceFirst(unitPriceMatch.group(0)!, ' ').trim();
+      }
+
+      var qty = 1;
+      final multMatch = RegExp(r'(?:[×xX*]\s*(\d+)|\s+(\d+)\s*(?:份|杯|客|碗|盅|位)$)')
+          .firstMatch(seg);
+      if (multMatch != null) {
+        qty = int.tryParse(multMatch.group(1) ?? multMatch.group(2) ?? '1') ?? 1;
+        seg = seg.replaceFirst(multMatch.group(0)!, ' ').trim();
+      }
+      seg = seg
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .replaceAll(RegExp(r'^[：:]+|[，,。；;]+$'), '')
+          .trim();
+      if (seg.isEmpty || ruleOnlyRe.hasMatch(seg)) continue;
+      itemRows.add('$seg ×${qty < 1 ? 1 : qty}');
+      if (dishPrice != null && dishPrice > 0) {
+        computedOriginal +=
+            isLineTotal ? dishPrice : dishPrice * (qty < 1 ? 1 : qty);
+      }
+    }
+
+    final resolvedPax = pax ?? (int.tryParse(_people.text) ?? 2);
+    final resolvedOrig = origMatch != null
+        ? double.tryParse(origMatch.group(1)!)
+        : (computedOriginal > 0 ? computedOriginal : null);
+    final resolvedDeal = dealMatch != null
+        ? double.tryParse(dealMatch.group(1)!)
+        : (resolvedOrig != null ? _suggestGroupPrice(resolvedOrig) : null);
+
+    setState(() {
+      _dirty = true;
+      _error = null;
+      _people.text = '$resolvedPax';
+      if (extractedTitle != null && extractedTitle.isNotEmpty) {
+        _name.text = extractedTitle;
+      } else if (_name.text.trim().isEmpty) {
+        final leadDish = itemRows.isNotEmpty
+            ? itemRows.first.split(' ×').first
+            : '精選堂食';
+        _name.text = '${resolvedPax}人$leadDish精選套餐';
+      }
+      if (itemRows.isNotEmpty) {
+        _items.text = itemRows.join('\n');
+      }
+      if (resolvedOrig != null && resolvedOrig > 0) {
+        _original.text = _formatSmartAmount(resolvedOrig);
+      }
+      if (resolvedDeal != null && resolvedDeal > 0) {
+        final capped = resolvedOrig != null && resolvedDeal > resolvedOrig
+            ? resolvedOrig
+            : resolvedDeal;
+        _price.text = _formatSmartAmount(capped);
+      }
+      if (stockMatch != null) {
+        _stock.text = stockMatch.group(1)!;
+      } else if (_stock.text.trim().isEmpty) {
+        _stock.text = '30';
+      }
+      if (RegExp(r'免預約|毋須預約|即買即用').hasMatch(text)) {
+        _booking = false;
+      } else if (RegExp(r'需.*預約|須.*預約|提前.*預約|敬請預約').hasMatch(text)) {
+        _booking = true;
+      }
+      final includes = <String>[
+        ...(_rules['includes'] is List
+            ? (_rules['includes'] as List).whereType<String>()
+            : const <String>[]),
+      ];
+      final excludes = <String>[
+        ...(_rules['excludes'] is List
+            ? (_rules['excludes'] as List).whereType<String>()
+            : const <String>[]),
+      ];
+      if (RegExp(r'免收?加一|已包(?:全數)?(?:加一|服務費)|免收?服務費').hasMatch(text)) {
+        excludes.removeWhere((e) => e.contains('加一') || e.contains('服務費'));
+        if (!includes.any((e) => e.contains('加一') || e.contains('服務費'))) {
+          includes.add('免收加一服務費');
+        }
+        _rules['includes'] = includes;
+        if (excludes.isEmpty) {
+          _rules.remove('excludes');
+        } else {
+          _rules['excludes'] = excludes;
+        }
+        _rulesChanged = true;
+      } else if (RegExp(r'原價.*加一|另收.*加一|加一服務費').hasMatch(text)) {
+        includes.removeWhere((e) => e.contains('加一'));
+        final note = text.contains('原價')
+            ? '堂食按原價另收加一服務費'
+            : '堂食另收加一服務費';
+        if (!excludes.any((e) => e.contains('加一'))) {
+          excludes.add(note);
+        }
+        _rules['excludes'] = excludes;
+        if (includes.isEmpty) {
+          _rules.remove('includes');
+        } else {
+          _rules['includes'] = includes;
+        }
+        _rulesChanged = true;
+      }
+      final slotMatch =
+          RegExp(r'((?:星期[^，,；;\s]*\s*)?\d{1,2}:\d{2}\s*[-–—~至]\s*\d{1,2}:\d{2})')
+              .firstMatch(text);
+      if (slotMatch != null) {
+        _rules['time_slots'] = [slotMatch.group(1)!.trim()];
+        _rulesChanged = true;
+      } else if (text.contains('午市')) {
+        _rules['time_slots'] = ['星期一至五 11:30–14:30'];
+        _rulesChanged = true;
+      } else if (text.contains('下午茶')) {
+        _rules['time_slots'] = ['每日 14:30–17:30'];
+        _rulesChanged = true;
+      } else if (text.contains('晚市')) {
+        _rules['time_slots'] = ['每日 18:00–22:00'];
+        _rulesChanged = true;
+      }
+      _showSmartMenu = false;
+    });
+    FocusScope.of(context).unfocus();
+    showCgToast(
+      context,
+      context.tr('已智能拆解餐牌項目、原價與條款！', 'Menu items, pricing and terms parsed!'),
+    );
+  }
+
+  String _buildHkPromoCopy() {
+    final storeName = widget.package?['shop_name'] as String? ??
+        widget.shops
+            .where((s) => s['id'] == _shopId)
+            .map((s) => '${s['name'] ?? ''}')
+            .firstOrNull ??
+        '本店';
+    final title = _name.text.trim().isEmpty ? '人氣堂食精選套餐' : _name.text.trim();
+    final orig = double.tryParse(_original.text.trim());
+    final deal = double.tryParse(_price.text.trim());
+    final pax = int.tryParse(_people.text.trim()) ?? 2;
+    final lines = _itemLines();
+    final dishHighlights = lines.isEmpty
+        ? '✨ 多款招牌主菜及特飲組合'
+        : lines
+            .take(4)
+            .map((x) => '🥢 ${x['name']} ×${x['qty']}')
+            .join('\n');
+    final priceHeadline = (deal != null && orig != null && orig > deal)
+        ? '💰 震撼團購價 ${formatHkd(deal)}（原價 ${formatHkd(orig)} · 激慳 ${(((orig - deal) / orig) * 100).round()}%！）'
+        : (deal != null ? '💰 驚喜團購價 ${formatHkd(deal)}' : '💰 限時團購優惠現已開搶');
+    final perPersonLine = (deal != null && pax > 0)
+        ? '👥 $pax 位用 · 人均只需 ${formatHkd(deal / pax)}！'
+        : '';
+    final includes = (_rules['includes'] is List)
+        ? (_rules['includes'] as List).whereType<String>().toList()
+        : const <String>[];
+    final noServiceTag = includes.any(
+            (e) => e.contains('免') && (e.contains('加一') || e.contains('服務費')))
+        ? '✅ 免收加一'
+        : '📌 條款清晰零隱藏收費';
+    final bookingTag = _booking ? '📞 建議提前預約留座' : '⚡ 免預約即買即用';
+    final refundTag = _refund == 'non_refundable'
+        ? '🔥 限量特價手快有手慢無'
+        : '🛡️ 未使用隨時退・過期自動退';
+    return [
+      '🔥【$storeName｜$title】限時著數登場！',
+      priceHeadline,
+      if (perPersonLine.isNotEmpty) perPersonLine,
+      '',
+      dishHighlights,
+      '',
+      '$bookingTag ｜ $noServiceTag ｜ $refundTag',
+      '📲 立即上 Coupon GO! 搶券鎖位，到店出示 QR Code 兩秒核銷！',
+      '#香港搵食 #香港美食 #香港著數 #CouponGO #${storeName.replaceAll(RegExp(r'\s+'), '')}',
+    ].join('\n');
+  }
+
+  Future<void> _openPromoCopyDialog() async {
+    final copy = _buildHkPromoCopy();
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        key: const ValueKey('vendor-package-promo-dialog'),
+        title: Row(
+          children: [
+            const Icon(Icons.auto_awesome_rounded,
+                size: 19, color: CgColors.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                dialog.tr('港味 WhatsApp / IG 推廣文案', 'HK Social Promo Copy'),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBF7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFEDE2DF)),
+              ),
+              child: SelectableText(
+                copy,
+                style: const TextStyle(fontSize: 13, height: 1.48),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(),
+            child: Text(dialog.tr('關閉', 'Close')),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('vendor-package-promo-copy-confirm'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: copy));
+              Navigator.of(dialog).pop();
+              showCgToast(
+                context,
+                context.tr('已複製港味推廣文案，可直貼 WhatsApp / IG！',
+                    'Promo copy copied for WhatsApp / IG!'),
+              );
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: Text(dialog.tr('一鍵複製文案', 'Copy text')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<bool> _canLeave() async {
@@ -734,7 +1066,7 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
       if (!_editing || _toChanged)
         'valid_to': to.toUtc().toIso8601String().replaceFirst('Z', ''),
       if (_refundPolicies.contains(_refund)) 'refund_policy': _refund,
-      if (!_editing || _booking != _initialBooking)
+      if (!_editing || _booking != _initialBooking || _rulesChanged)
         'usage_rules': {..._rules, 'need_booking': _booking},
     };
     setState(() {
@@ -968,6 +1300,126 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                         ),
                                     ],
                                   ),
+                                  const SizedBox(height: 10),
+                                  const Divider(height: 1, color: Color(0xFFEAD8BA)),
+                                  const SizedBox(height: 10),
+                                  InkWell(
+                                    key: const ValueKey('vendor-smart-menu-toggle'),
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: _saving
+                                        ? null
+                                        : () => setState(
+                                            () => _showSmartMenu = !_showSmartMenu),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.auto_fix_high_rounded,
+                                            size: 17, color: CgColors.primary),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            t('AI 智能餐牌拆單助手 · 貼上餐牌自動計原價與條款',
+                                                'Smart Menu Parser · Paste menu to auto-fill'),
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: CgColors.primary,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          _showSmartMenu
+                                              ? t('收起', 'Hide')
+                                              : t('展開拆單', 'Parse menu'),
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: CgColors.primary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (_showSmartMenu) ...[
+                                    const SizedBox(height: 10),
+                                    TextField(
+                                      key: const ValueKey('vendor-smart-menu-input'),
+                                      controller: _smartMenu,
+                                      enabled: !_saving,
+                                      minLines: 2,
+                                      maxLines: 4,
+                                      decoration: InputDecoration(
+                                        hintText: t(
+                                          r'貼上餐牌文字，例如：【雙人炭火和牛餐】鹿兒島A4和牛盛合 x1 $428；厚切牛舌芯 $128；柚子梳打 x2 $32；團購價 $498，需預約，另收原價加一',
+                                          'Paste menu lines with unit prices, deal price & rules',
+                                        ),
+                                        filled: true,
+                                        fillColor: Colors.white,
+                                        isDense: true,
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final sample in const [
+                                          (
+                                            label: '示例：雙人炭火和牛餐',
+                                            raw:
+                                                r'【雙人炭火和牛燒肉餐】鹿兒島A4和牛盛合 x1 $428；厚切鹽燒牛舌芯 $128；黑松露凱撒沙律 $68；日本柚子梳打 x2 $32；團購價 $498，晚市需提前預約，另收原價加一，限量 30 份',
+                                          ),
+                                          (
+                                            label: '示例：冰室雙人下午茶',
+                                            raw:
+                                                r'【2人懷舊冰室下午茶】花生醬厚切西多士 $42；秘製瑞士雞翼（4隻） $38；即焗酥皮菠蘿油 x2 $16；手沖絲襪奶茶 x2 $18；團購價 $108，下午茶免預約，免收加一，限量 50 份',
+                                          ),
+                                        ])
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(12),
+                                            onTap: _saving
+                                                ? null
+                                                : () {
+                                                    _smartMenu.text = sample.raw;
+                                                    _applySmartMenu(sample.raw);
+                                                  },
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                  horizontal: 9, vertical: 5),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                                border: Border.all(
+                                                    color: const Color(0xFFE3CEA8)),
+                                              ),
+                                              child: Text(
+                                                sample.label,
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF4A3310),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: FilledButton.icon(
+                                        key: const ValueKey('vendor-smart-menu-apply'),
+                                        onPressed: _saving
+                                            ? null
+                                            : () => _applySmartMenu(_smartMenu.text),
+                                        icon: const Icon(Icons.bolt_rounded, size: 16),
+                                        label: Text(t('智能拆解並填表', 'Parse & auto-fill')),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -1081,6 +1533,18 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                 ),
                               ),
                             ],
+                          ),
+                          MerchantPackagePricingSimulatorCard(
+                            originalController: _original,
+                            priceController: _price,
+                            peopleController: _people,
+                            stockController: _stock,
+                            usageRules: _rules,
+                            locked: _saving,
+                            onApplySuggestedPrice: (suggested) {
+                              _price.text = suggested;
+                              setState(() => _dirty = true);
+                            },
                           ),
                           ListenableBuilder(
                             listenable: Listenable.merge(
@@ -1295,6 +1759,26 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                 ),
                               );
                             },
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: CgTheme.space12),
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('vendor-package-promo-copy'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: CgColors.primary,
+                                side: const BorderSide(color: Color(0xFFE3C6BE)),
+                                backgroundColor: const Color(0xFFFFFBF8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 11),
+                              ),
+                              onPressed: _saving ? null : _openPromoCopyDialog,
+                              icon: const Icon(Icons.campaign_outlined, size: 18),
+                              label: Text(
+                                t('一鍵生成 WhatsApp / IG 港味推廣文案',
+                                    'Generate WhatsApp / IG HK promo copy'),
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
                           ),
                           _PackageEditorSection(
                             title: t('有效期與退款', 'Validity and refunds'),

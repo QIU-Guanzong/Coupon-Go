@@ -45,7 +45,7 @@ from ..models_line_f import (
 )
 from ..models_packages import PAYMENT_STATUSES, Order, Package, Payment, Refund
 from ..models_line_b import AdminAuditLog, Review
-from ..serializers_packages import order_out
+from ..serializers_packages import order_out, orders_out_batch
 from ..settlement_ledger import CENT, lock_shop, lock_statement, cash_totals, redemption_commission_rate
 from ..models_line_f import SettlementReversal, SettlementTransfer
 from ..settlement_basis import BASIS_EXPLAINER, settlement_basis, settlement_basis_note
@@ -222,17 +222,33 @@ def _admin_order_out(db: Session, o: Order, user: models.User) -> dict:
     there is no separate order-number column — Order's id IS the order
     number (order_out already exposes it as both id and order_id).
     """
-    out = order_out(db, o)
-    pkg = None
-    if o.package_id:
-        pkg = db.query(Package).filter(Package.id == o.package_id).first()
-    buyer = db.query(models.User).filter(models.User.id == o.user_id).first()
-    out["shop_id"] = pkg.shop_id if pkg else None
-    out["user_name"] = buyer.name if buyer else ""
-    out["user_email"] = buyer.email if buyer else ""
-    out["admin_refundable"] = user.role == "admin" and out["refundable"]
-    out["status"] = o.payment_status
-    return out
+    return _admin_orders_out_batch(db, [o], user)[0]
+
+
+def _admin_orders_out_batch(db: Session, orders: list[Order], user: models.User) -> list[dict]:
+    if not orders:
+        return []
+    base_rows = orders_out_batch(db, orders)
+    pkg_ids = {o.package_id for o in orders if o.package_id}
+    user_ids = {o.user_id for o in orders if o.user_id}
+    pkg_shops = (
+        dict(db.query(Package.id, Package.shop_id).filter(Package.id.in_(pkg_ids)).all())
+        if pkg_ids
+        else {}
+    )
+    buyers = (
+        {u.id: u for u in db.query(models.User).filter(models.User.id.in_(user_ids)).all()}
+        if user_ids
+        else {}
+    )
+    for o, out in zip(orders, base_rows):
+        buyer = buyers.get(o.user_id)
+        out["shop_id"] = pkg_shops.get(o.package_id) if o.package_id else None
+        out["user_name"] = buyer.name if buyer else ""
+        out["user_email"] = buyer.email if buyer else ""
+        out["admin_refundable"] = user.role == "admin" and out["refundable"]
+        out["status"] = o.payment_status
+    return base_rows
 
 
 def _merchant_admin_shop_ids(db: Session, user: models.User) -> set:
@@ -291,7 +307,7 @@ def list_admin_orders(status: str = Query(None),
             Package.shop_id.in_(shop_ids)).all()] if shop_ids else []
         q = q.filter(Order.package_id.in_(pkg_ids)) if pkg_ids else \
             q.filter(False)
-    rows = [_admin_order_out(db, o, user) for o in q.all()]
+    rows = _admin_orders_out_batch(db, q.all(), user)
     if format == "csv":
         columns = ["id", "order_id", "order_no", "user_id", "user_name",
                    "user_email", "order_type", "package_id", "package_name",

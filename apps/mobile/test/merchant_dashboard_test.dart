@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/language.dart';
 import 'package:coupon_go/screens/merchant_dashboard.dart';
+import 'package:coupon_go/screens/merchant_reviews.dart';
 import 'package:coupon_go/screens/vendor_coupon_workspace.dart';
 import 'package:coupon_go/theme.dart';
 import 'package:flutter/material.dart';
@@ -459,4 +460,171 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('暫無可查看的店舖。'), findsOneWidget);
   });
+
+  testWidgets(
+      'AI zero-compute diagnostics card renders 3D metrics and opens prefilled draft',
+      (tester) async {
+    final api = _DiagnosticsDashboardApi();
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('merchant-ai-diagnostics-card'));
+    await tester.dragUntilVisible(
+        card, find.byType(Scrollable).first, const Offset(0, -240));
+    expect(card, findsOneWidget);
+    expect(find.byKey(const ValueKey('merchant-ai-health-score')), findsOneWidget);
+    expect(find.textContaining('健康度 74 分'), findsOneWidget);
+    expect(find.textContaining('復購率 20.0% · 1/5 位熟客'), findsOneWidget);
+    expect(find.textContaining('4.3 ★ (6 評)'), findsOneWidget);
+    expect(find.textContaining('待回覆 2'), findsOneWidget);
+
+    final draftBtn = find.byKey(const ValueKey('merchant-insight-draft-action'));
+    await tester.dragUntilVisible(
+        draftBtn, find.byType(Scrollable).first, const Offset(0, -180));
+    await tester.ensureVisible(draftBtn);
+    await tester.tap(draftBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('閒時 75 折快閃堂食券'), findsWidgets);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final replyBtn = find.byKey(const ValueKey('merchant-insight-open-reviews'));
+    expect(replyBtn, findsOneWidget);
+    expect(find.text('去回覆食評 (2)'), findsOneWidget);
+    await tester.ensureVisible(replyBtn);
+    await tester.tap(replyBtn);
+    await tester.pumpAndSettle();
+    expect(find.byType(MerchantReviewsScreen), findsOneWidget);
+    expect(find.text('評價管理'), findsOneWidget);
+    expect(find.text('待跟進港味真實食評'), findsOneWidget);
+  });
+}
+
+class _DiagnosticsDashboardApi extends DashboardApi {
+  @override
+  Future<Map<String, dynamic>> get(
+    String path, {
+    Map<String, String>? query,
+  }) async {
+    if (path == '/merchant/shops') {
+      return {
+        'shops': [
+          {'id': 5, 'name': '測試店', 'is_owner': true}
+        ]
+      };
+    }
+    if (path == '/merchant/reviews') {
+      return {
+        'shop_id': 5,
+        'current_page': 1,
+        'total_pages': 1,
+        'total': 2,
+        'reviews': [
+          {
+            'id': 501,
+            'shop_id': 5,
+            'overall': 4.3,
+            'taste': 5,
+            'ambience': 4,
+            'service': 4,
+            'user_name': '阿Wing',
+            'content': '待跟進港味真實食評',
+            'status': 'visible',
+            'reply_text': '',
+          }
+        ],
+      };
+    }
+    if (path == '/merchant/reviews/pending-count') {
+      return {'shop_id': 5, 'total': 2};
+    }
+    return super.get(path, query: query);
+  }
+
+  @override
+  Future<Map<String, dynamic>> shopRating(int shopId) async =>
+      {'overall': 4.3, 'review_count': 6};
+
+  @override
+  Future<Map<String, dynamic>> vendorShops() async => {
+        'items': [
+          {'id': 5, 'name': '測試店', 'category_id': 1}
+        ],
+      };
+
+  @override
+  Future<Map<String, dynamic>> merchantDashboard(int days) async {
+    final base = await super.merchantDashboard(days);
+    return {
+      ...base,
+      'diagnostics': {
+        'engine': 'rule_v1_zero_compute',
+        'health_score': 74,
+        'health_band': 'steady',
+        'dimensions': {
+          'conversion': {
+            'claims': 10,
+            'redeemed_claims': 3,
+            'redemptions': 3,
+            'rate': 0.30,
+            'low_conversion_count': 1,
+            'status': 'steady',
+          },
+          'repeat': {
+            'unique_customers': 5,
+            'repeat_customers': 1,
+            'rate': 0.20,
+            'has_stamp_card': true,
+            'status': 'steady',
+          },
+          'rating': {
+            'overall': 4.3,
+            'taste': 4.7,
+            'ambience': 4.2,
+            'service': 4.0,
+            'review_count': 6,
+            'unreplied_reviews': 2,
+            'weakest_dimension': 'service',
+            'status': 'steady',
+          },
+        },
+        'suggestions': [
+          {
+            'code': 'boost_offpeak_conversion',
+            'dimension': 'conversion',
+            'priority': 'high',
+            'title_zh': '核銷轉化待提振：增設下午茶／尾市快閃券',
+            'title_en': 'Boost conversion with an off-peak flash deal',
+            'detail_zh': '本期領券核銷率 30.0%（含 1 款高領低核優惠），建議加推免預約快閃折扣券。',
+            'detail_en': 'Cohort conversion is 30.0%. Add a walk-in flash deal.',
+            'action_kind': 'draft_coupon',
+            'action_label_zh': '一鍵開立閒時 75 折閃購券',
+            'action_label_en': 'Draft 25% off flash voucher',
+            'draft_coupon': {
+              'coupon_name': '閒時 75 折快閃堂食券',
+              'name_en': 'Off-Peak 25% Off Flash Coupon',
+              'coupon_type': 'Discount',
+              'percentage': 75,
+              'min_spend': 0,
+              'per_user_limit': 1,
+              'refund_policy': 'anytime',
+              'additional_terms': '限 14:30–17:00 下午茶及 20:30 後尾市堂食使用，免預約。',
+            },
+          },
+          {
+            'code': 'improve_rating_and_replies',
+            'dimension': 'rating',
+            'priority': 'medium',
+            'title_zh': '口碑精細化運營：跟進待回覆食評與體驗短板',
+            'title_en': 'Reputation focus: reply to reviews',
+            'detail_zh': '三維評分中以服務效率（4.0 分）最具提升空間；另有 2 條真實食評待店東回覆。',
+            'detail_en': 'Service (4.0★) is your weakest dimension; 2 reviews await reply.',
+            'action_kind': 'none',
+          },
+        ],
+      },
+    };
+  }
 }

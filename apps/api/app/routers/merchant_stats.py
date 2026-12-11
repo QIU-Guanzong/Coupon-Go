@@ -191,6 +191,24 @@ def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
     totals["conversion_rate"] = (
         totals["redeemed_claims"] / totals["claims"]
         if totals["claims"] else None)
+    low_conversion = mf.rank_low_conversion_offers(
+        offer for shop in per_shop for offer in shop["low_conversion_offers"]
+    )
+    end_date = as_of.date()
+    start_dt = datetime.combine(end_date - timedelta(days=days - 1), datetime.min.time())
+    stop_dt = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+    if len(per_shop) == 1:
+        diagnostics = per_shop[0]["diagnostics"]
+    else:
+        diagnostics = mf._shop_operating_diagnostics(
+            db,
+            shop_ids=[s.id for s in shops],
+            start=start_dt,
+            stop=stop_dt,
+            active_user_ids=None,
+            totals=totals,
+            low_conversion_count=len(low_conversion),
+        )
     response.headers["Cache-Control"] = "no-store"
     return {
         "period": per_shop[0]["period"] if per_shop else {
@@ -200,8 +218,8 @@ def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
         "totals": totals,
         "trend": trend, "weekly_trend": mf.weekly_trend(trend),
         "top_offers": mf.rank_offers(offer for shop in per_shop for offer in shop["top_offers"]),
-        "low_conversion_offers": mf.rank_low_conversion_offers(
-            offer for shop in per_shop for offer in shop["low_conversion_offers"]),
+        "low_conversion_offers": low_conversion,
+        "diagnostics": diagnostics,
         "shops": [{"shop_id": s["shop_id"], "shop_name": s["shop_name"],
                    "totals": s["totals"]} for s in per_shop],
     }

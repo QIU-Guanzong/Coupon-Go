@@ -546,3 +546,33 @@ def test_qbot_places_and_categories_use_current_catalog_without_model_proxy(gate
     assert shops['shops'] and all(shop['category_id'] == 1 for shop in shops['shops'])
     shop_id = result['places'][0]['shop_id']
     assert client.get('/api/v3/shop-details', params={'shop_id': shop_id}).status_code == 200
+
+
+def test_trial_review_helpful_limited_alert_and_vendor_members_are_isolated(gateway):
+    a, b = trial_browser(gateway), trial_browser(gateway)
+    customer_a, customer_b = role(a, 'customer'), role(b, 'customer')
+    vendor_a = role(a, 'vendor')
+
+    # Vendor can read shop members in its own trial session; customer & writes remain 403.
+    assert a.get('/api/v3/admin/shops/1/members').status_code == 401
+    assert a.get('/api/v3/admin/shops/1/members', headers=customer_a).status_code == 403
+    members = a.get('/api/v3/admin/shops/1/members', headers=vendor_a)
+    assert members.status_code == 200, members.text
+    assert 'members' in members.json()
+    assert a.post('/api/v3/admin/shops/1/members', headers=vendor_a, json={}).status_code == 403
+
+    # Limited-time notification opt-in works inside the session without crossing sessions.
+    alert = a.post('/api/v3/limited-time-notification', headers=customer_a)
+    assert alert.status_code == 200, alert.text
+
+    # Helpful vote on a visible review is scoped strictly to the current browser session.
+    reviews = a.get('/api/v3/shops/1/reviews', headers=customer_a).json().get('reviews', [])
+    if reviews:
+        rid = reviews[0]['id']
+        before = reviews[0].get('helpful_count', 0)
+        voted = a.post(f'/api/v3/reviews/{rid}/helpful', headers=customer_a)
+        assert voted.status_code == 200, voted.text
+        assert voted.json()['helpful_count'] == before + 1
+        other_reviews = b.get('/api/v3/shops/1/reviews', headers=customer_b).json().get('reviews', [])
+        other_row = next(r for r in other_reviews if r['id'] == rid)
+        assert other_row.get('helpful_count', 0) == before

@@ -433,6 +433,77 @@ void main() {
     expect(find.text('Diner photo gallery (1)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'zero-compute HK Cantonese polite reply templates adapt to high and low ratings',
+      (tester) async {
+    final api = _CantoneseReplyTemplateApi();
+    await _show(
+      tester,
+      MerchantReviewsScreen(api: api, initialShopId: 22),
+      english: false,
+    );
+    expect(api.shopReads, [(22, 1, 'latest')]);
+
+    // High-star review (#221: 4.7★, user 阿Wing, tag 爆汁生煎)
+    await _tap(
+      tester,
+      find.descendant(of: _card(221), matching: find.text('回覆')),
+    );
+    expect(find.byKey(const ValueKey('merchant-reply-templates')), findsOneWidget);
+    expect(find.text('零算力港味禮貌回評模板'), findsOneWidget);
+    expect(find.text('港味熱情致謝'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('merchant-smart-hk-reply-btn')));
+    final highDraft =
+        tester.widget<TextField>(find.byType(TextField)).controller?.text ?? '';
+    expect(highDraft, contains('阿Wing'));
+    expect(highDraft, contains('「爆汁生煎」'));
+    await _tap(tester, find.text('發送回覆'));
+    expect(api.replies.last.$1, 221);
+    expect(api.replies.last.$2, contains('阿Wing'));
+
+    // Low-star review (#224: 2.0★, service=1 weakest dimension)
+    await _tap(
+      tester,
+      find.descendant(of: _card(224), matching: find.text('回覆')),
+    );
+    expect(find.text('誠懇致歉・店長跟進'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('merchant-reply-template-0')));
+    final lowDraft =
+        tester.widget<TextField>(find.byType(TextField)).controller?.text ?? '';
+    expect(lowDraft, contains('唔好意思'));
+    expect(lowDraft, contains('樓面招呼與掃碼核銷效率'));
+    await _tap(tester, find.text('取消'));
+    expect(tester.takeException(), isNull);
+  }, skip: publicTrial);
+}
+
+class _CantoneseReplyTemplateApi extends ReviewShopsApi {
+  _CantoneseReplyTemplateApi() : super([first, second]);
+
+  @override
+  Map<String, dynamic> page(int shop, int page) => {
+        'current_page': page,
+        'total_pages': 1,
+        'total': 2,
+        'reviews': [
+          {
+            ..._review(shop, shop * 10 + 1, stars: 4.7),
+            'user_name': '阿Wing',
+            'tags': ['爆汁生煎', '免收加一'],
+            'taste': 5,
+            'ambience': 4,
+            'service': 5,
+          },
+          {
+            ..._review(shop, shop * 10 + 4, stars: 2.0),
+            'user_name': '陳生',
+            'taste': 3,
+            'ambience': 2,
+            'service': 1,
+          },
+        ],
+      };
 }
 
 class _PhotoWallReviewApi extends ReviewShopsApi {

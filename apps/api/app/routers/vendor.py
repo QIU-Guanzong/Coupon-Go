@@ -31,7 +31,7 @@ from ..notify import notify
 from ..permissions_line_f import (
     can_access_shop, has_shop_perm,
 )
-from ..serializers import amount_text, coupon_out, shop_out
+from ..serializers import amount_text, coupon_out, coupons_out_batch, shop_out, shops_out_batch
 from ..shared import vendor_shop_ids
 
 router = APIRouter()
@@ -248,7 +248,7 @@ def vendor_coupons(status: str = Query(None),
     query = query.filter(models.Coupon.kind != "package")
     if page is None:
         coupons = query.order_by(models.Coupon.id.desc()).all()
-        return {"coupons": [coupon_out(db, c) for c in coupons]}
+        return {"coupons": coupons_out_batch(db, coupons)}
     term = (q or "").strip()
     if term:
         query = query.filter(or_(
@@ -259,7 +259,11 @@ def vendor_coupons(status: str = Query(None),
     coupons = (query.order_by(models.Coupon.id.desc())
                .offset((page - 1) * page_size).limit(page_size).all())
     reasons = _coupon_rejection_reasons(db, coupons)
-    return {"coupons": [_managed_coupon_out(db, c, reasons) for c in coupons],
+    batch_rows = coupons_out_batch(db, coupons)
+    for c, row in zip(coupons, batch_rows):
+        if c.id in reasons:
+            row["rejection_reason"] = reasons[c.id]
+    return {"coupons": batch_rows,
             "page": page, "page_size": page_size, "total": total}
 
 
@@ -398,7 +402,7 @@ def coupon_bulk_create(body: BulkCouponsIn,
     db.commit()
     for coupon in created:
         db.refresh(coupon)
-    return {"created": [coupon_out(db, c) for c in created],
+    return {"created": coupons_out_batch(db, created),
             "failed": failed,
             "message": f"已建立 {len(created)} 張，失敗 {len(failed)} 張"}
 
@@ -700,11 +704,20 @@ def vendor_records(vendor: models.User = Depends(require_role("vendor", "admin")
     reds = (db.query(models.Redemption)
             .filter(models.Redemption.shop_id.in_(shop_ids))
             .order_by(models.Redemption.scanned_at.desc()).all()) if shop_ids else []
-    out = []
-    for r in reds:
-        c = db.query(models.Coupon).filter(models.Coupon.id == r.coupon_id).first()
-        out.append({"id": r.id, "coupon_name": c.coupon_name if c else "",
-                    "scanned_at": r.scanned_at})
+    cids = {r.coupon_id for r in reds if r.coupon_id}
+    coupon_names = (
+        dict(db.query(models.Coupon.id, models.Coupon.coupon_name).filter(models.Coupon.id.in_(cids)).all())
+        if cids
+        else {}
+    )
+    out = [
+        {
+            "id": r.id,
+            "coupon_name": coupon_names.get(r.coupon_id) or "",
+            "scanned_at": r.scanned_at,
+        }
+        for r in reds
+    ]
     return {"records": out}
 
 
@@ -712,7 +725,7 @@ def vendor_records(vendor: models.User = Depends(require_role("vendor", "admin")
 def get_companies(vendor: models.User = Depends(require_role("vendor", "admin")),
                   db: Session = Depends(get_db)):
     shops = db.query(models.Shop).filter(models.Shop.vendor_id == vendor.id).all()
-    return {"companies": [shop_out(db, s) for s in shops]}
+    return {"companies": shops_out_batch(db, shops)}
 
 
 class AssignBranchesIn(BaseModel):

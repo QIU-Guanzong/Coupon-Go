@@ -633,6 +633,18 @@ def test_hong_kong_meal_slots_and_payable_amounts():
     assert not decide({"includes": ["飲品享 10% 折扣"]})["fees_confirmed"]
     assert decide({"includes": ["假期需預約"], "excludes": ["按原價加一"]})["service_charge"] == 8.8
     assert not decide({"service_charge_note": "平日免加一，假期按原價加一"})["no_service"]
+    assert decide({"service_charge_note": "平日免加一，假期按原價加一"}, at=morning)["service_charge"] == 0
+    assert decide({"service_charge_note": "平日免加一，假期按原價加一"}, at=christmas)["service_charge"] == 8.8
+    dim_sum_cond = {"excludes": ["星期日及公眾假期按原價另收加一服務費"]}
+    assert decide(dim_sum_cond, price=468, original=628, at=morning)["service_charge"] == 0
+    assert decide(dim_sum_cond, price=468, original=628, at=morning)["fees_confirmed"]
+    sunday = morning + timedelta(days=2)
+    assert decide(dim_sum_cond, price=468, original=628, at=sunday)["service_charge"] == 62.8
+    assert decide(dim_sum_cond, price=468, original=628, at=christmas)["service_charge"] == 62.8
+    spa = decide({"includes": ["全程零硬銷保證、獨立私密房間、免收小費"]}, price=328, original=480)
+    assert spa["no_service"] and spa["fees_confirmed"] and spa["per_person_hkd"] == 328
+    assert not decide({"time_slots": ["星期一至五 11:00–14:30"], "excludes": ["公眾假期不適用"]}, at=christmas)["today"]
+
 
 
 def test_discovery_search_and_package_detail_share_the_same_meal_facts():
@@ -661,3 +673,26 @@ def test_discovery_search_and_package_detail_share_the_same_meal_facts():
                 assert match["offer_decision"] == decision
     finally:
         local_engine.dispose()
+
+
+def test_orders_out_batch_matches_single_order_out_across_lifecycle(client):
+    from app.models_packages import Order
+    from app.serializers_packages import order_out, orders_out_batch
+
+    h = _register_and_login(client, "pkg-batch-parity@example.com")
+    pkg_a = _create_package(client, name="批量序列化套餐A", stock=6)
+    pkg_b = _create_package(client, name="批量序列化套餐B", stock=6, refund_policy="non_refundable")
+    _, paid_a = _buy_paid(client, h, pkg_a["id"], method="fps")
+    _, paid_b = _buy_paid(client, h, pkg_b["id"], method="card")
+    assert client.post(
+        f"/api/v3/orders/{paid_a['id']}/refund",
+        json={"reason": "測試批量對齊"},
+        headers=h,
+    ).status_code == 200
+
+    with TestingSession() as db:
+        rows = db.query(Order).order_by(Order.id.desc()).limit(15).all()
+        assert len(rows) >= 2
+        expected = [order_out(db, row) for row in rows]
+        actual = orders_out_batch(db, rows)
+        assert actual == expected

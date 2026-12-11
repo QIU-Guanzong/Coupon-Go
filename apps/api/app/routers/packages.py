@@ -57,7 +57,7 @@ from ..payments_gateway import (
     retrieve_payment_intent, retrieve_refund, verify_webhook_signature,
 )
 from ..serializers_packages import (
-    order_out, package_out, packages_out_batch, payment_out, purchase_allowance, refund_out,
+    order_out, orders_out_batch, package_out, packages_out_batch, payment_out, purchase_allowance, refund_out,
 )
 from .. import schemas_packages as sp
 
@@ -724,7 +724,7 @@ def admin_packages(status: str = Query(None), shop_id: int = Query(None),
     if status:
         query = query.filter(Package.status == status)
     packages = query.order_by(Package.id.desc()).all()
-    return {"packages": [package_out(db, p) for p in packages]}
+    return {"packages": packages_out_batch(db, packages)}
 
 
 @router.post("/admin/packages/{package_id}/approve")
@@ -1089,7 +1089,7 @@ def list_orders(user: models.User = Depends(get_current_user),
               .order_by(Order.id.desc()).all())
     for order in orders:
         _refresh_payment_timeout(db, order)
-    return {"orders": [order_out(db, o) for o in orders]}
+    return {"orders": orders_out_batch(db, orders)}
 
 
 @router.get("/orders/{order_id}")

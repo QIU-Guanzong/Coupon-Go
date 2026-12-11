@@ -262,3 +262,31 @@ def test_qbot_applies_required_charges_before_budget_limit(offers):
     assert next(o for o in result["offers"] if o["id"] == 2)["per_person_hkd"] == "64.00"
     rich = ask(offers, "比較旺角1人火鍋套餐，人均 HK$160")
     assert next(o for o in rich["offers"] if o["id"] == 1)["per_person_hkd"] == "156.80"
+
+
+@pytest.mark.parametrize(("prompt", "lang", "expected_intent", "expected_snippet"), [
+    ("到店點樣出示 QR 核銷優惠券？", "zh-Hant", "redeem_guide", "預核銷"),
+    ("How do I redeem my voucher?", "en", "redeem_guide", "Prepare Redemption"),
+    ("Q Point 積分規則點計同點樣賺分？", "zh-Hant", "points_guide", "Q Point 商城"),
+    ("How do Q Points work?", "en", "points_guide", "Q Point Mall"),
+    ("印花卡點玩同點樣儲印花？", "zh-Hant", "stamp_guide", "領取獎賞"),
+    ("砍價規則點玩？未成團點算？", "zh-Hant", "bargain_guide", "鎖定 1 份庫存"),
+])
+def test_zero_compute_local_faq_routes(offers, prompt, lang, expected_intent, expected_snippet):
+    q = qbot.Question(message=prompt, language=lang)
+    intent = qbot.local_request(q)
+    assert intent == expected_intent
+    reply = qbot.local_answer(offers, q, intent, preview=True)
+    assert reply["offers"] == []
+    assert expected_snippet in reply["answer"]
+
+
+def test_refund_fallback_only_triggers_without_provider(offers):
+    q = qbot.Question(message="店員已撤銷核銷，但券仲未過期。我喺邊度撳退款？")
+    assert qbot.local_request(q) is None
+    fb = qbot.fallback_local_request(q)
+    assert fb == "refund_guide"
+    reply = qbot.local_answer(offers, q, fb, preview=True)
+    assert "我的訂單" in reply["answer"] and reply["offers"] == []
+    shopping = qbot.Question(message="推薦可以退款的套餐")
+    assert qbot.fallback_local_request(shopping) is None
