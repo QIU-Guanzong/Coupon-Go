@@ -37,6 +37,89 @@ def _money(value) -> float:
     return float(value) if value is not None else 0.0
 
 
+def _preload_redemption_context(db: Session, redemptions: list[models.Redemption]):
+    """Batch-preload WalletItem (resolving gifted package origins), Coupon, Order, and voucher counts."""
+    if not redemptions:
+        return {}, {}, {}, {}
+    wallet_ids = {r.wallet_item_id for r in redemptions if r.wallet_item_id is not None}
+    coupon_ids = {r.coupon_id for r in redemptions if r.coupon_id is not None}
+    items_by_id = (
+        {
+            w.id: w
+            for w in db.query(models.WalletItem)
+            .filter(models.WalletItem.id.in_(wallet_ids))
+            .all()
+        }
+        if wallet_ids
+        else {}
+    )
+    gift_recip_ids = [
+        w.id
+        for w in items_by_id.values()
+        if getattr(w, "order_id", None) is None and w.source == "gift"
+    ]
+    if gift_recip_ids:
+        gift_links = {
+            g.recipient_wallet_item_id: g.sender_wallet_item_id
+            for g in db.query(models.CouponGift)
+            .filter(models.CouponGift.recipient_wallet_item_id.in_(gift_recip_ids))
+            .all()
+        }
+        if gift_links:
+            sender_ids = set(gift_links.values()) - set(items_by_id.keys())
+            sender_by_id = {
+                nid: items_by_id[nid]
+                for nid in gift_links.values()
+                if nid in items_by_id
+            }
+            if sender_ids:
+                for sw in (
+                    db.query(models.WalletItem)
+                    .filter(models.WalletItem.id.in_(sender_ids))
+                    .all()
+                ):
+                    sender_by_id[sw.id] = sw
+            for recip_id, sender_id in gift_links.items():
+                sw = sender_by_id.get(sender_id)
+                if sw is not None and getattr(sw, "order_id", None) is not None:
+                    items_by_id[recip_id] = sw
+    coupons_by_id = (
+        {
+            c.id: c
+            for c in db.query(models.Coupon)
+            .filter(models.Coupon.id.in_(coupon_ids))
+            .all()
+        }
+        if coupon_ids
+        else {}
+    )
+    order_ids = {
+        w.order_id for w in items_by_id.values() if getattr(w, "order_id", None) is not None
+    }
+    orders_by_id = (
+        {
+            o.id: o
+            for o in db.query(Order).filter(Order.id.in_(order_ids)).all()
+        }
+        if order_ids
+        else {}
+    )
+    order_counts = (
+        {
+            oid: int(cnt)
+            for oid, cnt in db.query(
+                models.WalletItem.order_id, func.count(models.WalletItem.id)
+            )
+            .filter(models.WalletItem.order_id.in_(order_ids))
+            .group_by(models.WalletItem.order_id)
+            .all()
+        }
+        if order_ids
+        else {}
+    )
+    return items_by_id, coupons_by_id, orders_by_id, order_counts
+
+
 def _period_bounds(period: str):
     year, month = int(period[:4]), int(period[5:7])
     start = datetime(year, month, 1)
@@ -90,10 +173,24 @@ def shop_balance(db: Session, shop: models.Shop) -> dict:
     candidates = db.query(models.Redemption).filter(
         models.Redemption.shop_id == shop.id, models.Redemption.revoked_at.is_(None),
         ~models.Redemption.id.in_(recorded)).all()
+    items_by_id, coupons_by_id, orders_by_id, order_counts = (
+        _preload_redemption_context(db, candidates)
+    )
+    cand_ids = [r.id for r in candidates]
+    statements_by_red = {}
+    if cand_ids:
+        for rid, stmt in (
+            db.query(SettlementItem.redemption_id, Settlement)
+            .join(Settlement, Settlement.id == SettlementItem.settlement_id)
+            .filter(SettlementItem.redemption_id.in_(cand_ids))
+            .all()
+        ):
+            statements_by_red.setdefault(rid, stmt)
+    paid_zero_cache: dict[int, bool] = {}
     legacy_count = 0
     for red in candidates:
-        item = db.get(models.WalletItem, red.wallet_item_id)
-        coupon = db.get(models.Coupon, red.coupon_id)
+        item = items_by_id.get(red.wallet_item_id)
+        coupon = coupons_by_id.get(red.coupon_id)
         if item is None:
             legacy_count += 1
             continue
@@ -102,12 +199,25 @@ def shop_balance(db: Session, shop: models.Shop) -> dict:
             continue
         if item.order_id is None and (coupon.coupon_type or "").lower() != "price":
             continue
-        statement = (db.query(Settlement).join(SettlementItem, SettlementItem.settlement_id == Settlement.id)
-                     .filter(SettlementItem.redemption_id == red.id).first())
-        if statement is not None and statement.status == "paid" and cash_totals(db, statement)[1] == 0:
-            continue  # prior manual payment fully recorded
+        statement = statements_by_red.get(red.id)
+        if statement is not None and statement.status == "paid":
+            fully_paid = paid_zero_cache.get(statement.id)
+            if fully_paid is None:
+                fully_paid = cash_totals(db, statement)[1] == 0
+                paid_zero_cache[statement.id] = fully_paid
+            if fully_paid:
+                continue  # prior manual payment fully recorded
+        order = orders_by_id.get(item.order_id) if item.order_id is not None else None
         try:
-            basis = settlement_basis(db, coupon=coupon, redemption=red)
+            basis = settlement_basis(
+                db,
+                coupon=coupon,
+                redemption=red,
+                wallet_item=item,
+                order=order,
+                order_loaded=True,
+                order_item_count=order_counts.get(order.id) if order is not None else None,
+            )
         except HTTPException:
             legacy_count += 1  # unknown historical allocation needs review
             continue
@@ -157,39 +267,60 @@ def balance_entries(db: Session, shop: models.Shop,
                        SettlementItem.id == SettlementReversal.item_id)
                  .join(Settlement, Settlement.id == SettlementItem.settlement_id)
                  .filter(Settlement.shop_id == shop.id).all()}
+    unsettled = (db.query(models.Redemption)
+                 .filter(models.Redemption.shop_id == shop.id)
+                 .order_by(models.Redemption.scanned_at.desc()).all())
+    all_reds = [red for _, _, red in settled] + unsettled
+    items_by_id, coupons_by_id, orders_by_id, order_counts = (
+        _preload_redemption_context(db, all_reds)
+    )
     seen_redemptions = set()
     for item, s, red in settled:
         seen_redemptions.add(red.id)
         rev = reversals.get(item.id)
         state = transfer_state(red.id)
-        coupon = db.get(models.Coupon, red.coupon_id)
+        coupon = coupons_by_id.get(red.coupon_id)
+        w_item = items_by_id.get(red.wallet_item_id)
+        order = orders_by_id.get(w_item.order_id) if w_item and w_item.order_id is not None else None
         rows.append({
             "redemption_id": red.id, "coupon_id": red.coupon_id,
             "coupon_name": coupon.coupon_name if coupon else "",
             "scanned_at": red.scanned_at,
             "period": red.scanned_at.strftime("%Y-%m"),
             "basis_amount": _money(item.amount),
-            "basis_note": settlement_basis_note(db, coupon, redemption=red),
+            "basis_note": settlement_basis_note(
+                db, coupon, redemption=red, wallet_item=w_item, order=order, order_loaded=True
+            ),
             "commission": _money(item.commission),
             "net_amount": _money(item.amount - item.commission),
             "state": state,
             "settlement_id": s.id,
             "reversed": rev is not None or red.revoked_at is not None,
         })
-    unsettled = (db.query(models.Redemption)
-                 .filter(models.Redemption.shop_id == shop.id)
-                 .order_by(models.Redemption.scanned_at.desc()).all())
     for red in unsettled:
         if red.id in seen_redemptions:
             continue
         transfer = transfers.get(red.id)
         if red.revoked_at and transfer is None:
             continue
-        amount = (Decimal(str(transfer.gross_amount)) if red.revoked_at and transfer
-                  else settlement_basis(db, redemption=red))
+        coupon = coupons_by_id.get(red.coupon_id)
+        w_item = items_by_id.get(red.wallet_item_id)
+        order = orders_by_id.get(w_item.order_id) if w_item and w_item.order_id is not None else None
+        amount = (
+            Decimal(str(transfer.gross_amount))
+            if red.revoked_at and transfer
+            else settlement_basis(
+                db,
+                coupon=coupon,
+                redemption=red,
+                wallet_item=w_item,
+                order=order,
+                order_loaded=True,
+                order_item_count=order_counts.get(order.id) if order is not None else None,
+            )
+        )
         if amount is None:
             continue
-        coupon = db.get(models.Coupon, red.coupon_id)
         fee = (Decimal(str(transfer.commission)) if red.revoked_at and transfer
                else (amount * redemption_commission_rate(red, rate)).quantize(CENT))
         rows.append({
@@ -198,7 +329,9 @@ def balance_entries(db: Session, shop: models.Shop,
             "scanned_at": red.scanned_at,
             "period": red.scanned_at.strftime("%Y-%m"),
             "basis_amount": _money(amount),
-            "basis_note": settlement_basis_note(db, coupon, redemption=red),
+            "basis_note": settlement_basis_note(
+                db, coupon, redemption=red, wallet_item=w_item, order=order, order_loaded=True
+            ),
             "commission": _money(fee),
             "net_amount": _money(amount - fee),
             "state": transfer_state(red.id),
@@ -997,12 +1130,24 @@ def generate_settlement_for_shop(db: Session, shop: models.Shop,
                            models.Redemption.revoked_at.is_(None),
                            ~models.Redemption.id.in_(db.query(SettlementItem.redemption_id)))
                    .order_by(models.Redemption.id).all())
+    items_by_id, coupons_by_id, orders_by_id, order_counts = (
+        _preload_redemption_context(db, redemptions)
+    )
     gross = Decimal("0")
     items = []
     for r in redemptions:
-        coupon = db.query(models.Coupon).filter(
-            models.Coupon.id == r.coupon_id).first()
-        amount = settlement_basis(db, coupon, redemption=r)
+        coupon = coupons_by_id.get(r.coupon_id)
+        w_item = items_by_id.get(r.wallet_item_id)
+        order = orders_by_id.get(w_item.order_id) if w_item and w_item.order_id is not None else None
+        amount = settlement_basis(
+            db,
+            coupon,
+            redemption=r,
+            wallet_item=w_item,
+            order=order,
+            order_loaded=True,
+            order_item_count=order_counts.get(order.id) if order is not None else None,
+        )
         if amount is None:
             continue  # refunded order: never settles
         gross += amount

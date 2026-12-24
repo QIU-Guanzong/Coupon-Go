@@ -29,7 +29,7 @@ def current_package_coupon(db, package_id):
     return None
 
 
-def sync_edited_package_template(db, package):
+def sync_edited_package_template(db, package, *, image: str | None = None):
     """Keep already issued coupon rows immutable before updating the listing."""
     coupon = current_package_coupon(db, package.id)
     if coupon is None:
@@ -59,5 +59,7 @@ def sync_edited_package_template(db, package):
     coupon.usage_rules = package.usage_rules
     coupon.refund_policy = package.refund_policy
     coupon.status = package.status
+    if image is not None:
+        coupon.image = image
     db.flush()
     return coupon

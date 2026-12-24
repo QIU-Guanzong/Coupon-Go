@@ -924,3 +924,55 @@ def test_approval_activates_prelinked_owned_shop(client):
     with TestingSession() as db:
         assert db.get(models.Shop, sid).is_approved is True
         assert db.query(models.Shop).filter_by(vendor_id=uid).count() == 1
+
+
+def test_applications_batch_parity_and_zero_compute_ai_precheck(client):
+    from app.models_line_b import MerchantApplication
+    from app.routers.admin import _application_out, _applications_out_batch
+
+    merchant = _register_and_login(client, 'p1d-precheck@example.com')
+    admin = _admin_headers(client)
+    app_id, _ = _submit_with_files(client, merchant, 'precheck')
+
+    detail_before = client.get(
+        f'/api/v3/admin/merchant-applications/{app_id}', headers=admin
+    ).json()['application']
+    pre_before = detail_before['ai_precheck']
+    assert pre_before['br_format_valid'] is True
+    assert pre_before['hk_phone_valid'] is True
+    assert pre_before['detected_district'] == '旺角'
+    assert pre_before['docs_uploaded_count'] == 4
+    assert pre_before['ready_to_approve'] is False
+    assert len(pre_before['blockers']) == 2
+
+    assert _sign_current(client, merchant, app_id).status_code == 201
+    assert _set_stripe_onboarding(client, admin, app_id).status_code == 200
+
+    detail_ready = client.get(
+        f'/api/v3/admin/merchant-applications/{app_id}', headers=admin
+    ).json()['application']
+    pre_ready = detail_ready['ai_precheck']
+    assert pre_ready['current_contract_signed'] is True
+    assert pre_ready['connect_ready'] is True
+    assert pre_ready['ready_to_approve'] is True
+    assert pre_ready['readiness_score'] == 100
+    assert pre_ready['blockers'] == []
+
+    with TestingSession() as db:
+        apps = (
+            db.query(MerchantApplication)
+            .order_by(MerchantApplication.id.desc())
+            .limit(10)
+            .all()
+        )
+        assert _applications_out_batch(db, apps) == [
+            _application_out(db, a) for a in apps
+        ]
+
+
+def test_gzip_middleware_compresses_large_catalog_json(client):
+    res = client.get('/api/v3/home', headers={'Accept-Encoding': 'gzip'})
+    assert res.status_code == 200
+    assert res.headers.get('content-encoding') == 'gzip'
+    body = res.json()
+    assert 'banners' in body and 'categories' in body

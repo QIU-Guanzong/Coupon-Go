@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import google_places, models
@@ -40,10 +40,19 @@ def auto_suggestion(keyword: str, db: Session = Depends(get_db)):
     for row in coupons_out_batch(db, coupons):
         out.append({"kind": "coupon", "id": row["id"], "title": row["coupon_name"],
                     "subtitle": "", "has_branch": 0, "offer_decision": row["offer_decision"]})
-    for s in (db.query(models.Shop)
-              .filter(models.Shop.name.like(kw)).limit(5).all()):
-        branches = db.query(models.Branch).filter(
-            models.Branch.shop_id == s.id).count()
+    shops = db.query(models.Shop).filter(models.Shop.name.like(kw)).limit(5).all()
+    branch_counts = (
+        dict(
+            db.query(models.Branch.shop_id, func.count(models.Branch.id))
+            .filter(models.Branch.shop_id.in_([s.id for s in shops]))
+            .group_by(models.Branch.shop_id)
+            .all()
+        )
+        if shops
+        else {}
+    )
+    for s in shops:
+        branches = int(branch_counts.get(s.id, 0))
         out.append({"kind": "shop" if branches == 0 else "branch", "id": s.id,
                     "title": s.name, "subtitle": s.address or "",
                     "has_branch": 1 if branches else 0})

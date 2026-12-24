@@ -83,8 +83,7 @@ def dinein_offer_eligible(price) -> bool:
     return earned > 0
 
 
-def _tx_out(db: Session, t: CashbackTransaction) -> dict:
-    shop = db.query(models.Shop).filter(models.Shop.id == t.merchant_id).first()
+def _format_tx_out(t: CashbackTransaction, shop_name: str) -> dict:
     if t.status == "pending" and t.channel == "dinein":
         status_text = "待下次消費解鎖"
     elif t.status == "pending":
@@ -100,7 +99,7 @@ def _tx_out(db: Session, t: CashbackTransaction) -> dict:
     return {
         "id": t.id,
         "merchant_id": t.merchant_id,
-        "shop_name": shop.name if shop else "",
+        "shop_name": shop_name,
         "redemption_id": t.redemption_id,
         "channel": t.channel,
         "earned_amount": float(t.amount),
@@ -118,6 +117,27 @@ def _tx_out(db: Session, t: CashbackTransaction) -> dict:
         "void_reason": t.void_reason,
         "created_at": t.created_at.isoformat() if t.created_at else None,
     }
+
+
+def _txns_out_batch(db: Session, txns: list[CashbackTransaction]) -> list[dict]:
+    if not txns:
+        return []
+    shop_ids = {t.merchant_id for t in txns if t.merchant_id is not None}
+    shop_names = (
+        {
+            sid: name or ""
+            for sid, name in db.query(models.Shop.id, models.Shop.name)
+            .filter(models.Shop.id.in_(shop_ids))
+            .all()
+        }
+        if shop_ids
+        else {}
+    )
+    return [_format_tx_out(t, shop_names.get(t.merchant_id, "")) for t in txns]
+
+
+def _tx_out(db: Session, t: CashbackTransaction) -> dict:
+    return _txns_out_batch(db, [t])[0]
 
 
 def _cashback_timestamp(value):
@@ -201,15 +221,41 @@ def process_withdrawal(db, withdrawal_id, target, detail="", actor_id=None):
         raise CashbackError("缺少收款賬戶，請退回申請並通知顧客重新提交")
     if target == "failed":
         allocations = _allocations(db, w)
+        tx_ids = {a.transaction_id for a in allocations}
+        tx_by_id = (
+            {
+                row.id: row
+                for row in db.query(CashbackTransaction)
+                .filter(CashbackTransaction.id.in_(tx_ids))
+                .all()
+            }
+            if tx_ids
+            else {}
+        )
+        unlock_ids = {
+            t.unlocked_by_redemption_id
+            for t in tx_by_id.values()
+            if t.unlocked_by_redemption_id is not None
+        }
+        unlock_by_id = (
+            {
+                r.id: r
+                for r in db.query(models.Redemption)
+                .filter(models.Redemption.id.in_(unlock_ids))
+                .all()
+            }
+            if unlock_ids
+            else {}
+        )
         for a in allocations:
-            t = db.get(CashbackTransaction, a.transaction_id)
-            if t.user_id != owner or t.withdrawn_amount < a.amount:
+            t = tx_by_id.get(a.transaction_id)
+            if t is None or t.user_id != owner or t.withdrawn_amount < a.amount:
                 raise CashbackError("提現明細金額不符，請財務核對")
             t.withdrawn_amount -= a.amount
             if t.status == "withdrawn":
                 t.status = "withdrawable"
                 t.withdrawal_id = None
-                unlock = db.get(models.Redemption, t.unlocked_by_redemption_id) if t.unlocked_by_redemption_id else None
+                unlock = unlock_by_id.get(t.unlocked_by_redemption_id) if t.unlocked_by_redemption_id else None
                 if unlock and unlock.revoked_at:
                     _restore_unlock(db, t, unlock.id)
             if t.void_reason == "revoked":

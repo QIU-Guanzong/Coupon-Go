@@ -582,6 +582,24 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                 ),
               ),
             ),
+          if (item.source == 'gift' && activeTicket)
+            Container(
+              key: ValueKey('wallet-received-badge-${item.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF0F3),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFF3B8C6)),
+              ),
+              child: Text(
+                context.tr('好友贈送', 'Friend gift'),
+                style: const TextStyle(
+                  color: Color(0xFFA61E4D),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           if (expiringSoon)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -1795,6 +1813,13 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
 
       final pkgCount = _items.where((i) => i.isPackage).length;
       final couponCount = _items.where((i) => !i.isPackage).length;
+      final giftableCount = couponGiftAvailable
+          ? _items
+              .where((i) =>
+                  i.status == 1 && (i.giftEligible || i.giftStatus == 'pending'))
+              .length
+          : 0;
+      final receivedCount = _items.where((i) => i.source == 'gift').length;
       final expiringCount = _expiringCoupons ?? _items.where(isExpiringSoon).length;
       final filterQuery = _useQuery.trim().toLowerCase();
       final filteredByTab = !forUse || _useFilter == 'all'
@@ -1802,6 +1827,12 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
           : switch (_useFilter) {
               'package' => _items.where((i) => i.isPackage).toList(),
               'coupon' => _items.where((i) => !i.isPackage).toList(),
+              'giftable' => _items
+                  .where((i) =>
+                      i.status == 1 &&
+                      (i.giftEligible || i.giftStatus == 'pending'))
+                  .toList(),
+              'received' => _items.where((i) => i.source == 'gift').toList(),
               'expiring' => _items.where(isExpiringSoon).toList(),
               _ => _items,
             };
@@ -1836,7 +1867,12 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
       Widget filterPill(String key, String label) {
         final active = _useFilter == key;
         return Padding(
-          key: key == 'expiring' ? const ValueKey('wallet-expiry-filter') : null,
+          key: switch (key) {
+            'expiring' => const ValueKey('wallet-expiry-filter'),
+            'giftable' => const ValueKey('wallet-giftable-filter'),
+            'received' => const ValueKey('wallet-received-filter'),
+            _ => null,
+          },
           padding: const EdgeInsets.only(right: 8),
           child: Material(
             color: active ? CgColors.primary : Colors.white,
@@ -2253,6 +2289,16 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                     'coupon',
                                     context.tr('優惠券 ($couponCount)',
                                         'Coupons ($couponCount)')),
+                              if (giftableCount > 0)
+                                filterPill(
+                                    'giftable',
+                                    context.tr('可轉贈 ($giftableCount)',
+                                        'Giftable ($giftableCount)')),
+                              if (receivedCount > 0)
+                                filterPill(
+                                    'received',
+                                    context.tr('好友贈送 ($receivedCount)',
+                                        'Friend gifts ($receivedCount)')),
                               if (expiringCount > 0)
                                 filterPill(
                                     'expiring',
@@ -2294,8 +2340,14 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     ),
                   ] else if (_loading)
                     const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(child: CircularProgressIndicator()),
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        children: [
+                          SkeletonBox(height: 112),
+                          SizedBox(height: 10),
+                          SkeletonBox(height: 112),
+                        ],
+                      ),
                     )
                   else if (_error) ...[
                     Card(
@@ -2717,7 +2769,11 @@ class _WalletHistoryState extends State<_WalletHistory> {
               future: _history,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
+                  return Center(
+                    child: CgBrandLoader(
+                      label: context.tr('正在載入紀錄…', 'Loading history…'),
+                    ),
+                  );
                 }
                 if (snapshot.hasError) {
                   return Center(
@@ -2999,7 +3055,11 @@ class _PointsExchangeState extends State<_PointsExchange> {
               future: _options,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
+                  return Center(
+                    child: CgBrandLoader(
+                      label: context.tr('正在載入可兌換獎賞…', 'Loading rewards…'),
+                    ),
+                  );
                 }
                 final cost = snapshot.data?['cost'];
                 final coupons = snapshot.data?['coupons'];
@@ -4700,6 +4760,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
 class CouponGoAboutScreen extends StatelessWidget {
   const CouponGoAboutScreen({super.key});
 
+  Widget _featurePill(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAF6F0),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFFE8DFD3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: CgColors.primary),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF3E322B),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('關於 Coupon GO!', 'About Coupon GO!'))),
@@ -4709,6 +4795,97 @@ class CouponGoAboutScreen extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
+                Container(
+                  key: const ValueKey('about-brand-hero'),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: CgColors.cardBorder),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x0A2B1D16),
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 52,
+                            height: 52,
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBF4),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFFF0C96B),
+                                width: 1.8,
+                              ),
+                            ),
+                            child: Image.asset(
+                              'assets/images/img_logo_cropped.png',
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.pets_rounded,
+                                color: CgColors.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const CgBrandWordmark(
+                                  tone: CgBrandTone.onSurface,
+                                  fontSize: 20,
+                                  showHkBadge: true,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  context.tr(
+                                    '香港本地餐飲、團購套餐及生活優惠通行證',
+                                    'Hong Kong Local Dining, Set-Meal & Lifestyle Pass',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: CgColors.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _featurePill(
+                            Icons.place_outlined,
+                            context.tr('全港 15 大熱門商圈', '15 HK Districts'),
+                          ),
+                          _featurePill(
+                            Icons.fact_check_outlined,
+                            context.tr('1823 公眾假期透明加一', 'Transparent HK Holiday Fees'),
+                          ),
+                          _featurePill(
+                            Icons.qr_code_2_rounded,
+                            context.tr('Live Pass 動態核銷碼', 'Live Pass Dynamic QR'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
                 Card(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),

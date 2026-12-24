@@ -343,6 +343,7 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
   String? _error;
   String _filter = 'pending';
   String _query = '';
+  bool _readyOnly = false;
   MerchantApplication? _selected;
   Map<String, dynamic>? _detail;
 
@@ -464,19 +465,105 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
   }
 
   Widget _drawer() {
-    final app = _selected;
+    final effective = _detail != null
+        ? MerchantApplication.fromJson(_detail!)
+        : _selected;
+    final app = effective;
     if (app == null) return const Drawer(child: SizedBox());
     final photos = _detail?['shop_photos'] as List? ?? app.photos;
     return Drawer(
+      width: 360,
       child: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             Text(app.shopName,
                 style:
-                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
             Text('狀態：${_statusText(app.status)}'),
-            const Divider(),
+            if (app.hasAiPrecheck) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: const ValueKey('admin-onboarding-precheck-card'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: app.readyToApprove
+                      ? const Color(0xFFEAF7EE)
+                      : const Color(0xFFFFF8EB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: app.readyToApprove
+                        ? const Color(0xFFB7DFC4)
+                        : const Color(0xFFEBD3A2),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          app.readyToApprove
+                              ? Icons.verified_rounded
+                              : Icons.fact_check_outlined,
+                          size: 18,
+                          color: app.readyToApprove
+                              ? const Color(0xFF176836)
+                              : const Color(0xFF8C5800),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'AI 入駐預審 ${app.readinessScore}/100 分 · ${app.readyToApprove ? '可即批' : '待補件'}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: app.readyToApprove
+                                  ? const Color(0xFF176836)
+                                  : const Color(0xFF8C5800),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (app.detectedDistrict.isNotEmpty)
+                          _precheckTag('商圈：${app.detectedDistrict}', true),
+                        _precheckTag(
+                            app.brFormatValid ? 'BR 8碼合規' : 'BR 待核', app.brFormatValid),
+                        _precheckTag(
+                            app.hkPhoneValid ? '+852 電話合規' : '電話待核', app.hkPhoneValid),
+                        _precheckTag(
+                            app.contractSigned ? '已簽電子合約' : '未簽合約', app.contractSigned),
+                        _precheckTag(
+                            app.connectPayoutsEnabled ? '收款已就緒' : '收款待開通',
+                            app.connectPayoutsEnabled),
+                      ],
+                    ),
+                    if (app.precheckBlockers.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      for (final b in app.precheckBlockers)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            '• $b',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF7A4B00),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            const Divider(height: 22),
             _row('申請人', app.applicantEmail),
             _row('聯絡人', app.contactName),
             _row('電話', app.phone),
@@ -558,19 +645,37 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
     );
   }
 
+  Widget _precheckTag(String label, bool ok) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: ok ? const Color(0xFFDDF2E4) : const Color(0xFFFFEFD4),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: ok ? const Color(0xFF155D30) : const Color(0xFF8C5800),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = _query.trim().toLowerCase();
-    final visibleItems = q.isEmpty
-        ? _items
-        : _items
-            .where((a) =>
-                a.shopName.toLowerCase().contains(q) ||
-                a.applicantEmail.toLowerCase().contains(q) ||
-                a.contactName.toLowerCase().contains(q) ||
-                a.phone.toLowerCase().contains(q) ||
-                a.businessLicense.toLowerCase().contains(q))
-            .toList();
+    final visibleItems = _items.where((a) {
+      if (_readyOnly && !a.readyToApprove) return false;
+      if (q.isEmpty) return true;
+      return a.shopName.toLowerCase().contains(q) ||
+          a.applicantEmail.toLowerCase().contains(q) ||
+          a.contactName.toLowerCase().contains(q) ||
+          a.phone.toLowerCase().contains(q) ||
+          a.businessLicense.toLowerCase().contains(q) ||
+          a.detectedDistrict.toLowerCase().contains(q);
+    }).toList();
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: const Color(0xFFF5F6F8),
@@ -588,120 +693,196 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
         title: const Text('入駐審核', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
       endDrawer: _drawer(),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  key: const ValueKey('admin-onboarding-search'),
-                  controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _query = v),
-                  decoration: InputDecoration(
-                    hintText: '搜尋商戶名稱、電郵、電話或 BR 號碼…',
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _query = '');
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      key: const ValueKey('admin-onboarding-search'),
+                      controller: _searchCtrl,
+                      onChanged: (v) => setState(() => _query = v),
+                      decoration: InputDecoration(
+                        hintText: '搜尋商戶名稱、商圈、電郵、電話或 BR 號碼…',
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _query = '');
+                                },
+                              ),
+                        isDense: true,
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE5DED0)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final f in [
+                          ('all', '全部'),
+                          ('pending', '待審核'),
+                          ('approved', '已通過'),
+                          ('rejected', '已駁回'),
+                        ])
+                          ChoiceChip(
+                            label: Text(f.$2),
+                            selected: _filter == f.$1,
+                            onSelected: (_) {
+                              setState(() => _filter = f.$1);
+                              _load();
                             },
                           ),
-                    isDense: true,
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFFE5DED0)),
+                        FilterChip(
+                          key: const ValueKey('admin-onboarding-ready-only'),
+                          label: const Text('可即批'),
+                          selected: _readyOnly,
+                          onSelected: (v) => setState(() => _readyOnly = v),
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final f in [
-                      ('all', '全部'),
-                      ('pending', '待審核'),
-                      ('approved', '已通過'),
-                      ('rejected', '已駁回'),
-                    ])
-                      ChoiceChip(
-                        label: Text(f.$2),
-                        selected: _filter == f.$1,
-                        onSelected: (_) {
-                          setState(() => _filter = f.$1);
-                          _load();
-                        },
-                      ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _loading
-                ? ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: const [
-                      SkeletonBox(height: 84),
-                      SizedBox(height: 8),
-                      SkeletonBox(height: 84),
-                    ],
-                  )
-                : _error != null
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text('網絡不穩定，請重試'),
-                            const SizedBox(height: 12),
-                            ElevatedButton(
-                                onPressed: _load, child: const Text('重試')),
-                          ],
-                        ),
+              ),
+              Expanded(
+                child: _loading
+                    ? ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: const [
+                          SkeletonBox(height: 88),
+                          SizedBox(height: 8),
+                          SkeletonBox(height: 88),
+                        ],
                       )
-                    : visibleItems.isEmpty
+                    : _error != null
                         ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text('暫無入駐申請。'),
+                                const Text('網絡不穩定，請重試'),
                                 const SizedBox(height: 12),
                                 ElevatedButton(
-                                    onPressed: _load,
-                                    child: const Text('重新載入')),
+                                    onPressed: _load, child: const Text('重試')),
                               ],
                             ),
                           )
-                        : RefreshIndicator(
-                            onRefresh: _load,
-                            child: ListView.builder(
-                              itemCount: visibleItems.length,
-                              itemBuilder: (_, i) {
-                                final a = visibleItems[i];
-                                return Card(
-                                  margin: const EdgeInsets.fromLTRB(
-                                      12, 8, 12, 0),
-                                  child: ListTile(
-                                    title: Text(a.shopName),
-                                    subtitle: Text(
-                                        '${a.applicantEmail} · ${a.contactName} ${a.phone}\n狀態：${_statusText(a.status)}'),
-                                    isThreeLine: true,
-                                    trailing: const Icon(
-                                        Icons.chevron_right),
-                                    onTap: () => _openDetail(a),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
+                        : visibleItems.isEmpty
+                            ? Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Text('暫無入駐申請。'),
+                                    const SizedBox(height: 12),
+                                    ElevatedButton(
+                                        onPressed: _load,
+                                        child: const Text('重新載入')),
+                                  ],
+                                ),
+                              )
+                            : RefreshIndicator(
+                                onRefresh: _load,
+                                child: ListView.builder(
+                                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                                  itemCount: visibleItems.length,
+                                  itemBuilder: (_, i) {
+                                    final a = visibleItems[i];
+                                    return Card(
+                                      elevation: 0,
+                                      color: Colors.white,
+                                      margin: const EdgeInsets.only(top: 10),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        side: BorderSide(
+                                          color: a.readyToApprove
+                                              ? const Color(0xFFB7DFC4)
+                                              : const Color(0xFFE5DED0),
+                                        ),
+                                      ),
+                                      child: ListTile(
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(14),
+                                        ),
+                                        title: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                a.shopName,
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.w700),
+                                              ),
+                                            ),
+                                            if (a.detectedDistrict.isNotEmpty) ...[
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 7, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFF5EFE4),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  a.detectedDistrict,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: CgColors.vendorInk,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            if (a.hasAiPrecheck)
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 8, vertical: 2.5),
+                                                decoration: BoxDecoration(
+                                                  color: a.readyToApprove
+                                                      ? const Color(0xFFE5F4E9)
+                                                      : const Color(0xFFFFF3D6),
+                                                  borderRadius:
+                                                      BorderRadius.circular(999),
+                                                ),
+                                                child: Text(
+                                                  '${a.readinessScore}分 · ${a.readyToApprove ? '可即批' : '待補件'}',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: a.readyToApprove
+                                                        ? const Color(0xFF176836)
+                                                        : const Color(0xFF8C5800),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        subtitle: Text(
+                                            '${a.applicantEmail} · ${a.contactName} ${a.phone}\n狀態：${_statusText(a.status)}'),
+                                        isThreeLine: true,
+                                        trailing: const Icon(Icons.chevron_right),
+                                        onTap: () => _openDetail(a),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -2391,7 +2572,13 @@ class _ReconciliationScreenState extends State<_ReconciliationScreenBody> {
                 ),
                 const SizedBox(height: 16),
                 if (_loading)
-                  const Center(child: CircularProgressIndicator())
+                  const Column(
+                    children: [
+                      SkeletonBox(height: 92),
+                      SizedBox(height: 10),
+                      SkeletonBox(height: 92),
+                    ],
+                  )
                 else
                   ..._reports.map((r) => Card(
                         elevation: 0,
@@ -2418,8 +2605,11 @@ class _ReconciliationScreenState extends State<_ReconciliationScreenBody> {
                               : null,
                           title: Text(
                             '#${r['id']} · ${r['shop_name']} · ${r['period']}',
-                            style: const TextStyle(
-                                color: Color(0xffe2c491),
+                            style: TextStyle(
+                                color: Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? const Color(0xFFE2C491)
+                                    : CgColors.vendorInk,
                                 fontWeight: FontWeight.w700),
                           ),
                           subtitle: Padding(
@@ -2728,52 +2918,88 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('發票')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (_loading)
-              const Center(child: CircularProgressIndicator())
-            else
-              ..._items.map((inv) => Card(
-                margin: const EdgeInsets.only(top: 8),
-                child: ListTile(
-                  title: Text('#${inv['id']} · ${inv['title']}'),
-                  subtitle: Text('${inv['shop_name']} · ${_money(inv['amount'])} · ${_status('${inv['status']}')}'
-                    '${inv['status'] == 'issued' ? '\n已沖紅 ${_money(inv['credited_amount'])} · 開票淨額 ${_money(inv['net_issued_amount'])}' : ''}'),
-                  onTap: () => _showInvoice(inv as Map<String, dynamic>),
-                  trailing: !_canWrite || inv['status'] == 'rejected'
-                    || (inv['status'] == 'issued' && (inv['net_issued_amount'] as num? ?? 0) <= 0)
-                    ? null : PopupMenuButton<String>(
-                      enabled: !_acting,
-                      onSelected: (v) {
-                        final id = inv['id'] as int;
-                        switch (v) {
-                          case 'approve': _act(() => widget.api.approveInvoice(id));
-                          case 'reject': _act(() => widget.api.rejectInvoice(id, '資料不全，請補充'));
-                          case 'issue': _act(() => widget.api.issueInvoice(id));
-                          case 'credit': _recordCredit(inv as Map<String, dynamic>);
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        if (inv['status'] == 'pending') const PopupMenuItem(value: 'approve', child: Text('批准')),
-                        if (inv['status'] == 'pending' || inv['status'] == 'approved')
-                          const PopupMenuItem(value: 'reject', child: Text('拒絕')),
-                        if (inv['status'] == 'approved') const PopupMenuItem(value: 'issue', child: Text('開具')),
-                        if (inv['status'] == 'issued') const PopupMenuItem(value: 'credit', child: Text('登記已沖紅')),
-                      ],
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: const Text('發票', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_loading)
+                  const Column(
+                    children: [
+                      SkeletonBox(height: 82),
+                      SizedBox(height: 10),
+                      SkeletonBox(height: 82),
+                    ],
+                  )
+                else
+                  ..._items.map((inv) => Card(
+                    elevation: 0,
+                    color: Colors.white,
+                    margin: const EdgeInsets.only(top: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: Color(0xFFE5DED0)),
                     ),
-                ),
-              )),
-            if (!_loading && _items.isEmpty)
-              const Padding(padding: EdgeInsets.only(top: 24), child: Text('暫時沒有發票申請')),
-            if (_totalPages > 1) Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              TextButton(onPressed: _page <= 1 ? null : () { _page--; _load(); }, child: const Text('上一頁')),
-              TextButton(onPressed: _page >= _totalPages ? null : () { _page++; _load(); }, child: const Text('下一頁')),
-            ]),
-          ],
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      title: Text(
+                        '#${inv['id']} · ${inv['title']}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text('${inv['shop_name']} · ${_money(inv['amount'])} · ${_status('${inv['status']}')}'
+                        '${inv['status'] == 'issued' ? '\n已沖紅 ${_money(inv['credited_amount'])} · 開票淨額 ${_money(inv['net_issued_amount'])}' : ''}'),
+                      onTap: () => _showInvoice(inv as Map<String, dynamic>),
+                      trailing: !_canWrite || inv['status'] == 'rejected'
+                        || (inv['status'] == 'issued' && (inv['net_issued_amount'] as num? ?? 0) <= 0)
+                        ? null : PopupMenuButton<String>(
+                          enabled: !_acting,
+                          onSelected: (v) {
+                            final id = inv['id'] as int;
+                            switch (v) {
+                              case 'approve': _act(() => widget.api.approveInvoice(id));
+                              case 'reject': _act(() => widget.api.rejectInvoice(id, '資料不全，請補充'));
+                              case 'issue': _act(() => widget.api.issueInvoice(id));
+                              case 'credit': _recordCredit(inv as Map<String, dynamic>);
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            if (inv['status'] == 'pending') const PopupMenuItem(value: 'approve', child: Text('批准')),
+                            if (inv['status'] == 'pending' || inv['status'] == 'approved')
+                              const PopupMenuItem(value: 'reject', child: Text('拒絕')),
+                            if (inv['status'] == 'approved') const PopupMenuItem(value: 'issue', child: Text('開具')),
+                            if (inv['status'] == 'issued') const PopupMenuItem(value: 'credit', child: Text('登記已沖紅')),
+                          ],
+                        ),
+                    ),
+                  )),
+                if (!_loading && _items.isEmpty)
+                  const Padding(padding: EdgeInsets.only(top: 24), child: Text('暫時沒有發票申請')),
+                if (_totalPages > 1) Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  TextButton(onPressed: _page <= 1 ? null : () { _page--; _load(); }, child: const Text('上一頁')),
+                  TextButton(onPressed: _page >= _totalPages ? null : () { _page++; _load(); }, child: const Text('下一頁')),
+                ]),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -2816,14 +3042,16 @@ class _ContentScreenState extends State<ContentScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final banners = await widget.api.adminBanners();
-      final anns = await widget.api.adminAnnouncements();
-      final cats = await widget.api.adminCategories();
+      final res = await Future.wait([
+        widget.api.adminBanners(),
+        widget.api.adminAnnouncements(),
+        widget.api.adminCategories(),
+      ]);
       if (!mounted) return;
       setState(() {
-        _banners = banners;
-        _announcements = anns;
-        _categories = cats;
+        _banners = res[0];
+        _announcements = res[1];
+        _categories = res[2];
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -2848,13 +3076,29 @@ class _ContentScreenState extends State<ContentScreen> {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
+        backgroundColor: const Color(0xFFF5F6F8),
         appBar: AppBar(
-          title: const Text('內容管理'),
-          bottom: const TabBar(tabs: [
-            Tab(text: '橫幅'),
-            Tab(text: '公告'),
-            Tab(text: '分類'),
-          ]),
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF2B241C), Color(0xFF191510)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          foregroundColor: Colors.white,
+          title: const Text('內容管理', style: TextStyle(fontWeight: FontWeight.w700)),
+          bottom: const TabBar(
+            indicatorColor: CgColors.vendorGold,
+            labelColor: Colors.white,
+            unselectedLabelColor: Color(0xFFD7CEC2),
+            tabs: [
+              Tab(text: '橫幅'),
+              Tab(text: '公告'),
+              Tab(text: '分類'),
+            ],
+          ),
         ),
         body: TabBarView(
           children: [
@@ -2957,16 +3201,28 @@ class _ContentScreenState extends State<ContentScreen> {
 
   Widget _tab(bool loading, Widget input, Widget button,
       Iterable<Widget> rows) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        input,
-        const SizedBox(height: 8),
-        button,
-        const SizedBox(height: 16),
-        if (loading) const Center(child: CircularProgressIndicator()),
-        ...rows,
-      ],
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1080),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            input,
+            const SizedBox(height: 8),
+            button,
+            const SizedBox(height: 16),
+            if (loading)
+              const Column(
+                children: [
+                  SkeletonBox(height: 64),
+                  SizedBox(height: 8),
+                  SkeletonBox(height: 64),
+                ],
+              ),
+            ...rows,
+          ],
+        ),
+      ),
     );
   }
 }
@@ -3021,62 +3277,93 @@ class _RolesScreenState extends State<RolesScreen> {
     final perms =
         (_roles?['permissions'] as Map<String, dynamic>?) ?? {};
     return Scaffold(
-      appBar: AppBar(title: const Text('角色與權限')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            controller: _userCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '用戶 ID'),
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
           ),
-          DropdownButton<String>(
-            value: _role,
-            isExpanded: true,
-            items: const [
-              'customer',
-              'vendor',
-              'merchant-admin',
-              'finance',
-              'auditor',
-              'support',
-              'admin',
-            ]
-                .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) setState(() => _role = v);
-            },
+        ),
+        foregroundColor: Colors.white,
+        title: const Text('角色與權限', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextField(
+                controller: _userCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '用戶 ID'),
+              ),
+              DropdownButton<String>(
+                value: _role,
+                isExpanded: true,
+                items: const [
+                  'customer',
+                  'vendor',
+                  'merchant-admin',
+                  'finance',
+                  'auditor',
+                  'support',
+                  'admin',
+                ]
+                    .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _role = v);
+                },
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final uid = int.tryParse(_userCtrl.text.trim());
+                  if (uid == null) {
+                    showCgToast(context, '請填寫正確的用戶 ID');
+                    return;
+                  }
+                  try {
+                    await widget.api.changeUserRole(uid, _role);
+                    if (context.mounted) showCgToast(context, '角色已更新');
+                  } on ApiException catch (e) {
+                    if (context.mounted) showCgToast(context, e.message);
+                  }
+                },
+                child: const Text('更新角色'),
+              ),
+              const SizedBox(height: 16),
+              if (_loading)
+                const Column(
+                  children: [
+                    SkeletonBox(height: 68),
+                    SizedBox(height: 8),
+                    SkeletonBox(height: 68),
+                  ],
+                )
+              else
+                ...perms.entries.map((e) => Card(
+                      elevation: 0,
+                      color: Colors.white,
+                      margin: const EdgeInsets.only(top: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: Color(0xFFE5DED0)),
+                      ),
+                      child: ListTile(
+                        title: Text(e.key,
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                            ((e.value as List<dynamic>)).join(', ')),
+                      ),
+                    )),
+            ],
           ),
-          ElevatedButton(
-            onPressed: () async {
-              final uid = int.tryParse(_userCtrl.text.trim());
-              if (uid == null) {
-                showCgToast(context, '請填寫正確的用戶 ID');
-                return;
-              }
-              try {
-                await widget.api.changeUserRole(uid, _role);
-                if (context.mounted) showCgToast(context, '角色已更新');
-              } on ApiException catch (e) {
-                if (context.mounted) showCgToast(context, e.message);
-              }
-            },
-            child: const Text('更新角色'),
-          ),
-          const SizedBox(height: 16),
-          if (_loading)
-            const Center(child: CircularProgressIndicator())
-          else
-            ...perms.entries.map((e) => Card(
-                  margin: const EdgeInsets.only(top: 8),
-                  child: ListTile(
-                    title: Text(e.key),
-                    subtitle: Text(
-                        ((e.value as List<dynamic>)).join(', ')),
-                  ),
-                )),
-        ],
+        ),
       ),
     );
   }
@@ -3174,75 +3461,111 @@ class _ReviewDisputesScreenState extends State<_ReviewDisputesScreenBody> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('評價申訴')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextField(
-                key: const ValueKey('dispute-search'),
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: '搜尋評價號', prefixIcon: Icon(Icons.search)),
-                onChanged: (v) {
-                  _number = v.trim().replaceFirst(RegExp(r'^#'), '');
-                  _page = 1;
-                  _load();
-                }),
-            if (_loading)
-              const Center(child: CircularProgressIndicator())
-            else
-              ..._items.map((r) => Card(
-                    margin: const EdgeInsets.only(top: 8),
-                    child: ListTile(
-                      title: Text('#${r['id']} · ${r['content'] ?? ''}'),
-                      subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const MerchantStatusPill(
-                                label: '待處理', active: false),
-                            Text(
-                                '申訴原因：${r['dispute_reason'] ?? ''} · ${r['taste']}/${r['ambience']}/${r['service']} 分'),
-                          ]),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (v) =>
-                            _resolve(r['id'] as int, v),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                              value: 'uphold', child: Text('申訴成立（隱藏）')),
-                          PopupMenuItem(
-                              value: 'dismiss', child: Text('申訴不成立（恢復）')),
-                        ],
-                      ),
-                    ),
-                  )),
-            if (!_loading && _pages > 1)
-              Wrap(children: [
-                TextButton(
-                    onPressed: _page > 1
-                        ? () {
-                            _page--;
-                            _load();
-                          }
-                        : null,
-                    child: const Text('上一頁')),
-                Text('$_page / $_pages'),
-                TextButton(
-                    onPressed: _page < _pages
-                        ? () {
-                            _page++;
-                            _load();
-                          }
-                        : null,
-                    child: const Text('下一頁')),
-              ]),
-            if (!_loading && _items.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 24),
-                child: Text('暫時沒有申訴中的評價'),
-              ),
-          ],
+      backgroundColor: const Color(0xFFF5F6F8),
+      appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2B241C), Color(0xFF191510)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: const Text('評價申訴', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                TextField(
+                    key: const ValueKey('dispute-search'),
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: '搜尋評價號', prefixIcon: Icon(Icons.search)),
+                    onChanged: (v) {
+                      _number = v.trim().replaceFirst(RegExp(r'^#'), '');
+                      _page = 1;
+                      _load();
+                    }),
+                const SizedBox(height: 8),
+                if (_loading)
+                  const Column(
+                    children: [
+                      SkeletonBox(height: 84),
+                      SizedBox(height: 8),
+                      SkeletonBox(height: 84),
+                    ],
+                  )
+                else
+                  ..._items.map((r) => Card(
+                        elevation: 0,
+                        color: Theme.of(context).colorScheme.surface,
+                        margin: const EdgeInsets.only(top: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: Color(0xFFE5DED0)),
+                        ),
+                        child: ListTile(
+                          title: Text(
+                            '#${r['id']} · ${r['content'] ?? ''}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: 4),
+                                const MerchantStatusPill(
+                                    label: '待處理', active: false),
+                                const SizedBox(height: 4),
+                                Text(
+                                    '申訴原因：${r['dispute_reason'] ?? ''} · ${r['taste']}/${r['ambience']}/${r['service']} 分'),
+                              ]),
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (v) =>
+                                _resolve(r['id'] as int, v),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                  value: 'uphold', child: Text('申訴成立（隱藏）')),
+                              PopupMenuItem(
+                                  value: 'dismiss', child: Text('申訴不成立（恢復）')),
+                            ],
+                          ),
+                        ),
+                      )),
+                if (!_loading && _pages > 1)
+                  Wrap(children: [
+                    TextButton(
+                        onPressed: _page > 1
+                            ? () {
+                                _page--;
+                                _load();
+                              }
+                            : null,
+                        child: const Text('上一頁')),
+                    Text('$_page / $_pages'),
+                    TextButton(
+                        onPressed: _page < _pages
+                            ? () {
+                                _page++;
+                                _load();
+                              }
+                            : null,
+                        child: const Text('下一頁')),
+                  ]),
+                if (!_loading && _items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 24),
+                    child: Text('暫時沒有申訴中的評價'),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

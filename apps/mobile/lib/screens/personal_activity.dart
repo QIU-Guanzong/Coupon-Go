@@ -249,7 +249,14 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
                   }
                   final rows = snapshot.data;
                   if (rows == null) {
-                    return const Center(child: CircularProgressIndicator());
+                    return ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: const [
+                        SkeletonBox(height: 76),
+                        SizedBox(height: 10),
+                        SkeletonBox(height: 76),
+                      ],
+                    );
                   }
                   if (rows.isEmpty) {
                     return Center(
@@ -424,7 +431,14 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
                     child: Text(
                         context.tr('未能載入，重試', 'Could not load. Retry'))))
             : _reviews == null
-                ? const Center(child: CircularProgressIndicator())
+                ? ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: const [
+                      SkeletonBox(height: 96),
+                      SizedBox(height: 10),
+                      SkeletonBox(height: 96),
+                    ],
+                  )
                 : _reviews!.isEmpty
                     ? Center(
                         child:

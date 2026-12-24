@@ -585,40 +585,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          Image.asset(
-            'assets/images/logo.png',
-            height: 17,
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
-            errorBuilder: (_, __, ___) => const Text(
-              'COUPON GO!',
-              maxLines: 1,
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.6,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7D47A).withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: const Color(0xFFF7D47A).withValues(alpha: 0.65),
-              ),
-            ),
-            child: const Text(
-              'HK',
-              style: TextStyle(
-                color: Color(0xFFFFF3C4),
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.4,
-              ),
-            ),
+          const CgBrandWordmark(
+            tone: CgBrandTone.onCrimson,
+            fontSize: 16.5,
+            showTicketIcon: false,
+            showHkBadge: true,
           ),
         ],
       );
@@ -4971,7 +4942,9 @@ class _SharedCouponScreenState extends State<SharedCouponScreen> {
         body: Center(child: Padding(
           padding: const EdgeInsets.all(24),
           child: error == null
-              ? const CircularProgressIndicator()
+              ? CgBrandLoader(
+                  label: context.tr('正在載入優惠券…', 'Loading coupon…'),
+                )
               : Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(unavailable
                     ? context.tr('此優惠券連結暫不可用。', 'This coupon link is unavailable.')

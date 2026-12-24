@@ -163,16 +163,27 @@ def review_out(db: Session, r: Review, helpful_counts=None,
     }
 
 
-def _public_reviews_out(db, rows, user_id=None):
+def reviews_out_batch(db: Session, rows: list[Review], user_id=None) -> list[dict]:
+    """Batch serializer eliminating 2xN per-review User and HelpfulVote queries."""
+    if not rows:
+        return []
     ids = [row.id for row in rows]
     counts = _helpful_counts(db, ids)
     helped = _helped_ids(db, ids, user_id)
     names = _review_user_names(db, rows)
+    return [review_out(db, row, counts, helped, user_names=names) for row in rows]
+
+
+def _public_reviews_out(db, rows, user_id=None):
+    if not rows:
+        return []
+    ids = [row.id for row in rows]
+    base = reviews_out_batch(db, rows, user_id=user_id)
     labels = _review_labels(db, ids)
     return [
-        {**review_out(db, row, counts, helped, user_names=names),
+        {**dto,
          **labels.get(row.id, {"verified_use": False, "coupon_name": None, "redeemed_on": None})}
-        for row in rows
+        for row, dto in zip(rows, base)
     ]
 
 
@@ -239,22 +250,30 @@ def recompute_rating(db: Session, shop_id: int) -> ShopRating:
     """
     # A shop's concurrent submissions and reversals share one aggregate.
     db.query(models.Shop.id).filter_by(id=shop_id).with_for_update(key_share=True).one()
-    counted = (db.query(Review)
-               .filter(Review.shop_id == shop_id,
-                       Review.status == "visible").all())
+    agg = (
+        db.query(
+            func.count(Review.id),
+            func.avg(Review.overall),
+            func.avg(Review.taste),
+            func.avg(Review.ambience),
+            func.avg(Review.service),
+        )
+        .filter(Review.shop_id == shop_id, Review.status == "visible")
+        .one()
+    )
+    n = int(agg[0] or 0)
     row = db.query(ShopRating).filter(ShopRating.shop_id == shop_id).first()
     if row is None:
         row = ShopRating(shop_id=shop_id)
         db.add(row)
-    if not counted:
+    if n == 0:
         row.overall = row.taste = row.ambience = row.service = None
         row.review_count = 0
     else:
-        n = len(counted)
-        row.overall = round(sum(r.overall for r in counted) / n, 2)
-        row.taste = round(sum(r.taste for r in counted) / n, 2)
-        row.ambience = round(sum(r.ambience for r in counted) / n, 2)
-        row.service = round(sum(r.service for r in counted) / n, 2)
+        row.overall = round(float(agg[1]), 2)
+        row.taste = round(float(agg[2]), 2)
+        row.ambience = round(float(agg[3]), 2)
+        row.service = round(float(agg[4]), 2)
         row.review_count = n
     row.updated_at = _now()
     db.flush()

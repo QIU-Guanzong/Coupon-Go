@@ -4,6 +4,7 @@ import '../api_client.dart';
 import '../feature_flags.dart';
 import '../language.dart';
 import '../theme.dart';
+import '../widgets/widgets.dart';
 
 Future<bool> guestLoginPrompt(BuildContext context) async {
   return await showDialog<bool>(
@@ -443,8 +444,13 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
             backgroundColor: accent,
             foregroundColor: widget.vendor ? CgColors.vendorInk : Colors.white,
-            title: const Text('COUPON GO!',
-                style: TextStyle(fontWeight: FontWeight.w900)),
+            title: CgBrandWordmark(
+              tone: widget.vendor
+                  ? CgBrandTone.onMerchantGold
+                  : CgBrandTone.onCrimson,
+              fontSize: 17.5,
+              showHkBadge: true,
+            ),
             leading: BackButton(
                 onPressed: busy
                     ? null

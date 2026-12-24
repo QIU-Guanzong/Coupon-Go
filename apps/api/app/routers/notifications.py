@@ -46,7 +46,7 @@ def mark_all_read(user: models.User = Depends(get_current_user),
 
 
 @router.post("/limited-time-notification")
-def limited_time_notification(enabled: bool,
+def limited_time_notification(enabled: bool = True,
                               user: models.User = Depends(get_current_user),
                               db: Session = Depends(get_db)):
     user.limited_time_notify = enabled

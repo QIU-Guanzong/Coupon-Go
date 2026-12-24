@@ -59,7 +59,7 @@ from ..permissions_line_f import (
     shop_role_permissions_out,
 )
 from .packages import _lock_order, _refund_order_checked
-from .reviews import recompute_rating, review_out
+from .reviews import recompute_rating, review_out, reviews_out_batch
 
 router = APIRouter()
 admin_only = require_role("admin")
@@ -143,27 +143,56 @@ def _settlement_out(db: Session, s: Settlement) -> dict:
     }
 
 
+def _invoices_out_batch(db: Session, invoices: list[Invoice]) -> list[dict]:
+    if not invoices:
+        return []
+    inv_ids = [i.id for i in invoices if i.id]
+    shop_ids = {i.shop_id for i in invoices if i.shop_id}
+    user_ids = {i.user_id for i in invoices if i.user_id}
+    shop_names = (
+        dict(db.query(models.Shop.id, models.Shop.name).filter(models.Shop.id.in_(shop_ids)).all())
+        if shop_ids
+        else {}
+    )
+    user_emails = (
+        dict(db.query(models.User.id, models.User.email).filter(models.User.id.in_(user_ids)).all())
+        if user_ids
+        else {}
+    )
+    credits_by_inv: dict[int, list[InvoiceCredit]] = {}
+    if inv_ids:
+        for c in (
+            db.query(InvoiceCredit)
+            .filter(InvoiceCredit.invoice_id.in_(inv_ids))
+            .order_by(InvoiceCredit.id)
+            .all()
+        ):
+            credits_by_inv.setdefault(c.invoice_id, []).append(c)
+    out: list[dict] = []
+    for inv in invoices:
+        credits = credits_by_inv.get(inv.id, [])
+        credited = sum((c.amount for c in credits), Decimal("0"))
+        out.append({
+            "credited_amount": _money(credited),
+            "net_issued_amount": _money(inv.amount - credited) if inv.status == "issued" else 0,
+            "credits": [{"id": c.id, "amount": _money(c.amount), "reference": c.reference,
+                         "actor_id": c.actor_id, "created_at": c.created_at} for c in credits],
+            "id": inv.id, "shop_id": inv.shop_id,
+            "shop_name": shop_names.get(inv.shop_id) or "",
+            "settlement_id": inv.settlement_id,
+            "user_id": inv.user_id,
+            "applicant_email": user_emails.get(inv.user_id) or "",
+            "amount": _money(inv.amount), "title": inv.title,
+            "tax_id": inv.tax_id or "", "invoice_type": inv.invoice_type,
+            "status": inv.status, "reject_reason": inv.reject_reason or "",
+            "decided_by": inv.decided_by, "decided_at": inv.decided_at,
+            "issued_at": inv.issued_at, "created_at": inv.created_at,
+        })
+    return out
+
+
 def _invoice_out(db: Session, inv: Invoice) -> dict:
-    shop = db.query(models.Shop).filter(models.Shop.id == inv.shop_id).first()
-    user = db.query(models.User).filter(models.User.id == inv.user_id).first()
-    credits = db.query(InvoiceCredit).filter_by(invoice_id=inv.id).order_by(InvoiceCredit.id).all()
-    credited = sum((c.amount for c in credits), Decimal("0"))
-    return {
-        "credited_amount": _money(credited),
-        "net_issued_amount": _money(inv.amount - credited) if inv.status == "issued" else 0,
-        "credits": [{"id": c.id, "amount": _money(c.amount), "reference": c.reference,
-                     "actor_id": c.actor_id, "created_at": c.created_at} for c in credits],
-        "id": inv.id, "shop_id": inv.shop_id,
-        "shop_name": shop.name if shop else "",
-        "settlement_id": inv.settlement_id,
-        "user_id": inv.user_id,
-        "applicant_email": user.email if user else "",
-        "amount": _money(inv.amount), "title": inv.title,
-        "tax_id": inv.tax_id or "", "invoice_type": inv.invoice_type,
-        "status": inv.status, "reject_reason": inv.reject_reason or "",
-        "decided_by": inv.decided_by, "decided_at": inv.decided_at,
-        "issued_at": inv.issued_at, "created_at": inv.created_at,
-    }
+    return _invoices_out_batch(db, [inv])[0]
 
 
 def _banner_out(b: CmsBanner) -> dict:
@@ -616,14 +645,28 @@ def admin_transaction_timeline(
 
 
 # ---------- commission rates (F5) ----------
+def _commission_rates_out_batch(db: Session, rows: list[MerchantCommissionRate]) -> list[dict]:
+    if not rows:
+        return []
+    shop_ids = {r.shop_id for r in rows if r.shop_id}
+    shop_names = (
+        dict(db.query(models.Shop.id, models.Shop.name).filter(models.Shop.id.in_(shop_ids)).all())
+        if shop_ids
+        else {}
+    )
+    return [
+        {
+            "id": row.id, "shop_id": row.shop_id,
+            "shop_name": shop_names.get(row.shop_id) or "",
+            "rate": _money(row.rate), "set_by": row.set_by,
+            "created_at": row.created_at, "updated_at": row.updated_at,
+        }
+        for row in rows
+    ]
+
+
 def _commission_rate_out(db: Session, row: MerchantCommissionRate) -> dict:
-    shop = db.query(models.Shop).filter(models.Shop.id == row.shop_id).first()
-    return {
-        "id": row.id, "shop_id": row.shop_id,
-        "shop_name": shop.name if shop else "",
-        "rate": _money(row.rate), "set_by": row.set_by,
-        "created_at": row.created_at, "updated_at": row.updated_at,
-    }
+    return _commission_rates_out_batch(db, [row])[0]
 
 
 @router.post("/admin/commission-rates", status_code=201)
@@ -668,10 +711,10 @@ def list_commission_rates(shop_id: int = Query(None),
         MerchantCommissionRate.shop_id)
     if shop_id:
         q = q.filter(MerchantCommissionRate.shop_id == shop_id)
-    out = paginate([_commission_rate_out(db, r) for r in q.all()], page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "commission_rates": out["items"]}
+    paged = paginate(q.all(), page)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "commission_rates": _commission_rates_out_batch(db, paged["items"])}
 
 
 # ---------- settlements ----------
@@ -689,9 +732,15 @@ def generate_settlement(body: schemas_line_f.SettlementGenerateIn,
     db.commit()
     out = _settlement_out(db, settlement)
     out["basis_explainer"] = BASIS_EXPLAINER
+    cids = {red.coupon_id for red, _ in items if red.coupon_id}
+    coupons_by_id = (
+        {c.id: c for c in db.query(models.Coupon).filter(models.Coupon.id.in_(cids)).all()}
+        if cids
+        else {}
+    )
     out["items"] = []
     for red, amount in items:
-        coupon = db.get(models.Coupon, red.coupon_id)
+        coupon = coupons_by_id.get(red.coupon_id)
         out["items"].append({
             "redemption_id": red.id, "coupon_id": red.coupon_id,
             "coupon_name": coupon.coupon_name if coupon else "", "amount": _money(amount),
@@ -745,12 +794,29 @@ def get_settlement(settlement_id: int,
         raise HTTPException(status_code=404, detail="找不到此結算單")
     out = _settlement_out(db, s)
     out["basis_explainer"] = BASIS_EXPLAINER
+    line_rows = (
+        db.query(SettlementItem, SettlementReversal)
+        .outerjoin(SettlementReversal, SettlementReversal.item_id == SettlementItem.id)
+        .filter(SettlementItem.settlement_id == s.id)
+        .order_by(SettlementItem.id)
+        .all()
+    )
+    rids = {item.redemption_id for item, _ in line_rows if item.redemption_id}
+    cids = {item.coupon_id for item, _ in line_rows if item.coupon_id}
+    reds_by_id = (
+        {r.id: r for r in db.query(models.Redemption).filter(models.Redemption.id.in_(rids)).all()}
+        if rids
+        else {}
+    )
+    coupons_by_id = (
+        {c.id: c for c in db.query(models.Coupon).filter(models.Coupon.id.in_(cids)).all()}
+        if cids
+        else {}
+    )
     out["items"] = []
-    for item, reversal in db.query(SettlementItem, SettlementReversal).outerjoin(
-            SettlementReversal, SettlementReversal.item_id == SettlementItem.id).filter(
-            SettlementItem.settlement_id == s.id).order_by(SettlementItem.id):
-        red = db.get(models.Redemption, item.redemption_id)
-        coupon = db.get(models.Coupon, item.coupon_id)
+    for item, reversal in line_rows:
+        red = reds_by_id.get(item.redemption_id)
+        coupon = coupons_by_id.get(item.coupon_id)
         out["items"].append({"id": item.id, "redemption_id": item.redemption_id,
                              "coupon_id": item.coupon_id, "amount": _money(item.amount),
                              "coupon_name": coupon.coupon_name if coupon else "",
@@ -760,8 +826,9 @@ def get_settlement(settlement_id: int,
                              "created_at": item.created_at,
                              "reversal": {"amount": _money(reversal.amount), "commission": _money(reversal.commission),
                                           "reason": reversal.reason, "created_at": reversal.created_at} if reversal else None})
-    out["invoices"] = [_invoice_out(db, invoice) for invoice in
-                       db.query(Invoice).filter_by(settlement_id=s.id).order_by(Invoice.id)]
+    out["invoices"] = _invoices_out_batch(
+        db, db.query(Invoice).filter_by(settlement_id=s.id).order_by(Invoice.id).all()
+    )
     out["transfers"] = [{"kind": t.kind, "reference": t.reference, "amount": _money(t.amount),
                          "created_at": t.created_at} for t in db.query(SettlementTransfer).filter_by(
                              settlement_id=s.id).order_by(SettlementTransfer.id)]
@@ -992,6 +1059,31 @@ def _discrepancy_out(d: ReconciliationDiscrepancy) -> dict:
     }
 
 
+def _reports_out_batch(db: Session, reports: list[ReconciliationReport]) -> list[dict]:
+    if not reports:
+        return []
+    shop_ids = {r.shop_id for r in reports if r.shop_id}
+    shop_names = (
+        dict(db.query(models.Shop.id, models.Shop.name).filter(models.Shop.id.in_(shop_ids)).all())
+        if shop_ids
+        else {}
+    )
+    return [
+        {
+            "id": rep.id, "shop_id": rep.shop_id,
+            "shop_name": shop_names.get(rep.shop_id) or "",
+            "period": rep.period, "settlement_id": rep.settlement_id,
+            "redemption_count": rep.redemption_count,
+            "settlement_line_count": rep.settlement_line_count,
+            "financials": json.loads(rep.financial_snapshot) if rep.financial_snapshot else None,
+            "discrepancy_count": rep.discrepancy_count,
+            "status": rep.status, "created_at": rep.created_at,
+            "updated_at": rep.updated_at,
+        }
+        for rep in reports
+    ]
+
+
 def _report_out(db: Session, rep: ReconciliationReport,
                 with_items: bool = False, *, status: str | None = None,
                 redemption_id: int | None = None) -> dict:
@@ -1174,9 +1266,9 @@ def list_reconciliation_reports(
         q = q.filter(ReconciliationReport.period == period)
     size = 20
     total = q.order_by(None).count()
-    rows = q.offset((page - 1) * size).limit(size)
+    rows = q.offset((page - 1) * size).limit(size).all()
     return {"current_page": page, "total_pages": max(1, (total + size - 1) // size),
-            "total": total, "reports": [_report_out(db, row) for row in rows]}
+            "total": total, "reports": _reports_out_batch(db, rows)}
 
 
 @router.get("/admin/reconciliation/reports/{report_id}")
@@ -1235,10 +1327,10 @@ def merchant_reconciliation(shop_id: int, page: int = Query(1, ge=1),
          .filter(ReconciliationReport.shop_id == shop.id)
          .order_by(ReconciliationReport.period.desc(),
                    ReconciliationReport.id.desc()))
-    out = paginate([_report_out(db, r) for r in q.all()], page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "reports": out["items"]}
+    paged = paginate(q.all(), page)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "reports": _reports_out_batch(db, paged["items"])}
 
 
 # ---------- invoices ----------
@@ -1292,10 +1384,10 @@ def list_invoices(shop_id: int = Query(None), status: str = Query(None),
         q = q.filter(Invoice.shop_id == shop_id)
     if status in ("pending", "approved", "rejected", "issued"):
         q = q.filter(Invoice.status == status)
-    out = paginate([_invoice_out(db, i) for i in q.all()], page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "invoices": out["items"], "can_write": has_perm(user, "invoices.write")}
+    paged = paginate(q.all(), page)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "invoices": _invoices_out_batch(db, paged["items"]), "can_write": has_perm(user, "invoices.write")}
 
 
 @router.get("/admin/invoices/{invoice_id}")
@@ -1429,10 +1521,10 @@ def merchant_invoices(shop_id: int, page: int = Query(1, ge=1),
         raise HTTPException(status_code=403, detail="沒有權限查看此商户")
     q = (db.query(Invoice).filter(Invoice.shop_id == shop.id)
          .order_by(Invoice.created_at.desc(), Invoice.id.desc()))
-    out = paginate([_invoice_out(db, i) for i in q.all()], page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "invoices": out["items"]}
+    paged = paginate(q.all(), page)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "invoices": _invoices_out_batch(db, paged["items"])}
 
 
 # ---------- CMS: banners ----------
@@ -1748,9 +1840,15 @@ def list_shop_members(shop_id: int,
     rows = (db.query(ShopMember)
             .filter(ShopMember.shop_id == shop.id)
             .order_by(ShopMember.id).all())
+    uids = {m.user_id for m in rows if m.user_id}
+    users_by_id = (
+        {u.id: u for u in db.query(models.User).filter(models.User.id.in_(uids)).all()}
+        if uids
+        else {}
+    )
     out = []
     for m in rows:
-        u = db.query(models.User).filter(models.User.id == m.user_id).first()
+        u = users_by_id.get(m.user_id)
         out.append({"id": m.id, "shop_id": m.shop_id, "user_id": m.user_id,
                     "email": u.email if u else "",
                     "name": u.name if u else "",
@@ -1962,8 +2060,11 @@ def list_review_disputes(page: int = Query(1, ge=1), review_id: int | None = Que
         query = query.filter(Review.id == review_id)
     total = query.count()
     size = 20
-    rows = query.order_by(Review.created_at.desc(), Review.id.desc()).offset((page - 1) * size).limit(size)
-    items = [{**review_out(db, row), "dispute_reason": row.dispute_reason or ""} for row in rows]
+    rows = query.order_by(Review.created_at.desc(), Review.id.desc()).offset((page - 1) * size).limit(size).all()
+    items = [
+        {**dto, "dispute_reason": row.dispute_reason or ""}
+        for row, dto in zip(rows, reviews_out_batch(db, rows))
+    ]
     return {"current_page": page, "total_pages": max(1, (total + size - 1) // size),
             "total": total, "reviews": items}
 

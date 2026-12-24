@@ -536,6 +536,92 @@ String? _hkPackageDate(Object? value) {
       : _date(instant.toUtc().add(const Duration(hours: 8)));
 }
 
+class HkPackageCoverPreset {
+  const HkPackageCoverPreset({
+    required this.id,
+    required this.zhLabel,
+    required this.enLabel,
+    required this.assetPath,
+    required this.keywords,
+  });
+
+  final String id;
+  final String zhLabel;
+  final String enLabel;
+  final String assetPath;
+  final List<String> keywords;
+}
+
+const kCuratedHkPackageCovers = <HkPackageCoverPreset>[
+  HkPackageCoverPreset(
+    id: 'cha-chaan-teng',
+    zhLabel: '冰室茶餐',
+    enLabel: 'Cha Chaan Teng',
+    assetPath: 'assets/images/mvp-shop-cha-chaan-teng.jpg',
+    keywords: ['冰室', '茶餐', '奶茶', '西多', '菠蘿', '下午茶', '常餐', '餐蛋'],
+  ),
+  HkPackageCoverPreset(
+    id: 'hotpot',
+    zhLabel: '火鍋雞煲',
+    enLabel: 'Hotpot',
+    assetPath: 'assets/images/mvp-set-hotpot-for-four.jpg',
+    keywords: ['火鍋', '雞煲', '打邊爐', '肥牛', '麻辣', '湯底', '煲仔'],
+  ),
+  HkPackageCoverPreset(
+    id: 'bbq',
+    zhLabel: '燒肉烤肉',
+    enLabel: 'Yakiniku & Roast',
+    assetPath: 'assets/images/mvp-offer-barbecue-platter.jpg',
+    keywords: ['和牛', '燒肉', '烤肉', '牛舌', '炭火', '串燒', '燒味', '叉燒', '燒鵝'],
+  ),
+  HkPackageCoverPreset(
+    id: 'cantonese',
+    zhLabel: '粵菜粉麵',
+    enLabel: 'Cantonese & Noodles',
+    assetPath: 'assets/images/mvp-set-steamed-family-dinner.jpg',
+    keywords: ['點心', '海鮮', '粵', '中菜', '小菜', '蒸', '粉麵', '雲吞', '竹昇'],
+  ),
+  HkPackageCoverPreset(
+    id: 'sushi',
+    zhLabel: '壽司日料',
+    enLabel: 'Sushi & Japanese',
+    assetPath: 'assets/images/mvp-set-sushi-for-two.jpg',
+    keywords: ['壽司', '刺身', '日', '居酒屋', '拉麵', '手卷', '吞拿'],
+  ),
+  HkPackageCoverPreset(
+    id: 'cafe',
+    zhLabel: '西餐咖啡',
+    enLabel: 'Cafe & Western',
+    assetPath: 'assets/images/mvp-set-pour-over-breakfast.jpg',
+    keywords: ['咖啡', '手沖', '意粉', '西餐', '牛扒', '沙律', '甜品', '蛋糕'],
+  ),
+  HkPackageCoverPreset(
+    id: 'spa',
+    zhLabel: '水療按摩',
+    enLabel: 'Spa & Beauty',
+    assetPath: 'assets/images/mvp-offer-hot-stone-spa.jpg',
+    keywords: ['按摩', '水療', 'Spa', '美容', '泰式', '足浴', '頭皮', '美甲'],
+  ),
+  HkPackageCoverPreset(
+    id: 'studio',
+    zhLabel: '健身工坊',
+    enLabel: 'Studio & Fitness',
+    assetPath: 'assets/images/mvp-clay-day-studio.jpg',
+    keywords: ['普拉提', '健身', '瑜伽', '工坊', '陶藝', '手作', '體驗'],
+  ),
+];
+
+HkPackageCoverPreset recommendHkPackageCover(
+    String title, String itemsText) {
+  final haystack = '$title $itemsText'.toLowerCase();
+  for (final preset in kCuratedHkPackageCovers) {
+    for (final kw in preset.keywords) {
+      if (haystack.contains(kw.toLowerCase())) return preset;
+    }
+  }
+  return kCuratedHkPackageCovers.first;
+}
+
 class VendorPackageEditor extends StatefulWidget {
   const VendorPackageEditor(
       {super.key, required this.api, required this.shops, this.package});
@@ -565,6 +651,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
   late final bool _hasUnknownRules;
   late DateTime _from, _to;
   final _smartMenu = TextEditingController();
+  String _selectedCover = '';
+  bool _coverChanged = false;
   bool _showSmartMenu = false;
   bool _rulesChanged = false;
   bool _fromChanged = false,
@@ -613,6 +701,14 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
     };
     _hasUnknownRules = _rules.keys.any((key) => !supportedRules.contains(key));
     _refund = '${p['refund_policy'] ?? 'anytime'}';
+    final existingImgs = p['images'];
+    if (existingImgs is List) {
+      final match = existingImgs
+          .whereType<String>()
+          .where((u) => kCuratedHkPackageCovers.any((c) => c.assetPath == u))
+          .firstOrNull;
+      if (match != null) _selectedCover = match;
+    }
     _from = _serverDate(p['valid_from']) ?? DateTime.now();
     _to = _serverDate(p['valid_to']) ??
         DateTime.now().add(const Duration(days: 30));
@@ -770,7 +866,7 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
         final leadDish = itemRows.isNotEmpty
             ? itemRows.first.split(' ×').first
             : '精選堂食';
-        _name.text = '${resolvedPax}人$leadDish精選套餐';
+        _name.text = '$resolvedPax人$leadDish精選套餐';
       }
       if (itemRows.isNotEmpty) {
         _items.text = itemRows.join('\n');
@@ -907,6 +1003,27 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
 
   Future<void> _openPromoCopyDialog() async {
     final copy = _buildHkPromoCopy();
+    final storeName = widget.package?['shop_name'] as String? ??
+        widget.shops
+            .where((s) => s['id'] == _shopId)
+            .map((s) => '${s['name'] ?? ''}')
+            .firstOrNull ??
+        '精選商戶';
+    final title =
+        _name.text.trim().isEmpty ? '人氣堂食精選套餐' : _name.text.trim();
+    final orig = double.tryParse(_original.text.trim());
+    final deal = double.tryParse(_price.text.trim());
+    final pax = int.tryParse(_people.text.trim()) ?? 2;
+    final savePct = (orig != null && deal != null && orig > deal && orig > 0)
+        ? (((orig - deal) / orig) * 100).round()
+        : 0;
+    final coverAsset = _selectedCover.isNotEmpty
+        ? _selectedCover
+        : recommendHkPackageCover(_name.text, _items.text).assetPath;
+    final dishTags = _itemLines()
+        .take(3)
+        .map((x) => '${x['name']} ×${x['qty']}')
+        .toList();
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -918,7 +1035,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                dialog.tr('港味 WhatsApp / IG 推廣文案', 'HK Social Promo Copy'),
+                dialog.tr('港式街招 POP 海報與推廣文案',
+                    'HK POP Poster & Social Promo Copy'),
                 style:
                     const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
@@ -928,17 +1046,211 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: SingleChildScrollView(
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBF7),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFEDE2DF)),
-              ),
-              child: SelectableText(
-                copy,
-                style: const TextStyle(fontSize: 13, height: 1.48),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  key: const ValueKey('vendor-package-pop-poster'),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFB71C1C), Color(0xFFE65100)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border.all(color: const Color(0xFFFFD54F), width: 1.5),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFD54F),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                dialog.tr('COUPON GO! 街坊快閃', 'FLASH DEAL'),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF5D1010),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                storeName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            if (savePct > 0)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  dialog.tr('激慳 $savePct%', 'SAVE $savePct%'),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFB71C1C),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SizedBox(
+                                width: 68,
+                                height: 68,
+                                child: CatalogPhoto(
+                                  url: coverAsset,
+                                  height: 68,
+                                  apiBaseUrl: widget.api.baseUrl,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        deal != null
+                                            ? formatHkd(deal)
+                                            : 'HK\$—',
+                                        style: const TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFFFFEE58),
+                                        ),
+                                      ),
+                                      if (orig != null &&
+                                          deal != null &&
+                                          orig > deal)
+                                        Text(
+                                          formatHkd(orig),
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFFFFCDD2),
+                                            decoration:
+                                                TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                      if (deal != null && pax > 0)
+                                        Text(
+                                          dialog.tr(
+                                            '人均 ${formatHkd(deal / pax)}',
+                                            '${formatHkd(deal / pax)}/pax',
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (dishTags.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (final tag in dishTags)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.22),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    tag,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Text(
+                          dialog.tr(
+                            '${_booking ? '需提前預約' : '免預約即買即用'} · 到店出示 QR 碼兩秒極速核銷',
+                            '${_booking ? 'Booking required' : 'No booking needed'} · Instant QR redemption',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFFFF8E1),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBF7),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFEDE2DF)),
+                  ),
+                  child: SelectableText(
+                    copy,
+                    style: const TextStyle(fontSize: 13, height: 1.48),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1068,6 +1380,8 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
       if (_refundPolicies.contains(_refund)) 'refund_policy': _refund,
       if (!_editing || _booking != _initialBooking || _rulesChanged)
         'usage_rules': {..._rules, 'need_booking': _booking},
+      if (_coverChanged && _selectedCover.isNotEmpty)
+        'images': [_selectedCover],
     };
     setState(() {
       _saving = true;
@@ -1472,6 +1786,174 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
                                   helperText: t('可留空；數量預設為 1',
                                       'Optional; quantity defaults to 1'),
                                 ),
+                              ),
+                              const SizedBox(height: CgTheme.space12),
+                              ListenableBuilder(
+                                listenable: Listenable.merge([_name, _items]),
+                                builder: (context, _) {
+                                  final recommended = recommendHkPackageCover(
+                                    _name.text,
+                                    _items.text,
+                                  );
+                                  return Container(
+                                    key: const ValueKey(
+                                        'vendor-package-cover-picker'),
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFFBF7),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: const Color(0xFFEDE2DF)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                                Icons.photo_library_outlined,
+                                                size: 16,
+                                                color: CgColors.primary),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                t('零算力港式高轉化封面匹配',
+                                                    'Smart HK Cuisine Cover Matcher'),
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: CgColors.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            InkWell(
+                                              key: const ValueKey(
+                                                  'vendor-package-cover-auto'),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              onTap: _saving
+                                                  ? null
+                                                  : () {
+                                                      setState(() {
+                                                        _selectedCover =
+                                                            recommended
+                                                                .assetPath;
+                                                        _coverChanged = true;
+                                                        _dirty = true;
+                                                      });
+                                                    },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFFFF0EC),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          999),
+                                                ),
+                                                child: Text(
+                                                  t('智能配圖：${recommended.zhLabel}',
+                                                      'Auto: ${recommended.enLabel}'),
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: CgColors.primary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            for (final preset
+                                                in kCuratedHkPackageCovers)
+                                              InkWell(
+                                                key: ValueKey(
+                                                    'vendor-package-cover-${preset.id}'),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                onTap: _saving
+                                                    ? null
+                                                    : () {
+                                                        setState(() {
+                                                          _selectedCover =
+                                                              preset.assetPath;
+                                                          _coverChanged = true;
+                                                          _dirty = true;
+                                                        });
+                                                      },
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 5),
+                                                  decoration: BoxDecoration(
+                                                    color: _selectedCover ==
+                                                            preset.assetPath
+                                                        ? const Color(
+                                                            0xFFFFEFEA)
+                                                        : Colors.white,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            10),
+                                                    border: Border.all(
+                                                      color: _selectedCover ==
+                                                              preset.assetPath
+                                                          ? CgColors.primary
+                                                          : const Color(
+                                                              0xFFE2D6D2),
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    t(preset.zhLabel,
+                                                        preset.enLabel),
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          _selectedCover ==
+                                                                  preset
+                                                                      .assetPath
+                                                              ? FontWeight.w800
+                                                              : FontWeight.w600,
+                                                      color: _selectedCover ==
+                                                              preset.assetPath
+                                                          ? CgColors.primary
+                                                          : CgColors
+                                                              .textPrimary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        if (_selectedCover.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            child: SizedBox(
+                                              height: 76,
+                                              width: double.infinity,
+                                              child: CatalogPhoto(
+                                                url: _selectedCover,
+                                                height: 76,
+                                                apiBaseUrl: widget.api.baseUrl,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  );
+                                },
                               ),
                             ],
                           ),

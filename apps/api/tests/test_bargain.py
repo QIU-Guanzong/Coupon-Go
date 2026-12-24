@@ -329,3 +329,37 @@ def test_my_sessions_lists_mine(client):
     r = client.get("/api/v3/bargain-my-sessions", headers=h)
     assert r.status_code == 200
     assert any(x["id"] == s["id"] for x in r.json()["sessions"])
+
+
+def test_bargain_batch_serializers_match_single_outputs(client):
+    from app.models_bargain import BargainCampaign, BargainSession
+    from app.routers.bargain import (
+        campaign_out,
+        campaigns_out_batch,
+        session_out,
+        sessions_out_batch,
+    )
+
+    with TestingSession() as db:
+        camps = db.query(BargainCampaign).order_by(BargainCampaign.id).all()
+        assert len(camps) >= 2
+        bc = campaigns_out_batch(db, camps)
+        sc = [campaign_out(db, c) for c in camps]
+        for a, b in zip(bc, sc):
+            a_copy, b_copy = dict(a), dict(b)
+            # seconds_left can tick by 1s across sequential calls; verify within 1s
+            assert abs(a_copy.pop("seconds_left") - b_copy.pop("seconds_left")) <= 1
+            assert a_copy == b_copy
+
+        sess = db.query(BargainSession).order_by(BargainSession.id.desc()).limit(10).all()
+        assert len(sess) >= 2
+        bs = sessions_out_batch(db, sess, user_id=sess[0].user_id)
+        ss = [session_out(db, row, user_id=sess[0].user_id) for row in sess]
+        for a, b in zip(bs, ss):
+            a_copy, b_copy = dict(a), dict(b)
+            assert abs(a_copy.pop("seconds_left") - b_copy.pop("seconds_left")) <= 1
+            if a_copy.get("campaign") and b_copy.get("campaign"):
+                ac, bc_inner = dict(a_copy["campaign"]), dict(b_copy["campaign"])
+                assert abs(ac.pop("seconds_left") - bc_inner.pop("seconds_left")) <= 1
+                a_copy["campaign"], b_copy["campaign"] = ac, bc_inner
+            assert a_copy == b_copy

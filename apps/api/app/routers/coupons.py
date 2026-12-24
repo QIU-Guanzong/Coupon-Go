@@ -53,11 +53,32 @@ def _refresh_expiry(db: Session, item: models.WalletItem):
     return item
 
 
-def ensure_paid_voucher(db, item):
+def has_purchased_order(db, item) -> bool:
     if item.source == "purchase":
-        order = db.get(models.Order, item.order_id) if item.order_id else None
-        if (not order or order.user_id != item.user_id or order.payment_status != "paid"
+        return True
+    if item.source == "gift":
+        from ..coupon_gifts import gift_origin_wallet_item
+        origin = gift_origin_wallet_item(db, item)
+        return bool(origin is not None and origin.source == "purchase")
+    return False
+
+
+def ensure_paid_voucher(db, item):
+    target = None
+    if item.source == "purchase":
+        target = item
+    elif item.source == "gift":
+        from ..coupon_gifts import gift_origin_wallet_item
+        origin = gift_origin_wallet_item(db, item)
+        if origin is not None and origin.source == "purchase":
+            target = origin
+        elif item.coupon is not None and item.coupon.kind == "package":
+            raise errors.voucher_unpaid()
+    if target is not None:
+        order = db.get(models.Order, target.order_id) if target.order_id else None
+        if (not order or order.user_id != target.user_id or order.payment_status != "paid"
                 or order.refund_status not in ("none", "rejected")
+                or order.settlement_status == "void"
                 or (item.coupon.kind == "package" and order.package_id != item.coupon.package_id)
                 or (item.coupon.kind != "package" and order.coupon_id != item.coupon_id)):
             raise errors.voucher_unpaid()
@@ -163,7 +184,7 @@ def generate_qr(wallet_item_id: int, user: models.User = Depends(get_current_use
     if item.coupon is None:
         raise errors.coupon_not_found()
     ensure_paid_voucher(db, item)
-    ensure_redeemable(item.coupon, purchased_order=item.source == "purchase")
+    ensure_redeemable(item.coupon, purchased_order=has_purchased_order(db, item))
     # Line A anti-screenshot: a fresh code is generated on EVERY present,
     # so a screenshot / forwarded photo of an older code is dead as soon
     # as the owner re-presents. Each code is single-use (cleared on scan).
@@ -253,7 +274,7 @@ def _redeem_item(db: Session, item: models.WalletItem,
     if reason:
         raise HTTPException(400, reason)
     ensure_paid_voucher(db, item)
-    ensure_redeemable(coupon, purchased_order=item.source == "purchase")
+    ensure_redeemable(coupon, purchased_order=has_purchased_order(db, item))
     connect_service.ensure_prior_transfer_closed(db, item.id)
     today_start = _now().replace(hour=0, minute=0, second=0, microsecond=0)
     scans_today = db.query(models.Redemption).filter(
@@ -463,16 +484,43 @@ def sweep_coupon_expiry(db: Session) -> dict:
                      models.Coupon.valid_to > now,
                      models.Coupon.valid_to <= remind_before)
              .order_by(models.WalletItem.id).all())
+    coupon_ids = {item.coupon_id for item in items if item.coupon_id is not None}
+    user_ids = {item.user_id for item in items if item.user_id is not None}
+    coupons_by_id = (
+        {
+            c.id: c
+            for c in db.query(models.Coupon)
+            .filter(models.Coupon.id.in_(coupon_ids))
+            .all()
+        }
+        if coupon_ids
+        else {}
+    )
+    reminded_pairs = (
+        {
+            (uid, cid)
+            for uid, cid in db.query(
+                models.Notification.user_id,
+                models.Notification.target_coupon_id,
+            )
+            .filter(
+                models.Notification.user_id.in_(user_ids),
+                models.Notification.target_coupon_id.in_(coupon_ids),
+                models.Notification.notification_type == COUPON_EXPIRY_REMINDER_TYPE,
+                models.Notification.created_at >= day_ago,
+            )
+            .all()
+        }
+        if coupon_ids and user_ids
+        else set()
+    )
     for item in items:
         try:
-            coupon = db.get(models.Coupon, item.coupon_id)
-            recent = db.query(models.Notification).filter(
-                models.Notification.user_id == item.user_id,
-                models.Notification.notification_type
-                == COUPON_EXPIRY_REMINDER_TYPE,
-                models.Notification.target_coupon_id == coupon.id,
-                models.Notification.created_at >= day_ago).first()
-            if recent is None:
+            coupon = coupons_by_id.get(item.coupon_id)
+            if coupon is None:
+                continue
+            pair = (item.user_id, coupon.id)
+            if pair not in reminded_pairs:
                 days_left = max(
                     1, math.ceil((coupon.valid_to - now).total_seconds()
                                  / 86400))
@@ -483,6 +531,7 @@ def sweep_coupon_expiry(db: Session) -> dict:
                        notification_type=COUPON_EXPIRY_REMINDER_TYPE,
                        target_coupon_id=coupon.id,
                        target_shop_id=coupon.shop_id)
+                reminded_pairs.add(pair)
                 stats["reminded"] += 1
             db.commit()
         except Exception:

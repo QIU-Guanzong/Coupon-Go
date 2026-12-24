@@ -118,7 +118,7 @@ List<HkPoliteReplyTemplate> buildHkPoliteReplyTemplates(
         label: english ? 'Thank & Improve' : '感謝意見・針對優化',
         body: english
             ? '${greetLowEn}thank you for your honest review! We noted room to improve on $weakSpot and have already briefed our manager to refine it. Hope to earn your full 5 stars next visit!'
-            : '${greetLowZh}多謝您嘅中肯評價同支持！留意到今次喺$weakSpot方面仲有進步空間，店長已即時同團隊跟進微調，希望下次再臨俾到您滿分體驗！',
+            : '$greetLowZh多謝您嘅中肯評價同支持！留意到今次喺$weakSpot方面仲有進步空間，店長已即時同團隊跟進微調，希望下次再臨俾到您滿分體驗！',
       ),
       (
         id: 'mid_hk_sincere',
@@ -143,14 +143,14 @@ List<HkPoliteReplyTemplate> buildHkPoliteReplyTemplates(
       label: english ? 'Sincere Apology' : '誠懇致歉・店長跟進',
       body: english
           ? '${greetLowEn}we sincerely apologize that your visit fell short! Regarding $weakSpot, our store manager has urgently reviewed the workflow with the on-duty team to fix this immediately.'
-          : '${greetLowZh}唔好意思令您今次體驗未如理想！就住$weakSpot嘅情況，店長已即時同當值團隊嚴肅檢討及改善流程，感謝您坦誠反映幫我哋做得更好。',
+          : '$greetLowZh唔好意思令您今次體驗未如理想！就住$weakSpot嘅情況，店長已即時同當值團隊嚴肅檢討及改善流程，感謝您坦誠反映幫我哋做得更好。',
     ),
     (
       id: 'low_make_it_right',
       label: english ? 'Make It Right' : '重視口碑・誠邀再試',
       body: english
           ? '${greetLowEn}we are truly sorry we did not meet expectations this time. Every guest matters to us—we have stepped up quality checks and hope for a chance to serve you properly next time.'
-          : '${greetLowZh}非常抱歉今次未能令您滿意！我哋十分重視每位街坊客人嘅感受，已立刻加強培訓與品質把關，衷心希望下次有機會為您奉上應有水準。',
+          : '$greetLowZh非常抱歉今次未能令您滿意！我哋十分重視每位街坊客人嘅感受，已立刻加強培訓與品質把關，衷心希望下次有機會為您奉上應有水準。',
     ),
     (
       id: 'low_formal_review',

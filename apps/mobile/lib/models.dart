@@ -649,19 +649,61 @@ class ShopRating {
 
 /// Line B: a merchant onboarding application (admin v1).
 class MerchantApplication {
-  MerchantApplication.fromJson(Map<String, dynamic> j)
-      : id = j['id'] as int? ?? 0,
-        applicantEmail = j['applicant_email'] as String? ?? '',
-        shopName = j['shop_name'] as String? ?? '',
-        contactName = j['contact_name'] as String? ?? '',
-        phone = j['phone'] as String? ?? '',
-        address = j['address'] as String? ?? '',
-        status = j['status'] as String? ?? '',
-        rejectReason = j['reject_reason'] as String? ?? '',
-        photos = (j['shop_photos'] as List?)?.map((e) => '$e').toList() ?? [],
-        businessLicense = j['business_license'] as String? ?? '',
-        industryLicense = j['industry_license'] as String? ?? '',
-        createdAt = apiInstant(j['created_at']);
+  factory MerchantApplication.fromJson(Map<String, dynamic> j) {
+    final pre = j['ai_precheck'] is Map
+        ? Map<String, dynamic>.from(j['ai_precheck'] as Map)
+        : null;
+    return MerchantApplication._(
+      id: j['id'] as int? ?? 0,
+      applicantEmail: j['applicant_email'] as String? ?? '',
+      shopName: j['shop_name'] as String? ?? '',
+      contactName: j['contact_name'] as String? ?? '',
+      phone: j['phone'] as String? ?? '',
+      address: j['address'] as String? ?? '',
+      status: j['status'] as String? ?? '',
+      rejectReason: j['reject_reason'] as String? ?? '',
+      photos: (j['shop_photos'] as List?)?.map((e) => '$e').toList() ?? [],
+      businessLicense: j['business_license'] as String? ?? '',
+      industryLicense: j['industry_license'] as String? ?? '',
+      createdAt: apiInstant(j['created_at']),
+      contractSigned: j['contract_signed'] == true,
+      connectPayoutsEnabled: j['connect_payouts_enabled'] == true,
+      hasAiPrecheck: pre != null,
+      readinessScore: (pre?['readiness_score'] as num?)?.toInt() ?? 0,
+      readyToApprove: pre?['ready_to_approve'] == true,
+      brFormatValid: pre?['br_format_valid'] == true,
+      hkPhoneValid: pre?['hk_phone_valid'] == true,
+      detectedDistrict: pre?['detected_district'] as String? ?? '',
+      docsUploadedCount: (pre?['docs_uploaded_count'] as num?)?.toInt() ?? 0,
+      precheckBlockers:
+          (pre?['blockers'] as List?)?.map((e) => '$e').toList() ?? const [],
+    );
+  }
+
+  const MerchantApplication._({
+    required this.id,
+    required this.applicantEmail,
+    required this.shopName,
+    required this.contactName,
+    required this.phone,
+    required this.address,
+    required this.status,
+    required this.rejectReason,
+    required this.photos,
+    required this.businessLicense,
+    required this.industryLicense,
+    required this.createdAt,
+    required this.contractSigned,
+    required this.connectPayoutsEnabled,
+    required this.hasAiPrecheck,
+    required this.readinessScore,
+    required this.readyToApprove,
+    required this.brFormatValid,
+    required this.hkPhoneValid,
+    required this.detectedDistrict,
+    required this.docsUploadedCount,
+    required this.precheckBlockers,
+  });
 
   final int id;
   final String applicantEmail;
@@ -675,6 +717,16 @@ class MerchantApplication {
   final String businessLicense;
   final String industryLicense;
   final DateTime? createdAt;
+  final bool contractSigned;
+  final bool connectPayoutsEnabled;
+  final bool hasAiPrecheck;
+  final int readinessScore;
+  final bool readyToApprove;
+  final bool brFormatValid;
+  final bool hkPhoneValid;
+  final String detectedDistrict;
+  final int docsUploadedCount;
+  final List<String> precheckBlockers;
 }
 
 /// Line D — one cashback earning (see /api/v3/cashback).
@@ -1180,7 +1232,10 @@ class PackageOrder {
             j['voucher_redeemed'] as bool? ?? j['redeemed'] as bool? ?? false,
         voucherStatus = j['voucher_status'] as String? ?? '',
         walletStatus = j['wallet_status'] as int?,
-        latestRefundReason = j['latest_refund_reason'] as String? ?? '';
+        latestRefundReason = j['latest_refund_reason'] as String? ?? '',
+        giftStatus = j['gift_status'] as String? ?? 'none',
+        giftedCount = (j['gifted_count'] as num?)?.toInt() ?? 0,
+        giftableWalletItemId = j['giftable_wallet_item_id'] as int?;
 
   final int id;
   final int? packageId;
@@ -1211,6 +1266,9 @@ class PackageOrder {
   final String voucherStatus;
   final int? walletStatus;
   final String latestRefundReason;
+  final String giftStatus;
+  final int giftedCount;
+  final int? giftableWalletItemId;
 
   String get orderNoText => orderNo.isNotEmpty ? orderNo : '#$id';
 
@@ -1231,19 +1289,33 @@ class PackageOrder {
         _ => 'Not refunded',
       };
 
-  String get voucherStatusText => switch (walletStatus) {
-        1 => '未使用',
-        2 => '已使用',
-        3 => '已失效',
-        _ => '',
-      };
+  String get voucherStatusText {
+    if (giftStatus == 'sent') {
+      return voucherRedeemed ? '已轉贈（好友已核銷）' : '已轉贈好友';
+    }
+    if (giftStatus == 'partial') return '已轉贈 $giftedCount 份';
+    if (giftStatus == 'pending') return '轉贈待好友領取';
+    return switch (walletStatus) {
+      1 => '未使用',
+      2 => '已使用',
+      3 => '已失效',
+      _ => '',
+    };
+  }
 
-  String get voucherStatusEnglishText => switch (walletStatus) {
-        1 => 'Unused',
-        2 => 'Used',
-        3 => 'Expired',
-        _ => '',
-      };
+  String get voucherStatusEnglishText {
+    if (giftStatus == 'sent') {
+      return voucherRedeemed ? 'Gifted (redeemed)' : 'Gifted to a friend';
+    }
+    if (giftStatus == 'partial') return 'Gifted ($giftedCount)';
+    if (giftStatus == 'pending') return 'Gift pending';
+    return switch (walletStatus) {
+      1 => 'Unused',
+      2 => 'Used',
+      3 => 'Expired',
+      _ => '',
+    };
+  }
 
   String get paymentStatusText => switch (paymentStatus) {
         'paid' => demoPayment ? '已確認' : '已支付',
@@ -1268,8 +1340,19 @@ class PackageOrder {
       paymentStatus == 'failed' || paymentStatus == 'timeout';
   bool get canCancel => paymentStatus == 'pending';
 
+  bool get isFullyGifted => giftStatus == 'sent';
+
+  bool get canManageGift =>
+      (giftableWalletItemId ?? 0) > 0 &&
+      paymentStatus == 'paid' &&
+      refundStatus == 'none';
+
   bool get canRefund {
-    return refundable == true && !voucherRedeemed && walletStatus != 3;
+    return refundable == true &&
+        !voucherRedeemed &&
+        walletStatus != 3 &&
+        giftStatus != 'sent' &&
+        giftStatus != 'partial';
   }
 }
 

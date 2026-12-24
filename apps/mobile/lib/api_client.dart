@@ -17,7 +17,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// dev server. Guest calls (home, banners) need no token; Bearer token is
 /// attached automatically when present.
 class ApiClient extends ChangeNotifier {
-  ApiClient({String? baseUrl}) : baseUrl = baseUrl ?? configuredBase;
+  ApiClient({String? baseUrl, http.Client? httpClient})
+      : baseUrl = baseUrl ?? configuredBase,
+        _http = httpClient ?? http.Client();
 
   static String get configuredBase {
     const url = String.fromEnvironment('API_BASE_URL',
@@ -40,7 +42,11 @@ class ApiClient extends ChangeNotifier {
     return configured;
   }
 
+  static const int _maxEtagEntries = 64;
   final String baseUrl;
+  final http.Client _http;
+  final Map<String, Future<String>> _inflightGetBodies = {};
+  final Map<String, ({String etag, String rawBody})> _etagCache = {};
   late final appConfig = AppConfigStore(() => get('/app-config'));
   final reviewSubmitted = ValueNotifier<({int shopId, int reviewId})?>(null);
   String? _token;
@@ -60,6 +66,7 @@ class ApiClient extends ChangeNotifier {
     final token = prefs.getString(_tokenStorageKey);
     if (_token != token) {
       _token = token;
+      _etagCache.clear();
       _sessionRevision++;
       notifyListeners();
     }
@@ -67,6 +74,7 @@ class ApiClient extends ChangeNotifier {
 
   Future<void> saveToken(String token, {bool persist = true}) async {
     _token = token;
+    _etagCache.clear();
     _sessionRevision++;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -79,6 +87,7 @@ class ApiClient extends ChangeNotifier {
 
   Future<void> clearToken() async {
     _token = null;
+    _etagCache.clear();
     _sessionRevision++;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -154,6 +163,7 @@ class ApiClient extends ChangeNotifier {
 
   void activateTrialToken(String? token) {
     _token = token;
+    _etagCache.clear();
     _sessionRevision++;
     notifyListeners();
   }
@@ -172,16 +182,57 @@ class ApiClient extends ChangeNotifier {
       {Map<String, String>? query}) async {
     final uri =
         Uri.parse('$baseUrl/api/v3$path').replace(queryParameters: query);
-    final res = await http.get(uri, headers: _headers);
-    return _decode(res);
+    final inflightKey = '$_sessionRevision|${_token ?? ''}|$uri';
+    final cached = _etagCache[inflightKey];
+    final headers = {
+      ..._headers,
+      if (cached != null) 'If-None-Match': cached.etag,
+    };
+    final pending = _inflightGetBodies.putIfAbsent(inflightKey, () async {
+      try {
+        final res = await _http.get(uri, headers: headers);
+        if (res.statusCode == 304 && cached != null) {
+          _etagCache.remove(inflightKey);
+          _etagCache[inflightKey] = cached;
+          return cached.rawBody;
+        }
+        if (res.statusCode == 204) return '{}';
+        if (res.statusCode >= 400) {
+          _decode(res);
+        }
+        final rawStr = utf8.decode(res.bodyBytes);
+        final etag = res.headers['etag'];
+        final cc = (res.headers['cache-control'] ?? '').toLowerCase();
+        if (res.statusCode == 200 &&
+            etag != null &&
+            etag.isNotEmpty &&
+            !cc.contains('no-store')) {
+          _etagCache.remove(inflightKey);
+          if (_etagCache.length >= _maxEtagEntries) {
+            _etagCache.remove(_etagCache.keys.first);
+          }
+          _etagCache[inflightKey] = (etag: etag, rawBody: rawStr);
+        }
+        return rawStr;
+      } finally {
+        _inflightGetBodies.remove(inflightKey);
+      }
+    });
+    final raw = await pending;
+    final data = jsonDecode(raw);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid API response');
+    }
+    return data;
   }
 
   Future<Map<String, dynamic>> post(String path,
       {Map<String, dynamic>? body, Map<String, String>? query}) async {
     final uri =
         Uri.parse('$baseUrl/api/v3$path').replace(queryParameters: query);
-    final res = await http.post(uri,
+    final res = await _http.post(uri,
         headers: _headers, body: body == null ? null : jsonEncode(body));
+    _etagCache.clear();
     return _decode(res);
   }
 
@@ -189,16 +240,18 @@ class ApiClient extends ChangeNotifier {
       {Map<String, dynamic>? body, Map<String, String>? query}) async {
     final uri =
         Uri.parse('$baseUrl/api/v3$path').replace(queryParameters: query);
-    final res = await http.put(uri,
+    final res = await _http.put(uri,
         headers: _headers, body: body == null ? null : jsonEncode(body));
+    _etagCache.clear();
     return _decode(res);
   }
 
   Future<Map<String, dynamic>> patch(String path,
       {Map<String, dynamic>? body}) async {
     final uri = Uri.parse('$baseUrl/api/v3$path');
-    final res = await http.patch(uri,
+    final res = await _http.patch(uri,
         headers: _headers, body: body == null ? null : jsonEncode(body));
+    _etagCache.clear();
     return _decode(res);
   }
 
@@ -206,7 +259,8 @@ class ApiClient extends ChangeNotifier {
       {Map<String, String>? query}) async {
     final uri =
         Uri.parse('$baseUrl/api/v3$path').replace(queryParameters: query);
-    final res = await http.delete(uri, headers: _headers);
+    final res = await _http.delete(uri, headers: _headers);
+    _etagCache.clear();
     return _decode(res);
   }
 
@@ -222,7 +276,7 @@ class ApiClient extends ChangeNotifier {
       req.files.add(http.MultipartFile.fromBytes('files', images[i],
           filename: 'review_$i.png'));
     }
-    final streamed = await req.send();
+    final streamed = await _http.send(req);
     final res = await http.Response.fromStream(streamed);
     final data = _decode(res);
     return (data['images'] as List<dynamic>);
@@ -260,6 +314,8 @@ class ApiClient extends ChangeNotifier {
 
   @override
   void dispose() {
+    _inflightGetBodies.clear();
+    _http.close();
     appConfig.dispose();
     reviewSubmitted.dispose();
     super.dispose();
@@ -277,7 +333,7 @@ class ApiClient extends ChangeNotifier {
     req.fields['kind'] = kind;
     req.files.add(http.MultipartFile.fromBytes('file', bytes,
         filename: filename, contentType: type));
-    return _decode(await http.Response.fromStream(await req.send()));
+    return _decode(await http.Response.fromStream(await _http.send(req)));
   }
 
   Future<Map<String, dynamic>> myMerchantApplications() =>
@@ -697,7 +753,7 @@ class ApiClient extends ChangeNotifier {
       'format': 'csv',
       ..._redemptionDateQuery(from, to),
     });
-    final res = await http.get(uri, headers: _headers);
+    final res = await _http.get(uri, headers: _headers);
     if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, '請求失敗');
     }
@@ -781,7 +837,8 @@ class ApiClient extends ChangeNotifier {
     if (publicTrial) req.fields['shop_id'] = '$shopId';
     req.files.add(http.MultipartFile.fromBytes('files', bytes,
         filename: 'coupon.$ext', contentType: MediaType('image', subtype)));
-    final response = _decode(await http.Response.fromStream(await req.send()));
+    final response =
+        _decode(await http.Response.fromStream(await _http.send(req)));
     final images = response['images'];
     if (images is! List || images.length != 1 || images.single is! String ||
         !(publicTrial
@@ -831,7 +888,7 @@ class ApiClient extends ChangeNotifier {
     final uri = Uri.parse('$baseUrl/api/v3/trial/public-packages/')
         .resolve(Uri.encodeComponent(slug));
     return _decode(
-        await http.get(uri, headers: {'Accept': 'application/json'}));
+        await _http.get(uri, headers: {'Accept': 'application/json'}));
   }
 
   Future<Map<String, dynamic>> purchasePackage(int id, String method,

@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/wallet_updates.dart';
 import 'account.dart';
+import 'coupon_gift.dart';
 import 'customer.dart' show CouponDetailScreen, ShopDetailScreen;
 import 'discovery.dart' show OfferBranchTile;
 import 'reviews_admin.dart';
@@ -2259,11 +2260,52 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                             Icons.qr_code_scanner_rounded,
                             sharedText('到店亮碼核銷', 'QR redeem'),
                           ),
+                          if (!_shared && couponGiftAvailable)
+                            factBadge(
+                              Icons.card_giftcard_rounded,
+                              sharedText('可轉贈好友', 'Giftable'),
+                              positive: true,
+                            ),
                           if (!_shared)
                             factBadge(Icons.local_fire_department_outlined,
                                 '已售 ${p.soldCount}'),
                         ],
                       ),
+                      if (!_shared && couponGiftAvailable) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          key: const ValueKey('package-detail-gift-hint'),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF8EC),
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: const Color(0xFFF0D7A7)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.card_giftcard_rounded,
+                                  size: 16, color: Color(0xFF9E5800)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  context.tr(
+                                    '支持好友轉贈：購買單份或多份後，可於「我的訂單 / Q Wallet」逐份生成禮遇連結送畀朋友。',
+                                    'Giftable pass: Buy 1 or more sets and send individual gift links to friends from Orders or Q Wallet.',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF7D4600),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (!_shared && cashbackEnabled && p.cashbackEligible) ...[
                         const SizedBox(height: 8),
                         DineInCashbackTerms(api: widget.api),
@@ -3902,7 +3944,33 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
       o.paymentStatus == 'paid' &&
       o.refundStatus == 'none' &&
       !o.voucherRedeemed &&
+      !o.isFullyGifted &&
       o.walletStatus != 3;
+
+  Future<void> _giftOrderVoucher(PackageOrder o) async {
+    final wiId = o.giftableWalletItemId;
+    if (wiId == null || wiId <= 0) return;
+    final api = widget.api;
+    final item = WalletItem.fromJson({
+      'id': wiId,
+      'coupon_name': o.packageName,
+      'shop_name': o.shopName,
+      'status': 1,
+      'source': 'purchase',
+      'is_package': true,
+      'gift_eligible': true,
+      if (o.giftStatus == 'pending') 'gift_status': 'pending',
+    });
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CouponGiftDialog(
+        api: api,
+        item: item,
+        session: api.sessionRevision,
+      ),
+    );
+    if (mounted) _load();
+  }
 
   Future<void> _useOrderVoucher(PackageOrder o) async {
     final api = widget.api;
@@ -3933,6 +4001,10 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
   Color _statusBg(PackageOrder o) {
     if (o.refundStatus == 'refunded') return const Color(0xFFF2F2F2);
     if (o.refundStatus == 'requested') return const Color(0xFFFFF4E0);
+    if (o.giftStatus == 'sent' || o.giftStatus == 'partial') {
+      return const Color(0xFFFFF3E0);
+    }
+    if (o.giftStatus == 'pending') return const Color(0xFFFFF8E1);
     if (o.paymentStatus == 'paid' && o.walletStatus != 3) {
       return const Color(0xFFE8F5E9);
     }
@@ -3943,6 +4015,10 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
   Color _statusFg(PackageOrder o) {
     if (o.refundStatus == 'refunded') return CgColors.textSecondary;
     if (o.refundStatus == 'requested') return const Color(0xFF8A5300);
+    if (o.giftStatus == 'sent' || o.giftStatus == 'partial') {
+      return const Color(0xFF9E4700);
+    }
+    if (o.giftStatus == 'pending') return const Color(0xFF8A5300);
     if (o.paymentStatus == 'paid' && o.walletStatus != 3) {
       return CgColors.success;
     }
@@ -4299,6 +4375,8 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                           fontSize: 12.5)),
                                                 ],
                                                 if (canUse ||
+                                                    (couponGiftAvailable &&
+                                                        o.canManageGift) ||
                                                     o.canPay ||
                                                     o.canRetry ||
                                                     o.canRefund) ...[
@@ -4384,6 +4462,41 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
                                                           child: const Text(
                                                               '重新支付'),
                                                         ),
+                                                      if (couponGiftAvailable &&
+                                                          o.canManageGift)
+                                                        OutlinedButton.icon(
+                                                          key: ValueKey(
+                                                              'order-gift-${o.id}'),
+                                                          style: OutlinedButton
+                                                              .styleFrom(
+                                                            minimumSize:
+                                                                const Size(
+                                                                    96, 40),
+                                                            foregroundColor:
+                                                                CgColors.primary,
+                                                            side: const BorderSide(
+                                                                color: Color(
+                                                                    0xFFE6BEAA)),
+                                                            shape:
+                                                                const StadiumBorder(),
+                                                          ),
+                                                          onPressed: () =>
+                                                              _giftOrderVoucher(
+                                                                  o),
+                                                          icon: const Icon(
+                                                              Icons
+                                                                  .card_giftcard_rounded,
+                                                              size: 16),
+                                                          label: Text(o
+                                                                      .giftStatus ==
+                                                                  'pending'
+                                                              ? context.tr(
+                                                                  '管理轉贈',
+                                                                  'Manage gift')
+                                                              : context.tr(
+                                                                  '轉贈好友',
+                                                                  'Gift to a friend')),
+                                                        ),
                                                       if (o.canRefund)
                                                         OutlinedButton(
                                                           style: OutlinedButton
@@ -4426,11 +4539,20 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
 String _statusLabel(BuildContext context, PackageOrder o) =>
     o.refundStatus != 'none'
         ? context.tr(o.refundStatusText, o.refundStatusEnglishText)
-        : o.walletStatus == 3
-            ? context.tr('券已失效', 'Voucher expired')
-            : o.paymentStatus == 'timeout'
-                ? context.tr('訂單已關閉', 'Order closed')
-                : context.tr(o.paymentStatusText, o.paymentStatusEnglishText);
+        : o.giftStatus == 'sent'
+            ? (o.voucherRedeemed
+                ? context.tr('好友已使用', 'Used by friend')
+                : context.tr('已轉贈', 'Gifted'))
+            : o.giftStatus == 'pending'
+                ? context.tr('轉贈待領取', 'Gift pending')
+                : o.giftStatus == 'partial'
+                    ? context.tr('部分已轉贈', 'Partially gifted')
+                    : o.walletStatus == 3
+                        ? context.tr('券已失效', 'Voucher expired')
+                        : o.paymentStatus == 'timeout'
+                            ? context.tr('訂單已關閉', 'Order closed')
+                            : context.tr(
+                                o.paymentStatusText, o.paymentStatusEnglishText);
 
 /// Order detail (UI_SPEC §3.4): order number, payment method/time,
 /// refund status + amount, expected arrival; refund button only when
@@ -4518,6 +4640,32 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _gift() async {
+    final o = _order;
+    final wiId = o?.giftableWalletItemId;
+    if (o == null || wiId == null || wiId <= 0 || _busy) return;
+    final api = widget.api;
+    final item = WalletItem.fromJson({
+      'id': wiId,
+      'coupon_name': o.packageName,
+      'shop_name': o.shopName,
+      'status': 1,
+      'source': 'purchase',
+      'is_package': true,
+      'gift_eligible': true,
+      if (o.giftStatus == 'pending') 'gift_status': 'pending',
+    });
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CouponGiftDialog(
+        api: api,
+        item: item,
+        session: api.sessionRevision,
+      ),
+    );
+    if (mounted) await _load(quiet: true);
   }
 
   PreferredSizeWidget _orderAppBar(String title) => AppBar(
@@ -5007,8 +5155,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WalletUpdate
                   ),
                 ),
               ),
-              if (o.canRefund) ...[
+              if (couponGiftAvailable && o.canManageGift) ...[
                 const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    key: ValueKey('order-detail-gift-${o.id}'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: CgColors.primary,
+                      foregroundColor: Colors.white,
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: _busy ? null : _gift,
+                    icon: const Icon(Icons.card_giftcard_rounded, size: 18),
+                    label: Text(o.giftStatus == 'pending'
+                        ? context.tr('管理套餐轉贈連結', 'Manage package gift link')
+                        : context.tr('轉贈此套餐給好友', 'Gift package to a friend')),
+                  ),
+                ),
+              ],
+              if (o.canRefund) ...[
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   height: 48,

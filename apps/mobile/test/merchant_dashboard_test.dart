@@ -547,7 +547,6 @@ class _DiagnosticsDashboardApi extends DashboardApi {
   Future<Map<String, dynamic>> shopRating(int shopId) async =>
       {'overall': 4.3, 'review_count': 6};
 
-  @override
   Future<Map<String, dynamic>> vendorShops() async => {
         'items': [
           {'id': 5, 'name': '測試店', 'category_id': 1}

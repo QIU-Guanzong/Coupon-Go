@@ -37,6 +37,9 @@ _FONT_CANDIDATES = [
     ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 3),
     ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", 3),
+    ("/System/Library/Fonts/STHeiti Light.ttc", 0),
+    ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+    ("/System/Library/Fonts/Supplemental/Songti.ttc", 0),
 ]
 # Noto CJK TTC subfont order: 0 JP, 1 KR, 2 SC, 3 TC, 4 HK.
 

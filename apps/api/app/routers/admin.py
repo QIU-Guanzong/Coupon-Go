@@ -15,6 +15,7 @@ line lands), settlements, banners/CMS, invoice handling, role changes.
 """
 import hashlib
 import json
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, text
@@ -37,13 +38,29 @@ admin_only = require_role("admin")
 from ..timeutil import utcnow as _now
 
 
-def _file_meta(db: Session, file_id):
-    """Metadata for one merchant file id (no URL — downloads need a
-    signed link from POST /merchant-files/{id}/download-link)."""
-    if not file_id:
-        return None
-    from ..models_line_b import MerchantFile
-    f = db.query(MerchantFile).filter(MerchantFile.id == file_id).first()
+_HK_DISTRICT_KEYWORDS = (
+    "中環", "上環", "西環", "堅尼地城", "西營盤", "灣仔", "銅鑼灣", "天后", "北角", "鰂魚涌", "太古", "柴灣", "香港仔",
+    "尖沙咀", "佐敦", "油麻地", "旺角", "太子", "深水埗", "長沙灣", "荔枝角", "紅磡", "土瓜灣", "九龍城", "黃大仙", "九龍灣", "觀塘",
+    "沙田", "大圍", "馬鞍山", "大埔", "粉嶺", "上水", "荃灣", "葵芳", "青衣", "屯門", "元朗", "天水圍", "將軍澳", "東涌",
+)
+
+
+def _detect_hk_district(address: str, shop_name: str = "") -> str:
+    haystack = f"{address or ''} {shop_name or ''}"
+    for kw in _HK_DISTRICT_KEYWORDS:
+        if kw in haystack:
+            return kw
+    return ""
+
+
+def _is_valid_hk_phone(raw: str) -> bool:
+    digits = re.sub(r"\D", "", raw or "")
+    if digits.startswith("852") and len(digits) == 11:
+        digits = digits[3:]
+    return bool(re.fullmatch(r"[2-9]\d{7}", digits))
+
+
+def _file_meta_dict(f) -> dict | None:
     if f is None:
         return None
     return {
@@ -53,60 +70,226 @@ def _file_meta(db: Session, file_id):
     }
 
 
-def _application_out(db: Session, a: MerchantApplication) -> dict:
-    from ..models_line_b import (MerchantContractSignature,
-                                 MerchantContractVersion)
-    from ..models_connect import ApplicationConnectAccount
-    user = db.query(models.User).filter(models.User.id == a.user_id).first()
-    connect = db.query(ApplicationConnectAccount).filter_by(application_id=a.id).first()
-    contract = None
-    if a.contract_version_id:
-        v = db.query(MerchantContractVersion).filter(
-            MerchantContractVersion.id == a.contract_version_id).first()
-        sig = (db.query(MerchantContractSignature)
-               .filter(MerchantContractSignature.application_id == a.id)
-               .order_by(MerchantContractSignature.signed_at.desc(),
-                         MerchantContractSignature.id.desc()).first())
-        contract = {
-            "version": v.version if v else "",
-            "signed_at": a.contract_signed_at.isoformat()
-            if a.contract_signed_at else None,
-            "signed_ip": a.contract_signed_ip or "",
-            "pdf_file_id": sig.pdf_file_id if sig else None,
-        }
+def _file_meta(db: Session, file_id):
+    """Metadata for one merchant file id (no URL — downloads need a
+    signed link from POST /merchant-files/{id}/download-link)."""
+    if not file_id:
+        return None
+    from ..models_line_b import MerchantFile
+    f = db.query(MerchantFile).filter(MerchantFile.id == file_id).first()
+    return _file_meta_dict(f)
+
+
+def _build_application_precheck(
+    a: MerchantApplication,
+    *,
+    docs: dict,
+    shop_photo_files: list,
+    connect,
+    current_contract_id: int | None,
+    signed_current_contract: bool,
+) -> dict:
+    """Zero-compute CTO 2.0 merchant onboarding pre-audit diagnostics."""
+    clean_br = re.sub(r"[\s-]", "", a.br_number or "")
+    br_present = bool(clean_br)
+    br_format_valid = bool(re.fullmatch(r"\d{8}", clean_br)) if br_present else False
+    hk_phone_valid = _is_valid_hk_phone(a.phone or "")
+    detected_district = _detect_hk_district(a.address or "", a.shop_name or "")
+    docs_uploaded_count = sum([
+        1 if docs.get("br") is not None else 0,
+        1 if docs.get("ci") is not None else 0,
+        1 if docs.get("director_id") is not None else 0,
+        1 if shop_photo_files else 0,
+    ])
+    if connect is not None:
+        connect_ready = bool(
+            connect.charges_enabled and connect.payouts_enabled and connect.transfers_enabled
+        )
+    elif config.APP_ENV == "dev":
+        connect_ready = bool(
+            (a.stripe_account_id or "").strip()
+            and a.stripe_charges_enabled
+            and a.stripe_payouts_enabled
+        )
+    else:
+        connect_ready = False
+    contract_ready = bool(current_contract_id is not None and signed_current_contract)
+    score = 20  # shop_name present
+    if hk_phone_valid:
+        score += 10
+    if (a.address or "").strip():
+        score += 10
+    if br_format_valid:
+        score += 10
+    score += min(20, docs_uploaded_count * 5)
+    if contract_ready:
+        score += 15
+    if connect_ready:
+        score += 15
+    blockers: list[str] = []
+    if not contract_ready:
+        blockers.append("待簽署當前版本合作合約")
+    if not connect_ready:
+        blockers.append("待完成收款帳戶開戶核驗")
     return {
-        "id": a.id, "user_id": a.user_id,
-        "applicant_email": user.email if user else "",
-        "shop_name": a.shop_name, "approved_shop_id": a.approved_shop_id,
-        "contact_name": a.contact_name or "",
-        "phone": a.phone or "", "address": a.address or "",
-        "business_license": a.business_license or "",
-        "id_card": a.id_card or "",
-        "shop_photos": a.shop_photos_list,
-        "industry_license": a.industry_license or "",
-        # P1-D Hong Kong fields
-        "br_number": a.br_number or "",
-        "documents": {
-            "br": _file_meta(db, a.br_file_id),
-            "ci": _file_meta(db, a.ci_file_id),
-            "director_id": _file_meta(db, a.director_id_file_id),
-        },
-        "shop_photo_files": [
-            m for m in (_file_meta(db, fid)
-                        for fid in a.shop_photo_file_ids_list)
-            if m is not None],
-        "stripe_account_id": a.stripe_account_id or "",
-        "stripe_charges_enabled": bool(a.stripe_charges_enabled),
-        "stripe_payouts_enabled": bool(a.stripe_payouts_enabled),
-        "stripe_transfers_enabled": bool(connect.transfers_enabled) if connect else False,
-        "stripe_status_source": ("simulated" if connect.simulated else "stripe_test") if connect else (
-            ("simulated" if config.APP_ENV == "dev" else "unverified")
-            if a.stripe_account_id else "not_started"),
-        "contract": contract,
-        "status": a.status, "reject_reason": a.reject_reason or "",
-        "reviewed_by": a.reviewed_by, "reviewed_at": a.reviewed_at,
-        "created_at": a.created_at,
+        "readiness_score": min(100, score),
+        "ready_to_approve": bool(contract_ready and connect_ready),
+        "br_present": br_present,
+        "br_format_valid": br_format_valid,
+        "hk_phone_valid": hk_phone_valid,
+        "detected_district": detected_district,
+        "docs_uploaded_count": docs_uploaded_count,
+        "current_contract_signed": contract_ready,
+        "connect_ready": connect_ready,
+        "blockers": blockers,
     }
+
+
+def _applications_out_batch(db: Session, apps: list[MerchantApplication]) -> list[dict]:
+    """Batch serializer for merchant applications (~6 SQL queries regardless of count)."""
+    if not apps:
+        return []
+    from ..models_line_b import (
+        MerchantContractSignature,
+        MerchantContractVersion,
+        MerchantFile,
+    )
+    from ..models_connect import ApplicationConnectAccount
+
+    app_ids = [a.id for a in apps if a.id]
+    user_ids = {a.user_id for a in apps if a.user_id}
+    version_ids = {a.contract_version_id for a in apps if a.contract_version_id}
+    file_ids: set[int] = set()
+    for a in apps:
+        for fid in (a.br_file_id, a.ci_file_id, a.director_id_file_id):
+            if fid:
+                file_ids.add(fid)
+        for fid in a.shop_photo_file_ids_list:
+            if fid:
+                file_ids.add(fid)
+
+    users_by_id = (
+        dict(db.query(models.User.id, models.User.email).filter(models.User.id.in_(user_ids)).all())
+        if user_ids
+        else {}
+    )
+    connect_by_app = (
+        {
+            c.application_id: c
+            for c in db.query(ApplicationConnectAccount)
+            .filter(ApplicationConnectAccount.application_id.in_(app_ids))
+            .all()
+        }
+        if app_ids
+        else {}
+    )
+    current_contract = (
+        db.query(MerchantContractVersion)
+        .filter(MerchantContractVersion.is_current == True)  # noqa: E712
+        .first()
+    )
+    current_contract_id = current_contract.id if current_contract else None
+    if current_contract_id:
+        version_ids.add(current_contract_id)
+    versions_by_id = (
+        {
+            v.id: v
+            for v in db.query(MerchantContractVersion)
+            .filter(MerchantContractVersion.id.in_(version_ids))
+            .all()
+        }
+        if version_ids
+        else {}
+    )
+    latest_sig_by_app: dict[int, MerchantContractSignature] = {}
+    signed_current_apps: set[int] = set()
+    if app_ids:
+        for sig in (
+            db.query(MerchantContractSignature)
+            .filter(MerchantContractSignature.application_id.in_(app_ids))
+            .order_by(
+                MerchantContractSignature.signed_at.desc(),
+                MerchantContractSignature.id.desc(),
+            )
+            .all()
+        ):
+            latest_sig_by_app.setdefault(sig.application_id, sig)
+            if current_contract_id and sig.contract_version_id == current_contract_id:
+                signed_current_apps.add(sig.application_id)
+
+    files_by_id = (
+        {
+            f.id: f
+            for f in db.query(MerchantFile).filter(MerchantFile.id.in_(file_ids)).all()
+        }
+        if file_ids
+        else {}
+    )
+
+    out: list[dict] = []
+    for a in apps:
+        connect = connect_by_app.get(a.id)
+        contract = None
+        if a.contract_version_id:
+            v = versions_by_id.get(a.contract_version_id)
+            sig = latest_sig_by_app.get(a.id)
+            contract = {
+                "version": v.version if v else "",
+                "signed_at": a.contract_signed_at.isoformat()
+                if a.contract_signed_at else None,
+                "signed_ip": a.contract_signed_ip or "",
+                "pdf_file_id": sig.pdf_file_id if sig else None,
+            }
+        docs = {
+            "br": _file_meta_dict(files_by_id.get(a.br_file_id)) if a.br_file_id else None,
+            "ci": _file_meta_dict(files_by_id.get(a.ci_file_id)) if a.ci_file_id else None,
+            "director_id": _file_meta_dict(files_by_id.get(a.director_id_file_id))
+            if a.director_id_file_id else None,
+        }
+        shop_photo_files = [
+            m
+            for m in (_file_meta_dict(files_by_id.get(fid)) for fid in a.shop_photo_file_ids_list)
+            if m is not None
+        ]
+        out.append({
+            "id": a.id, "user_id": a.user_id,
+            "applicant_email": users_by_id.get(a.user_id) or "",
+            "shop_name": a.shop_name, "approved_shop_id": a.approved_shop_id,
+            "contact_name": a.contact_name or "",
+            "phone": a.phone or "", "address": a.address or "",
+            "business_license": a.business_license or "",
+            "id_card": a.id_card or "",
+            "shop_photos": a.shop_photos_list,
+            "industry_license": a.industry_license or "",
+            # P1-D Hong Kong fields
+            "br_number": a.br_number or "",
+            "documents": docs,
+            "shop_photo_files": shop_photo_files,
+            "stripe_account_id": a.stripe_account_id or "",
+            "stripe_charges_enabled": bool(a.stripe_charges_enabled),
+            "stripe_payouts_enabled": bool(a.stripe_payouts_enabled),
+            "stripe_transfers_enabled": bool(connect.transfers_enabled) if connect else False,
+            "stripe_status_source": ("simulated" if connect.simulated else "stripe_test") if connect else (
+                ("simulated" if config.APP_ENV == "dev" else "unverified")
+                if a.stripe_account_id else "not_started"),
+            "contract": contract,
+            "ai_precheck": _build_application_precheck(
+                a,
+                docs=docs,
+                shop_photo_files=shop_photo_files,
+                connect=connect,
+                current_contract_id=current_contract_id,
+                signed_current_contract=(a.id in signed_current_apps),
+            ),
+            "status": a.status, "reject_reason": a.reject_reason or "",
+            "reviewed_by": a.reviewed_by, "reviewed_at": a.reviewed_at,
+            "created_at": a.created_at,
+        })
+    return out
+
+
+def _application_out(db: Session, a: MerchantApplication) -> dict:
+    return _applications_out_batch(db, [a])[0]
 
 
 # ---------- merchant onboarding ----------
@@ -182,11 +365,10 @@ def list_applications(status: str = Query(None),
         MerchantApplication.created_at.desc(), MerchantApplication.id.desc())
     if status in ("pending", "approved", "rejected"):
         q = q.filter(MerchantApplication.status == status)
-    rows = q.all()
-    out = paginate([_application_out(db, a) for a in rows], page, page_size)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "applications": out["items"]}
+    paged = paginate(q.all(), page, page_size)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "applications": _applications_out_batch(db, paged["items"])}
 
 
 @router.get("/admin/merchant-applications/{application_id}")

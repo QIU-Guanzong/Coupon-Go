@@ -5,6 +5,7 @@ import '../api_client.dart';
 import '../language.dart';
 import '../theme.dart';
 import '../widgets/merchant_layout.dart';
+import '../widgets/widgets.dart';
 
 const _trialMode = bool.fromEnvironment('PUBLIC_TRIAL');
 
@@ -411,8 +412,14 @@ class _MerchantBranchesScreenState extends State<_MerchantBranchesScreenBody> {
                   ],
                   if (_loading)
                     const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        children: [
+                          SkeletonBox(height: 82),
+                          SizedBox(height: 10),
+                          SkeletonBox(height: 82),
+                        ],
+                      ),
                     ),
                   if (!_loading && _error == null && _shops.isEmpty)
                     Padding(

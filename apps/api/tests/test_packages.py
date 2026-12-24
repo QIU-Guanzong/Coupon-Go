@@ -696,3 +696,65 @@ def test_orders_out_batch_matches_single_order_out_across_lifecycle(client):
         expected = [order_out(db, row) for row in rows]
         actual = orders_out_batch(db, rows)
         assert actual == expected
+
+
+def test_package_builtin_cover_images_validated_and_versioned_safely(client):
+    vh = _vendor_headers(client)
+    bad = client.post(
+        "/api/v3/packages",
+        json={
+            "shop_id": 1,
+            "name": "非法封面測試",
+            "original_price": 200,
+            "package_price": 150,
+            "valid_from": "2026-11-01T00:00:00",
+            "valid_to": "2026-12-31T00:00:00",
+            "stock_total": 5,
+            "images": ["../outside.jpg"],
+        },
+        headers=vh,
+    )
+    assert bad.status_code == 422
+
+    created = client.post(
+        "/api/v3/packages",
+        json={
+            "shop_id": 1,
+            "name": "內建封面火鍋套餐",
+            "items": [{"name": "手切牛頸脊", "qty": 1}],
+            "person_count": 2,
+            "original_price": 388,
+            "package_price": 268,
+            "valid_from": "2026-11-01T00:00:00",
+            "valid_to": "2026-12-31T00:00:00",
+            "stock_total": 8,
+            "images": ["assets/images/mvp-set-hotpot-for-four.jpg"],
+        },
+        headers=vh,
+    )
+    assert created.status_code == 201, created.text
+    pkg = created.json()["package"]
+    if pkg["status"] == "pending_review":
+        ah = _admin_headers(client)
+        assert client.post(
+            f"/api/v3/admin/packages/{pkg['id']}/approve",
+            params={"approve": True},
+            headers=ah,
+        ).status_code == 200
+    assert pkg["images"][0] == "assets/images/mvp-set-hotpot-for-four.jpg"
+
+    buyer = _register_and_login(client, "pkg-cover-version@example.com")
+    _, paid = _buy_paid(client, buyer, pkg["id"])
+    old_wid = paid["wallet_item_id"]
+
+    patched = client.patch(
+        f"/api/v3/vendor/packages/{pkg['id']}",
+        json={"images": ["assets/images/mvp-offer-barbecue-platter.jpg"]},
+        headers=vh,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["package"]["images"][0] == "assets/images/mvp-offer-barbecue-platter.jpg"
+
+    with TestingSession() as db:
+        issued_wi = db.get(models.WalletItem, old_wid)
+        assert issued_wi.coupon.image == "assets/images/mvp-set-hotpot-for-four.jpg"

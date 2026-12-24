@@ -71,8 +71,9 @@ def _check_item(db: Session, item: models.WalletItem, vendor: models.User, branc
     if reason:
         return coupon, reason
     try:
+        from .coupons import has_purchased_order
         ensure_paid_voucher(db, item)
-        ensure_redeemable(coupon, purchased_order=item.source == "purchase")
+        ensure_redeemable(coupon, purchased_order=has_purchased_order(db, item))
         connect_service.ensure_prior_transfer_closed(db, item.id)
     except HTTPException as exc:
         return coupon, exc.detail
@@ -130,8 +131,13 @@ def prepare_scan(body: dict,
     last4 = _phone_last4(owner.phone if owner else None)
     valid_to = coupon.valid_to.isoformat() if coupon.valid_to else None
     order = db.get(models.Order, item.order_id) if item.source == "purchase" and item.order_id else None
+    pkg_qty = (
+        (order.quantity or 1)
+        if order
+        else (1 if item.source == "gift" and coupon.kind == "package" else None)
+    )
     return {"can_redeem": True, "reason": "",
-            "package_quantity": (order.quantity or 1) if order else None,
+            "package_quantity": pkg_qty,
             "prepare_token": token, "wallet_item_id": item.id,
             "coupon_name": coupon.coupon_name,
             "shop_id": coupon.shop_id,
@@ -316,23 +322,67 @@ def lookup_redemption(phone: str | None = None, code_suffix: str | None = None,
     if suffix:
         query = query.filter(models.WalletItem.code.like(f'%{suffix}'),
                              models.WalletItem.qr_expires_at > _now())
-    out = []
-    for item in query.order_by(models.WalletItem.id).all():
-        owner, coupon = db.get(models.User, item.user_id), item.coupon
+    candidates = query.order_by(models.WalletItem.id).all()
+    user_ids = {item.user_id for item in candidates if item.user_id}
+    owners_by_id = (
+        {u.id: u for u in db.query(models.User).filter(models.User.id.in_(user_ids)).all()}
+        if user_ids
+        else {}
+    )
+    eligible: list[tuple[models.WalletItem, models.User | None, models.Coupon]] = []
+    for item in candidates:
+        owner, coupon = owners_by_id.get(item.user_id), item.coupon
         if phone and (owner is None or ''.join(c for c in (owner.phone or '') if c.isdigit()) != digits):
             continue
         try:
+            from .coupons import has_purchased_order
             ensure_paid_voucher(db, item)
-            ensure_redeemable(coupon, purchased_order=item.source == 'purchase')
+            ensure_redeemable(coupon, purchased_order=has_purchased_order(db, item))
             connect_service.ensure_prior_transfer_closed(db, item.id)
         except HTTPException:
             continue
-        shop = db.get(models.Shop, coupon.shop_id)
-        order = db.get(models.Order, item.order_id) if item.order_id else None
-        allowed = coupon_branch_ids(db, coupon.id)
-        branches = (db.query(models.Branch).filter(
-            models.Branch.shop_id == coupon.shop_id,
-            models.Branch.id.in_(allowed)).order_by(models.Branch.id).all() if allowed else [])
+        eligible.append((item, owner, coupon))
+    if not eligible:
+        return {'items': []}
+    shop_ids_set = {c.shop_id for _, _, c in eligible if c.shop_id}
+    order_ids_set = {it.order_id for it, _, _ in eligible if it.order_id}
+    coupon_ids_set = {c.id for _, _, c in eligible if c.id}
+    shops_by_id = (
+        {s.id: s for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids_set)).all()}
+        if shop_ids_set
+        else {}
+    )
+    orders_by_id = (
+        {o.id: o for o in db.query(models.Order).filter(models.Order.id.in_(order_ids_set)).all()}
+        if order_ids_set
+        else {}
+    )
+    allowed_by_coupon: dict[int, list[int]] = {}
+    all_branch_ids: set[int] = set()
+    if coupon_ids_set:
+        for cid, bid in (
+            db.query(models.CouponBranch.coupon_id, models.CouponBranch.branch_id)
+            .filter(models.CouponBranch.coupon_id.in_(coupon_ids_set))
+            .order_by(models.CouponBranch.branch_id)
+            .all()
+        ):
+            allowed_by_coupon.setdefault(cid, []).append(bid)
+            all_branch_ids.add(bid)
+    branches_by_id = (
+        {b.id: b for b in db.query(models.Branch).filter(models.Branch.id.in_(all_branch_ids)).all()}
+        if all_branch_ids
+        else {}
+    )
+    out = []
+    for item, owner, coupon in eligible:
+        shop = shops_by_id.get(coupon.shop_id)
+        order = orders_by_id.get(item.order_id) if item.order_id else None
+        allowed = allowed_by_coupon.get(coupon.id, [])
+        branches = [
+            branches_by_id[bid]
+            for bid in sorted(set(allowed))
+            if bid in branches_by_id and branches_by_id[bid].shop_id == coupon.shop_id
+        ]
         out.append({'wallet_item_id': item.id, 'coupon_id': coupon.id,
                     'coupon_name': coupon.coupon_name, 'shop_id': coupon.shop_id,
                     'shop_name': shop.name if shop else '',
@@ -570,21 +620,36 @@ def export_redemptions(format: str = Query("json", pattern="^(json|csv)$"),
     elif revoked is False:
         q = q.filter(models.Redemption.revoked_at.is_(None))
     reds = q.order_by(models.Redemption.scanned_at.desc()).all()
+    cids = {r.coupon_id for r in reds if r.coupon_id}
+    sids = {r.shop_id for r in reds if r.shop_id}
+    uids = {r.scanned_by_vendor_id for r in reds if r.scanned_by_vendor_id}
+    coupon_names = (
+        dict(db.query(models.Coupon.id, models.Coupon.coupon_name).filter(models.Coupon.id.in_(cids)).all())
+        if cids
+        else {}
+    )
+    shop_names = (
+        dict(db.query(models.Shop.id, models.Shop.name).filter(models.Shop.id.in_(sids)).all())
+        if sids
+        else {}
+    )
+    scanner_names = (
+        dict(db.query(models.User.id, models.User.name).filter(models.User.id.in_(uids)).all())
+        if uids
+        else {}
+    )
     records = []
     for r in reds:
-        c = db.query(models.Coupon).filter(models.Coupon.id == r.coupon_id).first()
-        s = db.query(models.Shop).filter(models.Shop.id == r.shop_id).first()
         records.append({
             "redemption_id": r.id,
             "wallet_item_id": r.wallet_item_id,
-            "coupon_name": c.coupon_name if c else "",
+            "coupon_name": coupon_names.get(r.coupon_id) or "",
             "shop_id": r.shop_id,
-            "shop_name": s.name if s else "",
+            "shop_name": shop_names.get(r.shop_id) or "",
             "scanned_at": r.scanned_at.isoformat() if r.scanned_at else None,
             "revoke_until": (r.scanned_at + REVOKE_WINDOW).replace(tzinfo=timezone.utc).isoformat(),
             "scanned_by_vendor_id": r.scanned_by_vendor_id,
-            "scanned_by_name": (db.get(models.User, r.scanned_by_vendor_id).name
-                                if db.get(models.User, r.scanned_by_vendor_id) else ''),
+            "scanned_by_name": scanner_names.get(r.scanned_by_vendor_id) or "",
             "method": r.method or 'scan', "note": r.note,
             "revoked": r.revoked_at is not None,
             "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,

@@ -5,13 +5,16 @@ names recovered from the 1.2.6 APK (REVERSE.md §2 / REVERSE_SUPPLEMENT.md §4).
 This is a clean-room re-implementation: no original source or backend is
 used. Seed data are demo data, not real merchants.
 """
+import hashlib
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers, MutableHeaders
 
 from . import config
 from .database import init_db
@@ -45,6 +48,72 @@ async def api_error_handler(request, exc: ApiError):
     return JSONResponse(status_code=exc.status_code,
                         content={"detail": exc.detail, "code": exc.code})
 
+class ConditionalETagMiddleware:
+    """Zero-overhead ASGI conditional ETag (304 Not Modified) for JSON GETs."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") != "GET":
+            await self.app(scope, receive, send)
+            return
+        req_headers = Headers(scope=scope)
+        inm = req_headers.get("if-none-match", "").strip()
+        start_msg = None
+        eligible = False
+
+        async def send_wrapper(message):
+            nonlocal start_msg, eligible
+            mtype = message["type"]
+            if mtype == "http.response.start":
+                headers = Headers(raw=message.get("headers", []))
+                ctype = headers.get("content-type", "")
+                cc = headers.get("cache-control", "").lower()
+                if (
+                    message.get("status") == 200
+                    and ctype.startswith("application/json")
+                    and "no-store" not in cc
+                    and "etag" not in headers
+                ):
+                    start_msg = message
+                    eligible = True
+                    return
+                await send(message)
+                return
+            if mtype == "http.response.body" and eligible and start_msg is not None:
+                eligible = False
+                if message.get("more_body", False):
+                    await send(start_msg)
+                    await send(message)
+                    return
+                body = message.get("body", b"")
+                etag = f'W/"{hashlib.blake2b(body, digest_size=10).hexdigest()}"'
+                mut = MutableHeaders(raw=start_msg["headers"])
+                mut["ETag"] = etag
+                mut.add_vary_header("Authorization")
+                if inm and (inm == "*" or etag in [t.strip() for t in inm.split(",")]):
+                    not_mod_headers = [
+                        (k, v)
+                        for k, v in start_msg["headers"]
+                        if k.lower() not in (b"content-length", b"content-type", b"content-encoding")
+                    ]
+                    await send({
+                        "type": "http.response.start",
+                        "status": 304,
+                        "headers": not_mod_headers,
+                    })
+                    await send({"type": "http.response.body", "body": b"", "more_body": False})
+                    return
+                await send(start_msg)
+                await send(message)
+                return
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+app.add_middleware(ConditionalETagMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
@@ -52,6 +121,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 for router in (auth.router, home.router, coupons.router, wallet.router, gifts.router,
                search.router, notifications.router, vendor.router,

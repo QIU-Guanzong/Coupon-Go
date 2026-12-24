@@ -462,15 +462,15 @@ def get_contract_pdf(application_id: int,
 def list_my_applications(page: int = Query(1, ge=1),
                          user: models.User = Depends(get_current_user),
                          db: Session = Depends(get_db)):
-    from ..routers.admin import _application_out
+    from ..routers.admin import _applications_out_batch
     q = db.query(MerchantApplication).filter(
         MerchantApplication.user_id == user.id).order_by(
             MerchantApplication.created_at.desc(),
             MerchantApplication.id.desc())
-    out = _page([_application_out(db, a) for a in q.all()], page)
-    return {"current_page": out["current_page"],
-            "total_pages": out["total_pages"], "total": out["total"],
-            "applications": out["items"]}
+    paged = _page(q.all(), page)
+    return {"current_page": paged["current_page"],
+            "total_pages": paged["total_pages"], "total": paged["total"],
+            "applications": _applications_out_batch(db, paged["items"])}
 
 
 @router.get("/merchant-applications/{application_id}")

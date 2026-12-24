@@ -334,7 +334,16 @@ def _wallet_out_resolved(db: Session, w: models.WalletItem, c: models.Coupon | N
         order_wallet_status = "needs_review" if w.order_id or w.source == "purchase" else "ok"
     return {
         **wallet_item_summary(w, c, shop.name if shop else ""),
-        **wallet_gift_flags(db, w, c, shop, gift, has_history=has_history),
+        **wallet_gift_flags(
+            db,
+            w,
+            c,
+            shop,
+            gift,
+            has_history=has_history,
+            order=order,
+            order_items=order_items,
+        ),
         "quantity": (order.quantity or 1) if order and len(order_items) == 1 else 1,
         "order_quantity": (order.quantity or 1) if order else None,
         "order_paid_amount": (float(order.paid_amount) if order and order.payment_status == "paid" and order.paid_amount is not None else None),

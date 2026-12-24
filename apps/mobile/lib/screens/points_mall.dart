@@ -1323,7 +1323,14 @@ class _MallOrdersScreenState extends State<_MallOrdersScreen> {
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [
+                SkeletonBox(height: 88),
+                SizedBox(height: 10),
+                SkeletonBox(height: 88),
+              ],
+            )
           : _failed ? Center(child: TextButton(
               onPressed: _load, child: Text(t('重新載入兌換記錄', 'Reload orders'))))
           : _orders.isEmpty

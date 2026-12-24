@@ -1172,9 +1172,16 @@ class _ShopReviewsScreenState extends State<ShopReviewsScreen> {
       _error = null;
     });
     try {
-      final rating = await widget.api.shopRating(widget.shop.id);
-      final list = await widget.api.shopReviews(widget.shop.id,
-          hasImages: _hasImagesOnly, sort: _sort);
+      final pair = await Future.wait([
+        widget.api.shopRating(widget.shop.id),
+        widget.api.shopReviews(
+          widget.shop.id,
+          hasImages: _hasImagesOnly,
+          sort: _sort,
+        ),
+      ]);
+      final rating = pair[0];
+      final list = pair[1];
       if (!mounted) return;
       setState(() {
         _rating = ShopRating.fromJson(rating);
@@ -2511,11 +2518,18 @@ class _AdminScreenState extends State<AdminScreen>
 
   Future<void> _load() async {
     try {
-      final d = await widget.api.adminDashboard();
-      final a = await widget.api.adminApplications();
-      final s = await widget.api.adminShops();
-      final c = await widget.api.adminCoupons();
-      final r = await widget.api.adminRedemptions();
+      final res = await Future.wait([
+        widget.api.adminDashboard(),
+        widget.api.adminApplications(),
+        widget.api.adminShops(),
+        widget.api.adminCoupons(),
+        widget.api.adminRedemptions(),
+      ]);
+      final d = res[0];
+      final a = res[1];
+      final s = res[2];
+      final c = res[3];
+      final r = res[4];
       if (!mounted) return;
       setState(() {
         _dashboard = d;

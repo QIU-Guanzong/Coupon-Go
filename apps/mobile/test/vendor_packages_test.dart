@@ -551,4 +551,66 @@ void main() {
     expect(find.byKey(const ValueKey('pkg-sim-batch-summary')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test('smart HK package cover matcher routes dining and lifestyle categories', () {
+    expect(
+      recommendHkPackageCover('雙人炭火和牛燒肉盛宴', 'A4和牛 ×1\n厚切牛舌 ×1').id,
+      'bbq',
+    );
+    expect(
+      recommendHkPackageCover('四川麻辣雞煲火鍋四人餐', '手切肥牛 ×2').id,
+      'hotpot',
+    );
+    expect(
+      recommendHkPackageCover('泰式古法熱石水療按摩', '肩頸舒緩 90 分鐘 ×1').id,
+      'spa',
+    );
+    expect(
+      recommendHkPackageCover('器械普拉提雙人體驗課', 'Reformer 私教 ×2').id,
+      'studio',
+    );
+  });
+
+  testWidgets('smart cover matcher sets builtin cover and previews HK POP flash-deal poster', (tester) async {
+    final api = MerchantPackageApi();
+    await tester.pumpWidget(app(VendorPackagesScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('建立套餐'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '雙人炭火和牛燒肉餐');
+    await tester.enterText(fields.at(1), 'A4和牛盛合 ×1\n牛舌芯 ×1');
+    await tester.enterText(fields.at(2), '688');
+    await tester.enterText(fields.at(3), '498');
+    await tester.enterText(fields.at(4), '25');
+    await tester.pumpAndSettle();
+
+    final autoCover = find.byKey(const ValueKey('vendor-package-cover-auto'));
+    await tester.ensureVisible(autoCover);
+    await tester.tap(autoCover);
+    await tester.pumpAndSettle();
+
+    final promoBtn = find.byKey(const ValueKey('vendor-package-promo-copy'));
+    await tester.ensureVisible(promoBtn);
+    await tester.tap(promoBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vendor-package-pop-poster')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('vendor-package-pop-poster')),
+        matching: find.textContaining('激慳 28%'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('關閉'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('儲存套餐'));
+    await tester.tap(find.text('儲存套餐'));
+    await tester.pumpAndSettle();
+
+    expect(api.lastBody?['images'], ['assets/images/mvp-offer-barbecue-platter.jpg']);
+    expect(tester.takeException(), isNull);
+  });
 }

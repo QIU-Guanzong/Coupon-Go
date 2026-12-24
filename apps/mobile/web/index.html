@@ -18,17 +18,18 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="查找優惠券、管理 Q Wallet，或進入商家服務核銷優惠券。">
+  <meta name="description" content="香港本地餐飲、團購套餐及生活優惠通行證 — 查找優惠券、管理 Q Wallet，或進入商家工作台核銷。">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#CE2E39">
+  <meta name="theme-color" content="#C82832">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Coupon GO!">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <!-- Crisp vector SVG favicon + high-contrast supersampled PNG fallback -->
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png"/>
 
   <link rel="preload" href="flutter_bootstrap.js" as="script" fetchpriority="high">
   <script>
@@ -67,7 +68,7 @@
       margin: 0;
       padding: 0;
       overflow-x: clip;
-      background: #fdf7f5;
+      background: #FAF7F2;
     }
     #launch {
       position: fixed;
@@ -75,8 +76,8 @@
       display: grid;
       place-items: center;
       margin: 0;
-      background: radial-gradient(circle at 50% 38%, #fffdfb 0%, #fdf7f5 62%, #f7ebe8 100%);
-      color: #c8232c;
+      background: radial-gradient(circle at 50% 38%, #FFFDF9 0%, #FAF7F2 62%, #F3ECE3 100%);
+      color: #C82832;
       text-align: center;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans HK", sans-serif;
       z-index: 9999;
@@ -96,8 +97,8 @@
       padding: 28px 34px 24px;
       min-width: 268px;
       max-width: calc(100vw - 32px);
-      background: rgba(255, 255, 255, 0.94);
-      border: 1px solid #ede2df;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid #EAE2D7;
       border-radius: 24px;
       box-shadow: 0 18px 42px rgba(179, 27, 27, 0.08), 0 4px 12px rgba(26, 26, 26, 0.04);
     }
@@ -109,8 +110,8 @@
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: #f9efec;
-      border: 1px solid #ede2df;
+      background: #F6F0E7;
+      border: 1px solid #EAE2D7;
     }
     .launch-card::before {
       left: -8px;
@@ -142,28 +143,46 @@
       width: 74px;
       height: 74px;
       border-radius: 50%;
-      background: #ffffff;
-      border: 1.5px solid rgba(247, 212, 122, 0.9);
-      box-shadow: 0 10px 26px rgba(179, 27, 27, 0.14);
+      background: linear-gradient(145deg, #D9303A 0%, #9E1820 100%);
+      border: 2px solid rgba(247, 212, 122, 0.92);
+      box-shadow: 0 10px 26px rgba(179, 27, 27, 0.16);
       display: grid;
       place-items: center;
       animation: cg-float 2.2s ease-in-out infinite;
     }
-    .launch-avatar-wrap img {
-      width: 50px;
-      height: 50px;
-      object-fit: contain;
+    .launch-seal {
+      width: 48px;
+      height: 48px;
+      display: block;
+    }
+    .launch-brand-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     .launch-title {
-      font: italic 800 30px/1.15 system-ui, sans-serif;
-      letter-spacing: -0.6px;
-      color: #c8232c;
+      font: italic 800 29px/1.15 system-ui, -apple-system, sans-serif;
+      letter-spacing: -0.5px;
+      color: #1F1A17;
+    }
+    .launch-title-go {
+      color: #C82832;
+    }
+    .launch-hk-pill {
+      font: 800 10px/1 system-ui, -apple-system, sans-serif;
+      letter-spacing: 0.5px;
+      color: #9E1820;
+      background: #FFF3D1;
+      border: 1px solid #E8C266;
+      border-radius: 6px;
+      padding: 3.5px 6px;
+      transform: translateY(-1px);
     }
     .launch-bar {
       width: 168px;
       height: 3.5px;
       border-radius: 999px;
-      background: rgba(200, 35, 44, 0.12);
+      background: rgba(200, 40, 50, 0.12);
       overflow: hidden;
       position: relative;
     }
@@ -173,19 +192,19 @@
       inset: 0 auto 0 0;
       width: 46%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #b31b1b, #e24034, #f2b749);
+      background: linear-gradient(90deg, #B31B1B, #E24034, #F2B749);
       animation: cg-slide 1.25s cubic-bezier(0.2, 0, 0, 1) infinite;
     }
     .launch-sub {
       font-size: 13px;
       font-weight: 600;
-      color: #5d4a48;
+      color: #5D4A48;
       letter-spacing: 0.3px;
     }
     .launch-tagline {
       font-size: 11px;
       font-weight: 500;
-      color: #8b7471;
+      color: #8B7471;
       margin-top: -8px;
     }
     .launch-steps {
@@ -194,7 +213,7 @@
       gap: 6px;
       margin-top: 2px;
       padding-top: 10px;
-      border-top: 1px dashed #eadbd8;
+      border-top: 1px dashed #E6DDD2;
       width: 100%;
       justify-content: center;
     }
@@ -203,20 +222,20 @@
       font-weight: 600;
       padding: 3px 9px;
       border-radius: 999px;
-      color: #8d7674;
-      background: #faf5f4;
-      border: 1px solid #f0e4e1;
+      color: #8D7674;
+      background: #FAF6F0;
+      border: 1px solid #EDE3D8;
       transition: background-color 180ms ease-out, color 180ms ease-out, border-color 180ms ease-out;
     }
     .launch-step.is-active {
-      color: #b31b1b;
-      background: #ffecea;
-      border-color: #f3c4be;
+      color: #B31B1B;
+      background: #FFECEA;
+      border-color: #F3C4BE;
     }
     .launch-step.is-done {
       color: #176836;
-      background: #e5f4e9;
-      border-color: #c2e5cf;
+      background: #E5F4E9;
+      border-color: #C2E5CF;
     }
     #launch small, #launch a {
       font: 14px/1.6 system-ui, sans-serif;
@@ -263,19 +282,33 @@
         <svg class="launch-ring" viewBox="0 0 96 96" role="progressbar" aria-label="正在載入香港本地優惠">
           <defs>
             <linearGradient id="cg-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#CE2E39"/>
+              <stop offset="0%" stop-color="#C82832"/>
               <stop offset="55%" stop-color="#E85A24"/>
               <stop offset="100%" stop-color="#F2B749"/>
             </linearGradient>
           </defs>
-          <circle cx="48" cy="48" r="44" fill="none" stroke="rgba(206, 46, 57, 0.14)" stroke-width="3.5"/>
+          <circle cx="48" cy="48" r="44" fill="none" stroke="rgba(200, 40, 50, 0.14)" stroke-width="3.5"/>
           <circle class="launch-arc" cx="48" cy="48" r="44" fill="none" stroke="url(#cg-ring-grad)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="195 280"/>
         </svg>
-        <div class="launch-avatar-wrap">
-          <img src="assets/assets/images/img_logo_cropped.png" alt="Coupon GO!">
+        <!-- Zero-HTTP-request inline vector ticket-cat seal (0ms first paint, zero contention with Wasm/JS bootstrap) -->
+        <div class="launch-avatar-wrap" aria-hidden="true">
+          <svg class="launch-seal" viewBox="0 0 64 64">
+            <path d="M16 17 L20.5 8.5 L27.5 15 Z" fill="#F7D47A"/>
+            <path d="M48 17 L43.5 8.5 L36.5 15 Z" fill="#F7D47A"/>
+            <path d="M9 19 a4 4 0 0 1 4 -4 h38 a4 4 0 0 1 4 4 v8.5 a4.5 4.5 0 0 0 0 9 v8.5 a4 4 0 0 1 -4 4 h-38 a4 4 0 0 1 -4 -4 v-8.5 a4.5 4.5 0 0 0 0 -9 Z"
+                  fill="#FFFDF9" stroke="#F7D47A" stroke-width="1.8"/>
+            <line x1="43.5" y1="18.5" x2="43.5" y2="45.5" stroke="#E5C57B" stroke-width="1.6" stroke-dasharray="2.6 2.6" stroke-linecap="round"/>
+            <path d="M26 22 C20.4 22 16.3 26.3 16.3 32 C16.3 37.5 20.1 41.6 25.5 41.6 C27.6 41.6 29.5 41 31.1 39.9 L33.8 42.3 L36.9 39.3 L34.4 37 C35.5 35.4 36.1 33.4 36.1 31.2 C36.1 25.9 31.9 22 26 22 Z M26.1 26.8 C29.2 26.8 31.1 28.9 31.1 31.7 C31.1 32.9 30.7 34 30.1 34.8 L27.9 32.9 L25.1 35.7 L27.2 37.5 C26.7 37.6 26.3 37.7 25.8 37.7 C22.7 37.7 21.2 35.3 21.2 32 C21.2 28.8 23.1 26.8 26.1 26.8 Z"
+                  fill="#C82832"/>
+            <path d="M47.2 23.2 H51.2 L50.2 35.2 H47.1 Z" fill="#D9303A"/>
+            <circle cx="48.7" cy="39.6" r="2.2" fill="#E2A832"/>
+          </svg>
         </div>
       </div>
-      <div class="launch-title">Coupon GO!</div>
+      <div class="launch-brand-row">
+        <div class="launch-title">COUPON <span class="launch-title-go">GO!</span></div>
+        <span class="launch-hk-pill">HK</span>
+      </div>
       <div class="launch-tagline">香港本地飲食及生活優惠通行證</div>
       <div class="launch-bar" aria-hidden="true"></div>
       <div class="launch-sub" id="launch-sub">正在連線香港商圈優惠…</div>

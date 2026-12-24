@@ -3,10 +3,28 @@
 Paths follow docs/FEATURE_RESEARCH_20261116.md §12 (套餐）.
 """
 from datetime import datetime
+import re
 from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .timeutil import naive_utc
+
+_BUILTIN_PACKAGE_IMAGE_RE = re.compile(r"^assets/images/mvp-[a-z0-9-]+\.jpg$")
+
+
+def _validate_catalog_images(value: Optional[List[str]]) -> Optional[List[str]]:
+    if value is None:
+        return None
+    if len(value) > 6:
+        raise ValueError("套餐封面最多可選 6 張")
+    cleaned: List[str] = []
+    for item in value:
+        path = (item or "").strip()
+        if not _BUILTIN_PACKAGE_IMAGE_RE.fullmatch(path):
+            raise ValueError("套餐封面僅支援內建認證圖庫素材")
+        if path not in cleaned:
+            cleaned.append(path)
+    return cleaned
 
 
 class PackageItemIn(BaseModel):
@@ -53,11 +71,17 @@ class PackageUpdateIn(BaseModel):
     usage_rules: Optional[UsageRulesIn] = None
     stock_total: Optional[int] = Field(default=None, ge=0)
     refund_policy: Optional[str] = None
+    images: Optional[List[str]] = None
 
     @field_validator('valid_from', 'valid_to')
     @classmethod
     def _utc_dates(cls, value):
         return naive_utc(value)
+
+    @field_validator('images')
+    @classmethod
+    def _safe_images(cls, value):
+        return _validate_catalog_images(value)
 
 
 class PackageCreateIn(BaseModel):
@@ -75,11 +99,17 @@ class PackageCreateIn(BaseModel):
     usage_rules: UsageRulesIn = UsageRulesIn()
     stock_total: int = Field(default=0, ge=0)
     refund_policy: str = "anytime"  # anytime | expiry_only | non_refundable
+    images: Optional[List[str]] = None
 
     @field_validator('valid_from', 'valid_to')
     @classmethod
     def _utc_dates(cls, value):
         return naive_utc(value)
+
+    @field_validator('images')
+    @classmethod
+    def _safe_images(cls, value):
+        return _validate_catalog_images(value)
 
 
 class PackageOut(BaseModel):

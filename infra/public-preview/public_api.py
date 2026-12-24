@@ -12,13 +12,14 @@ from threading import BoundedSemaphore
 from pydantic import ValidationError
 from sqlalchemy import event
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.database import engine, SessionLocal
 from app.main import app as backend
 from app.models_bargain import BargainCampaign
-from app.routers.bargain import campaign_out
+from app.routers.bargain import campaigns_out_batch
 from app.routers.home import app_config
 from app.routers.qbot import Question, local_request
 
@@ -27,6 +28,8 @@ from app.routers.qbot import Question, local_request
 @event.listens_for(engine, "connect")
 def _read_only(connection, _record):
     if engine.dialect.name == "sqlite":
+        connection.execute("PRAGMA temp_store=MEMORY")
+        connection.execute("PRAGMA cache_size=-16000")
         connection.execute("PRAGMA query_only=ON")
 
 
@@ -168,12 +171,11 @@ def _campaigns(status):
         q = db.query(BargainCampaign).order_by(BargainCampaign.id)
         if status:
             q = q.filter(BargainCampaign.status == status)
-        rows = []
-        for campaign in q.all():
-            item = campaign_out(db, campaign)
+        campaigns = q.all()
+        rows = campaigns_out_batch(db, campaigns)
+        for campaign, item in zip(campaigns, rows, strict=True):
             if campaign.status == "active" and campaign.expires_at and campaign.expires_at < now:
                 item["status"] = "expired"
-            rows.append(item)
         return {"campaigns": rows}
 
 
@@ -220,4 +222,4 @@ class PreviewGateway:
         await backend(scope, receive, send)
 
 
-app = PreviewGateway()
+app = GZipMiddleware(PreviewGateway(), minimum_size=500)

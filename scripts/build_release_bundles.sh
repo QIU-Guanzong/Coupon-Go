@@ -86,7 +86,7 @@ FLUTTER_EXE="$(resolve_flutter)"
 REV="$(git -C "${SOURCE_DIR}" rev-parse HEAD)"
 SHORT_REV="$(git -C "${SOURCE_DIR}" rev-parse --short=7 HEAD)"
 DIRTY_SUFFIX=""
-if [[ -n "$(git -C "${SOURCE_DIR}" status --porcelain --untracked-files=no)" ]]; then
+if [[ -n "$(git -C "${SOURCE_DIR}" status --porcelain --untracked-files=no -- . ':!apps/mobile/ios/Flutter')" ]]; then
   DIRTY_SUFFIX="-local"
 fi
 

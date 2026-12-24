@@ -1,23 +1,31 @@
 {
-  "name": "Coupon GO!",
-  "short_name": "Coupon GO!",
-  "start_url": ".",
-  "display": "standalone",
-  "background_color": "#F5F5F6",
-  "theme_color": "#CE2E39",
-  "description": "香港優惠券與 Q Wallet",
-  "orientation": "any",
-  "prefer_related_applications": false,
-  "icons": [
-    {
-      "src": "icons/Icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "icons/Icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
-  ]
+    "name": "Coupon GO!",
+    "short_name": "Coupon GO!",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#FAF7F2",
+    "theme_color": "#C82832",
+    "description": "香港本地餐飲、團購套餐及生活優惠通行證",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "favicon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any"
+        },
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ]
 }

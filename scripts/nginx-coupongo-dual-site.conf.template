@@ -41,6 +41,21 @@ server {
     ssl_certificate     /etc/letsencrypt/live/gavin.astock.top/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/gavin.astock.top/privkey.pem;
 
+    # 动态 GZip 压缩：覆盖反代 API JSON、JS/Wasm 与矢量 SVG 资源
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 512;
+    gzip_types
+        application/json
+        text/plain
+        text/css
+        application/javascript
+        text/javascript
+        application/wasm
+        image/svg+xml;
+
     # 基础安全响应头
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
@@ -111,6 +126,12 @@ server {
             add_header Cache-Control "no-cache" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
+        location = /coupongo/favicon.svg {
+            types { image/svg+xml svg; }
+            default_type image/svg+xml;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
 
         # 显式锁定 Wasm 与 ES Module MIME 类型，保障 WebAssembly.compileStreaming 与 nosniff 零回退
         location ~ ^/coupongo/(.+\.wasm)$ {
@@ -126,6 +147,13 @@ server {
             alias /var/www/coupongo/preview-web/$1;
             types { text/javascript mjs; }
             default_type text/javascript;
+            gzip_static on;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location ~ ^/coupongo/((?:canvaskit|skwasm|assets|icons)/.+)$ {
+            alias /var/www/coupongo/preview-web/$1;
             gzip_static on;
             gzip_vary on;
             add_header Cache-Control "public, max-age=86400" always;
@@ -202,6 +230,13 @@ server {
             add_header Permissions-Policy "camera=(self)" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
+        location = /coupongo-trial/favicon.svg {
+            types { image/svg+xml svg; }
+            default_type image/svg+xml;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
 
         location ~ ^/coupongo-trial/(.+\.wasm)$ {
             alias /var/www/coupongo/trial-web/$1;
@@ -217,6 +252,14 @@ server {
             alias /var/www/coupongo/trial-web/$1;
             types { text/javascript mjs; }
             default_type text/javascript;
+            gzip_static on;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header Permissions-Policy "camera=(self)" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+        location ~ ^/coupongo-trial/((?:canvaskit|skwasm|assets|icons)/.+)$ {
+            alias /var/www/coupongo/trial-web/$1;
             gzip_static on;
             gzip_vary on;
             add_header Cache-Control "public, max-age=86400" always;

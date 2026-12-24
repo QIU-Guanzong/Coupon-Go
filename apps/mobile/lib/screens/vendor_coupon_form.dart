@@ -1509,6 +1509,198 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
+                        const SizedBox(height: CgTheme.space8),
+                        OutlinedButton.icon(
+                          key: const ValueKey('vendor-coupon-pop-poster-btn'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF8A5600),
+                            side: const BorderSide(color: Color(0xFFE5D4B3)),
+                            backgroundColor: const Color(0xFFFFFBF4),
+                          ),
+                          onPressed: _controlsLocked
+                              ? null
+                              : () async {
+                                  final store = _shops
+                                          ?.where((s) => s['id'] == _shopId)
+                                          .map((s) => '${s['name'] ?? ''}')
+                                          .firstOrNull ??
+                                      (widget.editCoupon?['shop_name']
+                                          as String?) ??
+                                      '精選商戶';
+                                  final title = _name.text.trim().isEmpty
+                                      ? '限時堂食優惠券'
+                                      : _name.text.trim();
+                                  final minVal = _parseAmount(_minSpend) ?? 0;
+                                  final stockVal =
+                                      int.tryParse(_total.text.trim()) ?? 0;
+                                  final badge = switch (_type) {
+                                    'Cash' => () {
+                                        final amt =
+                                            _parseAmount(_cash, positive: true);
+                                        return amt != null
+                                            ? '立減 ${formatHkd(amt)}'
+                                            : '現金立減';
+                                      }(),
+                                    'Discount' => () {
+                                        final pct = double.tryParse(
+                                            _percentage.text.trim());
+                                        if (pct == null ||
+                                            pct <= 0 ||
+                                            pct > 100) {
+                                          return '限時折扣';
+                                        }
+                                        final fold = pct % 10 == 0
+                                            ? '${(pct / 10).round()}'
+                                            : (pct / 10).toStringAsFixed(1);
+                                        return '$fold 折快閃';
+                                      }(),
+                                    'Gift' => _gift.text.trim().isEmpty
+                                        ? '免費贈禮'
+                                        : '送 ${_gift.text.trim()}',
+                                    _ => () {
+                                        final p = _parseSalePrice();
+                                        return p != null
+                                            ? '特惠 ${formatHkd(p)}'
+                                            : '超值搶購';
+                                      }(),
+                                  };
+                                  await showDialog<void>(
+                                    context: context,
+                                    builder: (dialog) => AlertDialog(
+                                      key: const ValueKey(
+                                          'vendor-coupon-pop-poster-dialog'),
+                                      title: Text(
+                                        dialog.tr('港式街招 POP 快閃海報預覽',
+                                            'HK POP Flash-Deal Poster'),
+                                        style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                      content: ConstrainedBox(
+                                        constraints:
+                                            const BoxConstraints(maxWidth: 420),
+                                        child: Container(
+                                          key: const ValueKey(
+                                              'vendor-coupon-pop-poster'),
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            gradient: const LinearGradient(
+                                              colors: [
+                                                Color(0xFFB71C1C),
+                                                Color(0xFFD84315),
+                                              ],
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color: const Color(0xFFFFD54F),
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 3),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFFFFD54F),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                    ),
+                                                    child: Text(
+                                                      dialog.tr(
+                                                          'COUPON GO! 街坊著數',
+                                                          'HK FLASH OFFER'),
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFF5D1010),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      store,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 10),
+                                              Text(
+                                                badge,
+                                                style: const TextStyle(
+                                                  fontSize: 22,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFFFFEE58),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                title,
+                                                style: const TextStyle(
+                                                  fontSize: 14.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                dialog.tr(
+                                                  '${minVal > 0 ? '滿 ${formatHkd(minVal)} 可用' : '免最低消費門檻'}'
+                                                  '${stockVal > 0 ? ' · 限發 $stockVal 張' : ''} · 到店出示 QR 即減',
+                                                  '${minVal > 0 ? 'Min. ${formatHkd(minVal)}' : 'No min spend'} · QR instant redeem',
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFFFFF8E1),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.of(dialog).pop(),
+                                          child: Text(
+                                              dialog.tr('關閉預覽', 'Close')),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.photo_filter_outlined, size: 18),
+                          label: Text(
+                            context.tr('預覽港式街招 POP 快閃海報',
+                                'Preview HK POP flash-deal poster'),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
                         const SizedBox(height: CgTheme.space12),
                         ListTile(
                           contentPadding: EdgeInsets.zero,

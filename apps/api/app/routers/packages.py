@@ -379,13 +379,29 @@ def _claim_unused_voucher(db, order, *, expired=False):
              .order_by(models.WalletItem.id).with_for_update().populate_existing().all())
     if not wallet_order_consistent(order, items):
         raise HTTPException(409, "訂單數量與券數不符，請聯絡客服核對")
+    item_ids = [i.id for i in items]
+    gifts = (
+        db.query(models.CouponGift)
+        .filter(models.CouponGift.sender_wallet_item_id.in_(item_ids))
+        .with_for_update()
+        .populate_existing()
+        .all()
+        if item_ids
+        else []
+    )
+    if any(g.recipient_wallet_item_id is not None for g in gifts):
+        raise HTTPException(400, "訂單含已轉贈好友的套餐券，不可退款")
     active = (db.query(models.Redemption.id).filter(
-        models.Redemption.wallet_item_id.in_([i.id for i in items]),
+        models.Redemption.wallet_item_id.in_(item_ids),
         models.Redemption.revoked_at.is_(None)).first())
     if (not items or active or any(i.used_at is not None or
             i.status not in ((1, 3) if expired else (1,)) or
             i.refund_hold_previous_status is not None for i in items)):
         raise HTTPException(400, "套餐券已使用或已失效，不可退款")
+    now = _now()
+    for g in gifts:
+        if g.cancelled_at is None:
+            g.cancelled_at = now
     for item in items:
         item.refund_hold_previous_status = item.status
         item.status, item.code, item.qr_expires_at = 3, "", None
@@ -499,6 +515,10 @@ def _settle_expired(db, order_id):
     if db.query(models.Redemption.id).filter(
             models.Redemption.wallet_item_id.in_([i.id for i in items]),
             models.Redemption.revoked_at.is_(None)).first():
+        return None
+    if db.query(models.CouponGift.sender_wallet_item_id).filter(
+            models.CouponGift.sender_wallet_item_id.in_([i.id for i in items]),
+            models.CouponGift.recipient_wallet_item_id.isnot(None)).first():
         return None
     if order.refund_status == "rejected":
         last = db.query(Refund).filter_by(order_id=order_id).order_by(Refund.id.desc()).first()
@@ -682,11 +702,13 @@ def store_package(db: Session, shop: models.Shop, body: sp.PackageCreateIn):
     db.add(pkg)
     db.flush()
     # Coupon template for the package voucher (kind='package').
+    lead_image = body.images[0] if body.images else ""
     coupon = models.Coupon(
         shop_id=body.shop_id, vendor_id=shop.vendor_id,
         coupon_type="Price", coupon_name=body.name,
         discount_price=body.package_price,
         regular_price=body.original_price,
+        image=lead_image,
         valid_from=body.valid_from, valid_to=body.valid_to,
         total=body.stock_total, remaining=body.stock_total,
         status=status,
@@ -828,7 +850,8 @@ def edit_package(package_id: int, body: sp.PackageUpdateIn,
             pkg.status = listing.live_status(pkg.valid_from, pkg.valid_to, pkg.stock_left)
     elif pkg.status == "rejected":
         pkg.status = "draft"
-    sync_edited_package_template(db, pkg)
+    lead_image = (body.images[0] if body.images else "") if body.images is not None else None
+    sync_edited_package_template(db, pkg, image=lead_image)
     db.commit()
     db.refresh(pkg)
     return {"message": "已儲存，內容將重新提交審核。" if pkg.status == "pending_review" else "已儲存。",
@@ -1331,6 +1354,10 @@ def _refund_order_checked(db: Session, order: Order, reason: str) -> dict:
         raise HTTPException(status_code=400, detail=f"找不到此訂單的{voucher}")
     if not wallet_order_consistent(order, items):
         raise HTTPException(409, "訂單數量與券數不符，請聯絡客服核對")
+    if db.query(models.CouponGift.sender_wallet_item_id).filter(
+            models.CouponGift.sender_wallet_item_id.in_([i.id for i in items]),
+            models.CouponGift.recipient_wallet_item_id.isnot(None)).first():
+        raise HTTPException(status_code=400, detail="訂單含已轉贈好友的套餐券，不可退款")
     for item in items:
         if item.status != 1 or item.used_at is not None:
             raise HTTPException(status_code=400, detail="訂單含已使用或失效的券，不可整單退款")
@@ -1511,10 +1538,16 @@ def list_late_payment_refunds(
     if status:
         query = query.filter_by(status=status)
     entries = query.order_by(LatePaymentRefund.id.desc()).limit(100).all()
+    payment_ids = {e.payment_id for e in entries if e.payment_id}
+    gateway_refs = (
+        dict(db.query(Payment.id, Payment.gateway_ref).filter(Payment.id.in_(payment_ids)).all())
+        if payment_ids
+        else {}
+    )
     return {"items": [{"id": e.id, "order_id": e.order_id, "payment_id": e.payment_id,
                         "amount": float(e.amount), "currency": e.currency,
                         "status": e.status, "last_error": e.last_error,
-                        "payment_gateway_ref": getattr(db.get(Payment, e.payment_id), "gateway_ref", None),
+                        "payment_gateway_ref": gateway_refs.get(e.payment_id),
                         "refund_gateway_ref": e.gateway_ref,
                         "created_at": e.created_at} for e in entries]}
 

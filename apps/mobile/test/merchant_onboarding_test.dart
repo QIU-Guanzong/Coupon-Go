@@ -206,5 +206,52 @@ void main() {
       expect(api.syncCalls, 1);
       expect(find.text('已完成收款設定，正式收款尚未開通。'), findsOneWidget);
     });
+
+    test('零算力 BD 名片解析器精準提取香港商戶五要素與商圈', () {
+      final draft = parseHkMerchantCardText(
+        '【深水埗劉森記竹昇麵】聯絡人：劉師傅；電話：+852 9345 6789；地址：深水埗桂林街48號地下；商業登記：65432198',
+      );
+      expect(draft.shopName, '深水埗劉森記竹昇麵');
+      expect(draft.contactName, '劉師傅');
+      expect(draft.phone, '93456789');
+      expect(draft.address, '深水埗桂林街48號地下');
+      expect(draft.brNumber, '65432198');
+      expect(draft.detectedDistrict, '深水埗');
+      expect(isValidHkPhoneInput('+852 9345-6789'), isTrue);
+      expect(isValidHkPhoneInput('12345'), isFalse);
+    });
+
+    testWidgets('3分鐘極速建店名片解析器一鍵填表並更新入駐預審就緒度', (tester) async {
+      final api = OnboardingApi();
+      await tester.pumpWidget(
+        MaterialApp(home: MerchantOnboardingScreen(api: api)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('onboarding-readiness-card')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('onboarding-bd-parser-toggle')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('onboarding-bd-parser-input')),
+        '店名：觀塘呼吸空間普拉提｜負責人：陳小姐｜Tel: 6123-4567｜地址：觀塘成業街7號寧晉中心18樓B室｜BR: 38291047',
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('onboarding-bd-parser-apply')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('onboarding-bd-parser-apply')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('識別商圈：觀塘'), findsWidgets);
+      await tester.ensureVisible(find.text('提交申請'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('提交申請'));
+      await tester.pumpAndSettle();
+
+      expect(api.submission?['shop_name'], '觀塘呼吸空間普拉提');
+      expect(api.submission?['contact_name'], '陳小姐');
+      expect(api.submission?['phone'], '61234567');
+      expect(api.submission?['address'], '觀塘成業街7號寧晉中心18樓B室');
+      expect(api.submission?['br_number'], '38291047');
+    });
   }, skip: const bool.fromEnvironment('PUBLIC_TRIAL'));
 }

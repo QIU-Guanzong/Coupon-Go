@@ -9,6 +9,198 @@ import '../widgets/merchant_layout.dart';
 
 const _trialMode = bool.fromEnvironment('PUBLIC_TRIAL');
 
+const _kHkDistrictKeywords = <String>[
+  '中環',
+  '上環',
+  '西環',
+  '堅尼地城',
+  '西營盤',
+  '灣仔',
+  '銅鑼灣',
+  '天后',
+  '北角',
+  '鰂魚涌',
+  '太古',
+  '柴灣',
+  '香港仔',
+  '尖沙咀',
+  '佐敦',
+  '油麻地',
+  '旺角',
+  '太子',
+  '深水埗',
+  '長沙灣',
+  '荔枝角',
+  '紅磡',
+  '土瓜灣',
+  '九龍城',
+  '黃大仙',
+  '九龍灣',
+  '觀塘',
+  '沙田',
+  '大圍',
+  '馬鞍山',
+  '大埔',
+  '粉嶺',
+  '上水',
+  '荃灣',
+  '葵芳',
+  '青衣',
+  '屯門',
+  '元朗',
+  '天水圍',
+  '將軍澳',
+  '東涌',
+];
+
+class HkMerchantCardDraft {
+  const HkMerchantCardDraft({
+    this.shopName = '',
+    this.contactName = '',
+    this.phone = '',
+    this.address = '',
+    this.brNumber = '',
+    this.detectedDistrict = '',
+  });
+
+  final String shopName;
+  final String contactName;
+  final String phone;
+  final String address;
+  final String brNumber;
+  final String detectedDistrict;
+}
+
+String detectHkDistrictFromText(String raw) {
+  for (final kw in _kHkDistrictKeywords) {
+    if (raw.contains(kw)) return kw;
+  }
+  return '';
+}
+
+bool isValidHkPhoneInput(String raw) {
+  var digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.startsWith('852') && digits.length == 11) {
+    digits = digits.substring(3);
+  }
+  return RegExp(r'^[2-9]\d{7}$').hasMatch(digits);
+}
+
+HkMerchantCardDraft parseHkMerchantCardText(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return const HkMerchantCardDraft();
+
+  String shopName = '';
+  String contactName = '';
+  String phone = '';
+  String address = '';
+  String brNumber = '';
+
+  final bracketShop =
+      RegExp(r'[【《\[]([^】》\]]{2,40})[】》\]]').firstMatch(text);
+  final labeledShop = RegExp(
+    r'(?:店名|商戶(?:名稱)?|店舖(?:名稱)?|品牌|餐廳|Shop(?:\s*Name)?)\s*[:：]\s*([^\n；;|｜]+)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (labeledShop != null) {
+    shopName = labeledShop.group(1)!.trim();
+  } else if (bracketShop != null) {
+    shopName = bracketShop.group(1)!.trim();
+  }
+
+  final brMatch = RegExp(
+    r'(?:商業登記(?:證|號碼)?|商登|BR(?:\s*No\.?|\s*Number)?)\s*[:：#]?\s*(\d{4}[\s-]?\d{4})(?:[\s-]?\d{3})?',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (brMatch != null) {
+    brNumber = brMatch.group(1)!.replaceAll(RegExp(r'\D'), '');
+  }
+
+  final phoneMatches =
+      RegExp(r'(?:\+?852[\s-]*)?([2-9]\d{3}[\s-]?\d{4})').allMatches(text);
+  for (final m in phoneMatches) {
+    final candidate = m.group(1)!.replaceAll(RegExp(r'\D'), '');
+    if (candidate != brNumber) {
+      phone = candidate;
+      break;
+    }
+  }
+
+  final labeledContact = RegExp(
+    r'(?:聯絡人|負責人|東主|店長|主理人|經理|Contact)\s*[:：]\s*([^\n，,；;|｜(（0-9]{2,20})',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (labeledContact != null) {
+    contactName = labeledContact.group(1)!.trim();
+  } else {
+    final honorific = RegExp(
+      r'([\u4e00-\u9fff]{1,3}(?:先生|小姐|女士|師傅|老闆|店長|經理))',
+    ).firstMatch(text);
+    if (honorific != null) {
+      contactName = honorific.group(1)!.trim();
+    }
+  }
+
+  final labeledAddr = RegExp(
+    r'(?:地址|舖址|門市(?:地址)?|Address)\s*[:：]\s*([^\n；;|｜]+)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (labeledAddr != null) {
+    address = labeledAddr.group(1)!.trim();
+  }
+
+  final segments = text
+      .split(RegExp(r'[\n；;|｜]+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  if (address.isEmpty) {
+    for (final seg in segments) {
+      if (RegExp(r'(?:商業登記|商登|\bBR\b|聯絡人|負責人|電話|Tel|WhatsApp)',
+              caseSensitive: false)
+          .hasMatch(seg)) {
+        continue;
+      }
+      if (RegExp(r'(?:道|街|路|坊|里|廣場|中心|大廈|商場|號舖|地下|樓|室)').hasMatch(seg) &&
+          (detectHkDistrictFromText(seg).isNotEmpty ||
+              RegExp(r'\d+\s*號').hasMatch(seg))) {
+        address = seg.replaceFirst(RegExp(r'^地址[:：\s]*'), '').trim();
+        break;
+      }
+    }
+  }
+
+  if (shopName.isEmpty && segments.isNotEmpty) {
+    for (final seg in segments) {
+      if (seg == address) continue;
+      if (RegExp(
+              r'^(?:聯絡人|負責人|電話|Tel|WhatsApp|地址|舖址|商業登記|商登|BR)',
+              caseSensitive: false)
+          .hasMatch(seg)) {
+        continue;
+      }
+      final cleaned = seg
+          .replaceAll(RegExp(r'(?:\+?852[\s-]*)?[2-9]\d{3}[\s-]?\d{4}'), '')
+          .replaceAll(RegExp(r'[,，/／\-\s]+$'), '')
+          .trim();
+      if (cleaned.length >= 2 && cleaned.length <= 36) {
+        shopName = cleaned;
+        break;
+      }
+    }
+  }
+
+  return HkMerchantCardDraft(
+    shopName: shopName,
+    contactName: contactName,
+    phone: phone,
+    address: address,
+    brNumber: brNumber,
+    detectedDistrict: detectHkDistrictFromText('$address $shopName $text'),
+  );
+}
+
 /// Applicant journey backed by the merchant-onboarding API.
 class MerchantOnboardingScreen extends StatelessWidget {
   const MerchantOnboardingScreen({
@@ -215,12 +407,14 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
   final _phone = TextEditingController();
   final _address = TextEditingController();
   final _brNumber = TextEditingController();
+  final _bdRawInput = TextEditingController();
   final Map<String, Map<String, dynamic>> _files = {};
   Map<String, dynamic>? _application;
   Map<String, dynamic>? _contract;
   bool _loading = true;
   bool _busy = false;
   bool _showForm = false;
+  bool _showBdParser = false;
   bool _accepted = false;
   bool _uncertain = false;
   bool _dirty = false;
@@ -228,6 +422,7 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
   bool _awaitingConnectReturn = false;
   String? _connectMessage;
   String? _error;
+  String? _bdParseFeedback;
 
   @override
   void initState() {
@@ -280,10 +475,42 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [_shop, _contact, _phone, _address, _brNumber]) {
+    for (final c in [
+      _shop,
+      _contact,
+      _phone,
+      _address,
+      _brNumber,
+      _bdRawInput,
+    ]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  void _applyBdCardDraft(String raw) {
+    final draft = parseHkMerchantCardText(raw);
+    if (draft.shopName.isEmpty &&
+        draft.contactName.isEmpty &&
+        draft.phone.isEmpty &&
+        draft.address.isEmpty &&
+        draft.brNumber.isEmpty) {
+      return;
+    }
+    setState(() {
+      if (draft.shopName.isNotEmpty) _shop.text = draft.shopName;
+      if (draft.contactName.isNotEmpty) _contact.text = draft.contactName;
+      if (draft.phone.isNotEmpty) _phone.text = draft.phone;
+      if (draft.address.isNotEmpty) _address.text = draft.address;
+      if (draft.brNumber.isNotEmpty) _brNumber.text = draft.brNumber;
+      _dirty = true;
+      _showBdParser = false;
+      _bdParseFeedback = context.tr(
+        '已智能填入商戶名片資料${draft.detectedDistrict.isNotEmpty ? '（識別商圈：${draft.detectedDistrict}）' : ''}，核對後即可提交！',
+        'Merchant card parsed${draft.detectedDistrict.isNotEmpty ? ' (${draft.detectedDistrict})' : ''}. Review and submit!',
+      );
+    });
+    FocusManager.instance.primaryFocus?.unfocus();
   }
 
   @override
@@ -702,6 +929,48 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
                           _ => context.tr('收款帳戶：狀態待確認',
                               'Payments account: status unconfirmed'),
                         }),
+                        if (app['ai_precheck'] case final Map precheck) ...[
+                          const SizedBox(height: CgTheme.space8),
+                          Container(
+                            key: const ValueKey('onboarding-server-precheck'),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBF4),
+                              borderRadius: BorderRadius.circular(10),
+                              border:
+                                  Border.all(color: const Color(0xFFE5D4B3)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  precheck['ready_to_approve'] == true
+                                      ? Icons.verified_rounded
+                                      : Icons.fact_check_outlined,
+                                  size: 16,
+                                  color: precheck['ready_to_approve'] == true
+                                      ? const Color(0xFF176836)
+                                      : const Color(0xFF8A5600),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    context.tr(
+                                      '智能預審就緒度 ${precheck['readiness_score'] ?? 0}%'
+                                      '${(precheck['detected_district'] as String? ?? '').isNotEmpty ? ' · ${precheck['detected_district']}商圈' : ''}'
+                                      '${precheck['ready_to_approve'] == true ? ' · 已齊備審批條件' : ''}',
+                                      'Pre-audit readiness ${precheck['readiness_score'] ?? 0}%',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF4A3310),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: CgTheme.space12),
                         if (status == 'pending') ...[
                           Align(
@@ -807,6 +1076,169 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              Container(
+                                key: const ValueKey('onboarding-bd-parser-card'),
+                                margin: const EdgeInsets.only(
+                                    bottom: CgTheme.space16),
+                                padding: const EdgeInsets.all(13),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFBF4),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFEAD8BA)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    InkWell(
+                                      key: const ValueKey(
+                                          'onboarding-bd-parser-toggle'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: _busy
+                                          ? null
+                                          : () => setState(() =>
+                                              _showBdParser = !_showBdParser),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                              Icons.bolt_rounded,
+                                              size: 18,
+                                              color: CgColors.primary),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              context.tr(
+                                                  '3 分鐘極速建店 · 貼上名片或門頭文字自動填表',
+                                                  '3-Min Express Setup · Paste business card to auto-fill'),
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w800,
+                                                color: CgColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            _showBdParser
+                                                ? context.tr('收起', 'Hide')
+                                                : context.tr('一鍵解析', 'Parse'),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: CgColors.primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (_bdParseFeedback != null &&
+                                        !_showBdParser) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _bdParseFeedback!,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF176836),
+                                        ),
+                                      ),
+                                    ],
+                                    if (_showBdParser) ...[
+                                      const SizedBox(height: 10),
+                                      TextField(
+                                        key: const ValueKey(
+                                            'onboarding-bd-parser-input'),
+                                        controller: _bdRawInput,
+                                        enabled: !_busy,
+                                        minLines: 2,
+                                        maxLines: 4,
+                                        decoration: InputDecoration(
+                                          hintText: context.tr(
+                                            '貼上 WhatsApp / 名片文字，例如：【深水埗劉森記竹昇麵】聯絡人：劉師傅 電話：+852 9345 6789 地址：深水埗桂林街48號地下 BR：65432198',
+                                            'Paste shop card text (name, contact, +852 phone, HK address, 8-digit BR)',
+                                          ),
+                                          filled: true,
+                                          fillColor: Colors.white,
+                                          isDense: true,
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          for (final sample in const [
+                                            (
+                                              label: '示例：深水埗竹昇麵店',
+                                              raw:
+                                                  '【深水埗劉森記竹昇麵】聯絡人：劉師傅；電話：+852 9345 6789；地址：深水埗桂林街48號地下；商業登記：65432198',
+                                            ),
+                                            (
+                                              label: '示例：觀塘普拉提館',
+                                              raw:
+                                                  '店名：觀塘呼吸空間普拉提｜負責人：陳小姐｜Tel: 6123-4567｜地址：觀塘成業街7號寧晉中心18樓B室｜BR: 38291047',
+                                            ),
+                                          ])
+                                            InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              onTap: _busy
+                                                  ? null
+                                                  : () {
+                                                      _bdRawInput.text =
+                                                          sample.raw;
+                                                      _applyBdCardDraft(
+                                                          sample.raw);
+                                                    },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 9,
+                                                        vertical: 5),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFE3CEA8)),
+                                                ),
+                                                child: Text(
+                                                  sample.label,
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFF4A3310),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: FilledButton.icon(
+                                          key: const ValueKey(
+                                              'onboarding-bd-parser-apply'),
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _applyBdCardDraft(
+                                                  _bdRawInput.text),
+                                          icon: const Icon(
+                                              Icons.auto_fix_high_rounded,
+                                              size: 16),
+                                          label: Text(context.tr(
+                                              '智能解析並填表', 'Parse & auto-fill')),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
                               Text(context.tr('商店資料', 'Shop details'),
                                   style:
                                       Theme.of(context).textTheme.titleMedium),
@@ -899,6 +1331,102 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
                                     ),
                                   ),
                                 ),
+                              const SizedBox(height: CgTheme.space12),
+                              ListenableBuilder(
+                                listenable: Listenable.merge(
+                                    [_shop, _contact, _phone, _address, _brNumber]),
+                                builder: (context, _) {
+                                  final hasName = _shop.text.trim().isNotEmpty;
+                                  final phoneOk =
+                                      isValidHkPhoneInput(_phone.text);
+                                  final hasAddr =
+                                      _address.text.trim().isNotEmpty;
+                                  final district = detectHkDistrictFromText(
+                                      '${_address.text} ${_shop.text}');
+                                  final cleanBr = _brNumber.text
+                                      .replaceAll(RegExp(r'[\s-]'), '');
+                                  final brOk =
+                                      RegExp(r'^\d{8}$').hasMatch(cleanBr);
+                                  final docCount = _files.length;
+                                  final score = (hasName ? 25 : 0) +
+                                      (phoneOk ? 15 : 0) +
+                                      (hasAddr ? 20 : 0) +
+                                      (brOk ? 16 : 0) +
+                                      (docCount * 6).clamp(0, 24);
+                                  return Container(
+                                    key: const ValueKey(
+                                        'onboarding-readiness-card'),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF9FAF8),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: const Color(0xFFDCE4D8)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                                Icons.verified_user_outlined,
+                                                size: 16,
+                                                color: Color(0xFF176836)),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                context.tr(
+                                                  'AI 入駐預審資料完整度 $score%${district.isNotEmpty ? ' · 識別商圈：$district' : ''}',
+                                                  'Pre-audit completeness $score%${district.isNotEmpty ? ' · $district' : ''}',
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Color(0xFF174A2B),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          children: [
+                                            _OnboardingCheckChip(
+                                              label: context.tr(
+                                                  '店名', 'Shop name'),
+                                              ok: hasName,
+                                            ),
+                                            _OnboardingCheckChip(
+                                              label: context.tr(
+                                                  '香港電話', 'HK phone'),
+                                              ok: phoneOk,
+                                            ),
+                                            _OnboardingCheckChip(
+                                              label: context.tr(
+                                                  '門市地址', 'Address'),
+                                              ok: hasAddr,
+                                            ),
+                                            _OnboardingCheckChip(
+                                              label:
+                                                  context.tr('8位BR', '8-digit BR'),
+                                              ok: brOk,
+                                            ),
+                                            _OnboardingCheckChip(
+                                              label: context.tr(
+                                                  '文件 $docCount/4',
+                                                  'Docs $docCount/4'),
+                                              ok: docCount > 0,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
                               const SizedBox(height: CgTheme.space16),
                               MerchantPrimaryAction(
                                 onPressed: _busy || _uncertain ? null : _submit,
@@ -911,6 +1439,46 @@ class _MerchantOnboardingScreenState extends State<_MerchantApplication>
                   ),
                 ),
               ),
+      ),
+    );
+  }
+}
+
+class _OnboardingCheckChip extends StatelessWidget {
+  const _OnboardingCheckChip({required this.label, required this.ok});
+
+  final String label;
+  final bool ok;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: ok ? const Color(0xFFE8F5EC) : Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: ok ? const Color(0xFFB7DFC4) : const Color(0xFFDADCE0),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+            size: 12,
+            color: ok ? const Color(0xFF176836) : CgColors.textSecondary,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: ok ? const Color(0xFF176836) : CgColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }

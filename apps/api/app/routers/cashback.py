@@ -73,17 +73,18 @@ def get_cashback(user: models.User = Depends(get_current_user),
     txns = (db.query(CashbackTransaction)
             .filter(CashbackTransaction.user_id == user.id)
             .order_by(CashbackTransaction.id.desc()).limit(50).all())
-    groups: dict[str, list] = {}
+    serialized = svc._txns_out_batch(db, txns)
+    by_status: dict[str, int] = {}
     for t in txns:
-        groups.setdefault(t.status, []).append(svc._tx_out(db, t))
+        by_status[t.status] = by_status.get(t.status, 0) + 1
     result = {**svc.balances(db, user.id),
             "cashback_enabled": config.CASHBACK_ENABLED,
             # Gap 4: withdraw limits, from config (not hard-coded).
             "min_withdraw_hkd": config.CASHBACK_MIN_WITHDRAW_HKD,
             "daily_withdraw_limit_hkd": config.CASHBACK_DAILY_WITHDRAW_LIMIT_HKD,
-            "transactions": [svc._tx_out(db, t) for t in txns],
+            "transactions": serialized,
             "adjustments": svc.adjustments(db, user.id),
-            "by_status": {k: len(v) for k, v in groups.items()}}
+            "by_status": by_status}
     db.commit()
     return result
 
@@ -99,7 +100,7 @@ def list_transactions(status: str = Query(None),
     if status:
         q = q.filter(CashbackTransaction.status == status)
     txns = q.order_by(CashbackTransaction.id.desc()).limit(limit).all()
-    result = {"transactions": [svc._tx_out(db, t) for t in txns]}
+    result = {"transactions": svc._txns_out_batch(db, txns)}
     db.commit()
     return result
 

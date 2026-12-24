@@ -26,11 +26,12 @@ from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
+from starlette.middleware.gzip import GZipMiddleware
 
 import trial_coupon_images as coupon_images
 import jwt
 import httpx
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
@@ -197,6 +198,7 @@ def _new_session():
             dest = sqlite3.connect(path)
             try:
                 source.backup(dest)
+                dest.execute('PRAGMA journal_mode=WAL')
                 for role, (email, old_name, name) in TRIAL_IDENTITIES.items():
                     dest.execute('UPDATE users SET name=? WHERE email=? AND role=? AND name=?',
                                  (name, email, role, old_name))
@@ -236,6 +238,14 @@ def _new_session():
 
 def _db(path):
     engine = create_engine(f'sqlite:///{path}', connect_args={'check_same_thread': False, 'timeout': 15}, poolclass=NullPool)
+    @event.listens_for(engine, 'connect')
+    def _tune_trial_sqlite(conn, _rec):
+        cur = conn.cursor()
+        cur.execute('PRAGMA synchronous=NORMAL')
+        cur.execute('PRAGMA temp_store=MEMORY')
+        cur.execute('PRAGMA cache_size=-16000')
+        cur.execute('PRAGMA busy_timeout=5000')
+        cur.close()
     return engine, Session(engine)
 
 
@@ -803,4 +813,4 @@ class TrialGateway:
                 if not IN_FLIGHT[sid]:
                     del IN_FLIGHT[sid]
 
-app = TrialGateway()
+app = GZipMiddleware(TrialGateway(), minimum_size=500)

@@ -4,6 +4,7 @@ import '../api_client.dart';
 import '../language.dart';
 import '../theme.dart';
 import '../widgets/merchant_layout.dart';
+import '../widgets/widgets.dart';
 
 const _trialMode = bool.fromEnvironment('PUBLIC_TRIAL');
 
@@ -284,7 +285,14 @@ class _MerchantStaffScreenState extends State<_StaffDirectory> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('店員管理', 'Staff management'))),
         body: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? ListView(
+                padding: const EdgeInsets.all(16),
+                children: const [
+                  SkeletonBox(height: 78),
+                  SizedBox(height: 10),
+                  SkeletonBox(height: 78),
+                ],
+              )
             : _error != null
                 ? Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -523,7 +531,14 @@ class _ShopInvitationsScreenState extends State<ShopInvitationsScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('店員邀請', 'Staff invitations'))),
         body: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? ListView(
+                padding: const EdgeInsets.all(16),
+                children: const [
+                  SkeletonBox(height: 78),
+                  SizedBox(height: 10),
+                  SkeletonBox(height: 78),
+                ],
+              )
             : _error != null
                 ? Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [

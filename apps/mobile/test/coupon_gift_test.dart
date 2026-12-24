@@ -4,6 +4,7 @@ import 'package:coupon_go/api_client.dart';
 import 'package:coupon_go/language.dart';
 import 'package:coupon_go/screens/account.dart';
 import 'package:coupon_go/screens/coupon_gift.dart';
+import 'package:coupon_go/screens/packages.dart' show OrderDetailScreen, OrdersScreen;
 import 'package:coupon_go/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,9 @@ class _GiftApi extends MyFixtureApi {
   bool accepted = false;
   bool loseFirstReceipt = false;
   bool expired = false;
+  bool packageGiftMode = false;
+  bool packageOrderPending = false;
+  bool includeReceivedOnPage1 = false;
   Completer<Map<String, dynamic>>? delayedAcceptance;
   int accepting = 0;
 
@@ -47,12 +51,24 @@ class _GiftApi extends MyFixtureApi {
       pending = true;
       return {'token': token, 'expires_at': _preview['expires_at']};
     }
+    if (path == '/wallet/items/901/gift') {
+      packageOrderPending = true;
+      return {'token': token, 'expires_at': _preview['expires_at']};
+    }
     expect(body, {'token': token});
     if (expired) {
       throw ApiException(404, 'Unavailable', code: 'gift_unavailable');
     }
     if (path == '/wallet/gifts/preview') {
-      return {..._preview, if (accepted) 'wallet_item_id': 71};
+      return {
+        ..._preview,
+        if (packageGiftMode) ...{
+          'coupon_name': 'Signature Wagyu Set for 2',
+          'is_package': true,
+          'person_count': 2,
+        },
+        if (accepted) 'wallet_item_id': 71,
+      };
     }
     if (path == '/wallet/gifts/accept') {
       accepting++;
@@ -77,6 +93,56 @@ class _GiftApi extends MyFixtureApi {
   @override
   Future<Map<String, dynamic>> get(String path,
       {Map<String, String>? query}) async {
+    if (path == '/orders') {
+      return {
+        'orders': [
+          {
+            'id': 501,
+            'order_no': 'CG-00000501',
+            'order_type': 'package',
+            'package_id': 12,
+            'package_name': 'Signature Wagyu Set for 2',
+            'shop_name': 'Causeway Bay Grill',
+            'amount': 388.0,
+            'paid_amount': 388.0,
+            'payment_method': 'fps',
+            'payment_status': 'paid',
+            'refund_status': 'none',
+            'wallet_status': 1,
+            'wallet_item_id': 901,
+            'refundable': true,
+            'voucher_redeemed': false,
+            'gift_status': packageOrderPending ? 'pending' : 'none',
+            'gifted_count': 0,
+            'giftable_wallet_item_id': 901,
+          },
+          {
+            'id': 502,
+            'order_no': 'CG-00000502',
+            'order_type': 'package',
+            'package_id': 13,
+            'package_name': 'Roast Goose Dinner Set',
+            'shop_name': 'Mong Kok Kitchen',
+            'amount': 268.0,
+            'paid_amount': 268.0,
+            'payment_method': 'fps',
+            'payment_status': 'paid',
+            'refund_status': 'none',
+            'wallet_status': 3,
+            'wallet_item_id': 902,
+            'refundable': false,
+            'voucher_redeemed': false,
+            'gift_status': 'sent',
+            'gifted_count': 1,
+            'giftable_wallet_item_id': null,
+          },
+        ],
+      };
+    }
+    if (path == '/orders/501') {
+      final list = (await get('/orders'))['orders'] as List<dynamic>;
+      return {'order': list.first as Map<String, dynamic>};
+    }
     if (path != '/get-favorite-coupons-list' || query?['status'] != '1') {
       return super.get(path, query: query);
     }
@@ -106,6 +172,14 @@ class _GiftApi extends MyFixtureApi {
                 'coupon_name': 'Paid tea voucher',
                 'source': 'purchase',
               },
+              if (includeReceivedOnPage1)
+                {
+                  'id': 71,
+                  'status': 1,
+                  'coupon_name': 'Gifted roast goose set',
+                  'source': 'gift',
+                  'is_package': true,
+                },
             ],
     };
   }
@@ -254,5 +328,79 @@ void main() {
     expect(
         find.text('This gift link is unavailable or has already been claimed.'),
         findsOneWidget);
+  }, skip: !couponGiftAvailable);
+
+  testWidgets(
+      'paid package order gifts from OrdersScreen & OrderDetailScreen and displays package badge on receive screen',
+      (tester) async {
+    final api = _GiftApi()..packageGiftMode = true;
+    await _pump(tester, OrdersScreen(api: api));
+
+    // Sent order #502 (wallet_status=3, gift_status='sent') shows 'Gifted' instead of 'Voucher expired'.
+    expect(find.text('Gifted'), findsOneWidget);
+    expect(find.text('Voucher expired'), findsNothing);
+    expect(find.byKey(const ValueKey('order-gift-502')), findsNothing);
+
+    // Unused paid package order #501 exposes 'Gift to a friend'.
+    final giftBtn = find.byKey(const ValueKey('order-gift-501'));
+    expect(giftBtn, findsOneWidget);
+    await tester.tap(giftBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gift a package voucher'), findsOneWidget);
+    expect(find.text('SET'), findsOneWidget);
+    if (customerShareAvailable) {
+      await tester.tap(find.text('Create link'));
+      await tester.pumpAndSettle();
+      expect(api.paths, contains('/wallet/items/901/gift'));
+    }
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    if (customerShareAvailable) {
+      expect(find.text('Gift pending'), findsOneWidget);
+      expect(find.text('Manage gift'), findsOneWidget);
+    }
+
+    // OrderDetailScreen also exposes the package gift button.
+    await _pump(tester, OrderDetailScreen(api: api, orderId: 501));
+    expect(find.byKey(const ValueKey('order-detail-gift-501')), findsOneWidget);
+
+    // Receive screen shows paid package badge and person count.
+    await _pump(tester, _receive(api));
+    expect(find.text('FRIEND PACKAGE GIFT'), findsOneWidget);
+    expect(find.byKey(const ValueKey('gift-receive-package-badge')), findsOneWidget);
+    expect(find.text('Paid Set Package · 2 pax'), findsOneWidget);
+  }, skip: !couponGiftAvailable);
+
+  testWidgets(
+      'Q Wallet exposes Giftable and Friend gifts sub-filters plus Friend gift pill badge',
+      (tester) async {
+    final api = _GiftApi()..includeReceivedOnPage1 = true;
+    await _pump(
+      tester,
+      Scaffold(
+        body: WalletScreen(
+          api: api,
+          showForUse: true,
+          onShowQr: (_) async {},
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('wallet-received-badge-71')), findsOneWidget);
+    expect(find.text('Friend gift'), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-giftable-filter')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-received-filter')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('wallet-received-filter')));
+    await tester.pumpAndSettle();
+    expect(find.text('Gifted roast goose set'), findsOneWidget);
+    expect(find.text('Afternoon tea'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('wallet-giftable-filter')));
+    await tester.pumpAndSettle();
+    expect(find.text('Afternoon tea'), findsOneWidget);
+    expect(find.text('Gifted roast goose set'), findsNothing);
   }, skip: !couponGiftAvailable);
 }

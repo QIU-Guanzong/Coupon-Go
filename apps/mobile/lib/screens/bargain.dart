@@ -78,17 +78,21 @@ class _BargainListScreenState extends State<BargainListScreen> {
   Future<void> _load() async {
     if (mounted) setState(() => _loading = true);
     try {
-      final list = await widget.api.bargainCampaigns();
-      var mine = <BargainSession>[];
-      if (widget.api.isLoggedIn) {
-        try {
-          mine = (await widget.api.myBargainSessions())
-              .map((e) => BargainSession.fromJson(e as Map<String, dynamic>))
-              .toList();
-        } on ApiException {
-          mine = <BargainSession>[];
-        }
-      }
+      final mineFuture = widget.api.isLoggedIn
+          ? widget.api
+              .myBargainSessions()
+              .then((rows) => rows
+                  .map((e) => BargainSession.fromJson(e as Map<String, dynamic>))
+                  .toList())
+              .catchError((Object _) => <BargainSession>[],
+                  test: (e) => e is ApiException)
+          : Future<List<BargainSession>>.value(const <BargainSession>[]);
+      final results = await Future.wait<Object>([
+        widget.api.bargainCampaigns(),
+        mineFuture,
+      ]);
+      final list = results[0] as List<dynamic>;
+      final mine = results[1] as List<BargainSession>;
       if (!mounted) return;
       setState(() {
         _campaigns = list

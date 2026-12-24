@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Coupon GO!">
+  <defs>
+    <linearGradient id="cg-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D9303A"/>
+      <stop offset="55%" stop-color="#C82832"/>
+      <stop offset="100%" stop-color="#9A1720"/>
+    </linearGradient>
+    <linearGradient id="cg-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF0B8"/>
+      <stop offset="50%" stop-color="#F7D47A"/>
+      <stop offset="100%" stop-color="#E2A832"/>
+    </linearGradient>
+  </defs>
+  <!-- App Tile Base -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#cg-bg)"/>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="url(#cg-gold)" stroke-width="1.6" stroke-opacity="0.72"/>
+  <!-- Lucky-Cat Crown Ears -->
+  <path d="M17 17 L21 9.5 L27.5 15.5 Z" fill="url(#cg-gold)"/>
+  <path d="M47 17 L43 9.5 L36.5 15.5 Z" fill="url(#cg-gold)"/>
+  <!-- Perforated HK Ticket Body -->
+  <path d="M11 19
+           a4 4 0 0 1 4 -4
+           h34
+           a4 4 0 0 1 4 4
+           v8.5
+           a4.5 4.5 0 0 0 0 9
+           v8.5
+           a4 4 0 0 1 -4 4
+           h-34
+           a4 4 0 0 1 -4 -4
+           v-8.5
+           a4.5 4.5 0 0 0 0 -9
+           Z"
+        fill="#FFFDF9" stroke="url(#cg-gold)" stroke-width="1.6"/>
+  <!-- Ticket Stub Perforation -->
+  <line x1="42.5" y1="18.5" x2="42.5" y2="45.5" stroke="#E5C57B" stroke-width="1.5" stroke-dasharray="2.6 2.6" stroke-linecap="round"/>
+  <!-- Bold Italic Q! Monogram (Razor-sharp at 16x16 & 32x32) -->
+  <path d="M26.5 22.2
+           C20.9 22.2 16.8 26.5 16.8 32.1
+           C16.8 37.5 20.6 41.6 26.0 41.6
+           C28.1 41.6 30.0 41.0 31.6 39.9
+           L34.3 42.3
+           L37.4 39.3
+           L34.9 37.0
+           C36.0 35.4 36.6 33.4 36.6 31.2
+           C36.6 25.9 32.4 22.2 26.5 22.2 Z
+           M26.6 26.9
+           C29.7 26.9 31.6 29.0 31.6 31.8
+           C31.6 33.0 31.2 34.1 30.6 34.9
+           L28.4 33.0
+           L25.6 35.8
+           L27.7 37.6
+           C27.2 37.7 26.8 37.8 26.3 37.8
+           C23.2 37.8 21.7 35.4 21.7 32.1
+           C21.7 28.9 23.6 26.9 26.6 26.9 Z"
+        fill="#C82832"/>
+  <!-- Stub Exclamation Mark -->
+  <path d="M46.6 23.2 H50.8 L49.8 35.2 H46.5 Z" fill="#D9303A"/>
+  <circle cx="48.1" cy="39.6" r="2.2" fill="#E2A832"/>
+</svg>

@@ -159,7 +159,9 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
               side: const BorderSide(color: Color(0xFFEDE2DF)),
             ),
             title: Text(
-              context.tr('轉贈優惠券', 'Gift a coupon'),
+              widget.item.isPackage
+                  ? context.tr('轉贈套餐券', 'Gift a package voucher')
+                  : context.tr('轉贈優惠券', 'Gift a coupon'),
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             scrollable: true,
@@ -198,15 +200,41 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                                     ?.copyWith(fontWeight: FontWeight.w800),
                               ),
                             ),
+                            if (widget.item.isPackage) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF3D1),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: const Color(0xFFE5BE63)),
+                                ),
+                                child: Text(
+                                  context.tr('套餐券', 'SET'),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF8A5200),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        context.tr(
-                          '一位好友可透過連結領取。對方領取後，此券會從你的待使用清單移除。',
-                          'One friend can claim this coupon from the link. It leaves your list of unused coupons once they claim it.',
-                        ),
+                        widget.item.isPackage
+                            ? context.tr(
+                                '一位好友可透過連結領取此套餐券。好友領取後，此券將轉入對方 Q Wallet 且訂單不可退款。',
+                                'One friend can claim this package voucher from the link. Once claimed, it moves to their Q Wallet and the order becomes non-refundable.',
+                              )
+                            : context.tr(
+                                '一位好友可透過連結領取。對方領取後，此券會從你的待使用清單移除。',
+                                'One friend can claim this coupon from the link. It leaves your list of unused coupons once they claim it.',
+                              ),
                       ),
                       if (_pending) ...[
                         const SizedBox(height: 8),
@@ -274,7 +302,9 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                           }
                           await showCustomerShare(
                             context,
-                            title: context.tr('轉贈優惠券', 'Gift a coupon'),
+                            title: widget.item.isPackage
+                                ? context.tr('轉贈套餐券', 'Gift a package voucher')
+                                : context.tr('轉贈優惠券', 'Gift a coupon'),
                             uri: link,
                             message: widget.item.couponName,
                           );
@@ -511,8 +541,11 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  context.tr('好友心意禮券 · GIFT PASS',
-                                      'FRIEND GIFT PASS'),
+                                  preview?['is_package'] == true
+                                      ? context.tr('好友套餐禮遇 · PACKAGE GIFT',
+                                          'FRIEND PACKAGE GIFT')
+                                      : context.tr('好友心意禮券 · GIFT PASS',
+                                          'FRIEND GIFT PASS'),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -603,6 +636,31 @@ class _CouponGiftReceiveScreenState extends State<CouponGiftReceiveScreen> {
                         const LinearProgressIndicator()
                       else ...[
                         if (preview != null) ...[
+                          if (preview['is_package'] == true) ...[
+                            Container(
+                              key: const ValueKey('gift-receive-package-badge'),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF3D1),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                    color: const Color(0xFFE5BE63)),
+                              ),
+                              child: Text(
+                                context.tr(
+                                  '精選套餐券 · ${(preview['person_count'] as num?)?.toInt() ?? 1}人餐',
+                                  'Paid Set Package · ${(preview['person_count'] as num?)?.toInt() ?? 1} pax',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF8A5200),
+                                ),
+                              ),
+                            ),
+                          ],
                           Text(
                             preview['coupon_name'] as String? ?? '',
                             style: Theme.of(context)

@@ -1396,3 +1396,255 @@ class _TicketVerticalStubPainter extends CustomPainter {
   bool shouldRepaint(_TicketVerticalStubPainter old) =>
       old.lineColor != lineColor || old.notchColor != notchColor;
 }
+
+/// Surface tone presets for [CgBrandWordmark] so brand typography maintains
+/// WCAG AA+ contrast across crimson headers, merchant gold headers, and warm paper cards.
+enum CgBrandTone { onCrimson, onMerchantGold, onSurface }
+
+/// Vector perforated HK coupon-ticket + lucky-cat crown seal (0 KB texture decode,
+/// razor-sharp at every DPR).
+class CgBrandSeal extends StatelessWidget {
+  const CgBrandSeal({super.key, this.size = 24, this.tone = CgBrandTone.onCrimson});
+
+  final double size;
+  final CgBrandTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _CgBrandSealPainter(tone: tone),
+      ),
+    );
+  }
+}
+
+class _CgBrandSealPainter extends CustomPainter {
+  const _CgBrandSealPainter({required this.tone});
+
+  final CgBrandTone tone;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final gold = switch (tone) {
+      CgBrandTone.onMerchantGold => const Color(0xFF9E1820),
+      _ => const Color(0xFFF7D47A),
+    };
+    final ticketFill = switch (tone) {
+      CgBrandTone.onSurface => const Color(0xFFC82832),
+      _ => const Color(0xFFFFFDF8),
+    };
+    final glyphColor = switch (tone) {
+      CgBrandTone.onSurface => const Color(0xFFFFF6DC),
+      CgBrandTone.onMerchantGold => const Color(0xFF9E1820),
+      CgBrandTone.onCrimson => const Color(0xFFC82832),
+    };
+
+    // Lucky-cat crown ears above ticket top edge
+    final earPaint = Paint()
+      ..color = gold
+      ..style = PaintingStyle.fill;
+    final leftEar = Path()
+      ..moveTo(s * 0.22, s * 0.29)
+      ..lineTo(s * 0.30, s * 0.13)
+      ..lineTo(s * 0.42, s * 0.26)
+      ..close();
+    final rightEar = Path()
+      ..moveTo(s * 0.78, s * 0.29)
+      ..lineTo(s * 0.70, s * 0.13)
+      ..lineTo(s * 0.58, s * 0.26)
+      ..close();
+    canvas.drawPath(leftEar, earPaint);
+    canvas.drawPath(rightEar, earPaint);
+
+    // Perforated ticket silhouette with punched side notches
+    final left = s * 0.08;
+    final right = s * 0.92;
+    final top = s * 0.26;
+    final bottom = s * 0.84;
+    final midY = (top + bottom) / 2;
+    final r = s * 0.09;
+    final notchR = s * 0.075;
+
+    final baseTicket = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        Rect.fromLTRB(left, top, right, bottom),
+        Radius.circular(r),
+      ));
+    final notches = Path()
+      ..addOval(Rect.fromCircle(center: Offset(left, midY), radius: notchR))
+      ..addOval(Rect.fromCircle(center: Offset(right, midY), radius: notchR));
+    final ticketPath = Path.combine(PathOperation.difference, baseTicket, notches);
+
+    canvas.drawPath(ticketPath, Paint()..color = ticketFill);
+    canvas.drawPath(
+      ticketPath,
+      Paint()
+        ..color = gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.1, s * 0.048),
+    );
+
+    // Dashed perforation line on right stub
+    final stubX = left + (right - left) * 0.72;
+    final dashPaint = Paint()
+      ..color = glyphColor.withValues(alpha: 0.45)
+      ..strokeWidth = math.max(1.0, s * 0.042)
+      ..strokeCap = StrokeCap.round;
+    for (var y = top + s * 0.08; y < bottom - s * 0.08; y += s * 0.11) {
+      canvas.drawLine(
+        Offset(stubX, y),
+        Offset(stubX, math.min(y + s * 0.05, bottom - s * 0.08)),
+        dashPaint,
+      );
+    }
+
+    // Bold "Q" ring + tail inside main ticket body
+    final qCenter = Offset(left + (stubX - left) * 0.52, midY);
+    final qRadius = s * 0.145;
+    final qStroke = math.max(1.5, s * 0.075);
+    canvas.drawCircle(
+      qCenter,
+      qRadius,
+      Paint()
+        ..color = glyphColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = qStroke,
+    );
+    canvas.drawLine(
+      Offset(qCenter.dx + qRadius * 0.35, qCenter.dy + qRadius * 0.35),
+      Offset(qCenter.dx + qRadius * 1.08, qCenter.dy + qRadius * 1.05),
+      Paint()
+        ..color = glyphColor
+        ..strokeWidth = qStroke * 0.92
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CgBrandSealPainter old) => old.tone != tone;
+}
+
+/// Crisp vector brand wordmark replacing the 7.06 MB pure-white `logo.png` bitmap
+/// and guaranteeing readable contrast on crimson, merchant gold, and warm paper surfaces.
+class CgBrandWordmark extends StatelessWidget {
+  const CgBrandWordmark({
+    super.key,
+    this.tone = CgBrandTone.onCrimson,
+    this.fontSize = 17,
+    this.showTicketIcon = true,
+    this.showHkBadge = true,
+  });
+
+  final CgBrandTone tone;
+  final double fontSize;
+  final bool showTicketIcon;
+  final bool showHkBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final couponColor = switch (tone) {
+      CgBrandTone.onCrimson => Colors.white,
+      CgBrandTone.onMerchantGold => CgColors.vendorInk,
+      CgBrandTone.onSurface => const Color(0xFF1F1A17),
+    };
+    final goColor = switch (tone) {
+      CgBrandTone.onCrimson => const Color(0xFFFFE082),
+      CgBrandTone.onMerchantGold => const Color(0xFF9E1820),
+      CgBrandTone.onSurface => CgColors.primary,
+    };
+    final badgeBg = switch (tone) {
+      CgBrandTone.onCrimson => const Color(0xFFF7D47A).withValues(alpha: 0.22),
+      CgBrandTone.onMerchantGold => CgColors.vendorInk.withValues(alpha: 0.11),
+      CgBrandTone.onSurface => const Color(0xFFFFF3D1),
+    };
+    final badgeBorder = switch (tone) {
+      CgBrandTone.onCrimson => const Color(0xFFF7D47A).withValues(alpha: 0.68),
+      CgBrandTone.onMerchantGold => CgColors.vendorInk.withValues(alpha: 0.28),
+      CgBrandTone.onSurface => const Color(0xFFE8C266),
+    };
+    final badgeFg = switch (tone) {
+      CgBrandTone.onCrimson => const Color(0xFFFFF3C4),
+      CgBrandTone.onMerchantGold => CgColors.vendorInk,
+      CgBrandTone.onSurface => const Color(0xFF9E1820),
+    };
+
+    return Semantics(
+      label: 'Coupon GO!',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showTicketIcon) ...[
+            CgBrandSeal(size: fontSize * 1.28, tone: tone),
+            SizedBox(width: fontSize * 0.34),
+          ],
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                style: TextStyle(
+                  inherit: false,
+                  color: couponColor,
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w900,
+                  height: 1.05,
+                ),
+                children: [
+                  TextSpan(
+                    text: 'COUPON ',
+                    style: TextStyle(
+                      inherit: false,
+                      color: couponColor,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      letterSpacing: 0.2,
+                      height: 1.05,
+                    ),
+                  ),
+                  TextSpan(
+                    text: 'GO!',
+                    style: TextStyle(
+                      inherit: false,
+                      color: goColor,
+                      fontSize: fontSize * 1.03,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      letterSpacing: 0.1,
+                      height: 1.05,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (showHkBadge) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.8),
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: badgeBorder),
+              ),
+              child: Text(
+                'HK',
+                style: TextStyle(
+                  inherit: false,
+                  color: badgeFg,
+                  fontSize: (fontSize * 0.56).clamp(9.5, 11.5),
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.45,
+                  height: 1.05,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -528,6 +528,9 @@ void main() {
     await _tap(t, suggestMin);
     // 35 * 4 = 140 min spend -> merchant dine-in take-home = 140 - 35 = HK$105.00
     expect(find.textContaining(r'實收 HK$105.00'), findsOneWidget);
+    await _tap(t, find.byKey(const ValueKey('vendor-coupon-pop-poster-btn')));
+    expect(find.byKey(const ValueKey('vendor-coupon-pop-poster')), findsOneWidget);
+    await _tap(t, find.text('關閉預覽'));
     expect(t.takeException(), isNull);
   });
 }

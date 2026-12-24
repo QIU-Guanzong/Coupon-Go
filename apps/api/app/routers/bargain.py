@@ -51,6 +51,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -120,61 +121,125 @@ def _require_customer(user: models.User) -> models.User:
 
 
 # ---- serializers ----
+def campaigns_out_batch(db: Session, campaigns: list[BargainCampaign]) -> list[dict]:
+    """Batch serializer for bargain campaigns: ~4 SQL queries regardless of count."""
+    if not campaigns:
+        return []
+    now = _now()
+    cids = [c.id for c in campaigns if c.id]
+    shop_ids = {c.shop_id for c in campaigns if c.shop_id}
+    pkg_ids = {c.package_id for c in campaigns if c.package_id}
+
+    shops_by_id = (
+        {s.id: s for s in db.query(models.Shop).filter(models.Shop.id.in_(shop_ids)).all()}
+        if shop_ids
+        else {}
+    )
+
+    pkg_shop_by_id: dict[int, int] = {}
+    coupons_by_pkg: dict[int, list[models.Coupon]] = {}
+    if pkg_ids:
+        from ..models_packages import Package
+        pkg_shop_by_id = dict(
+            db.query(Package.id, Package.shop_id).filter(Package.id.in_(pkg_ids)).all()
+        )
+        for cpn in (
+            db.query(models.Coupon)
+            .filter(models.Coupon.package_id.in_(pkg_ids), models.Coupon.kind == "package")
+            .order_by(models.Coupon.id)
+            .all()
+        ):
+            coupons_by_pkg.setdefault(cpn.package_id, []).append(cpn)
+
+    def _resolve_pkg_coupon(pkg_id: int) -> models.Coupon | None:
+        rows = coupons_by_pkg.get(pkg_id, [])
+        current = [row for row in rows if row.is_package_template is True]
+        if len(current) == 1:
+            expected_shop = pkg_shop_by_id.get(pkg_id)
+            if expected_shop is None or current[0].shop_id != expected_shop:
+                raise HTTPException(409, "套餐券商戶資料需要人工核對")
+            return current[0]
+        if len(current) > 1:
+            raise HTTPException(409, "套餐券模板需要人工核對")
+        legacy = [row for row in rows if row.is_package_template is None]
+        if len(legacy) == 1:
+            expected_shop = pkg_shop_by_id.get(pkg_id)
+            if expected_shop is None or legacy[0].shop_id != expected_shop:
+                raise HTTPException(409, "歷史套餐券商戶資料需要人工核對")
+            return legacy[0]
+        if len(legacy) > 1:
+            raise HTTPException(409, "歷史套餐券模板需要人工核對")
+        return None
+
+    helper_counts = (
+        dict(
+            db.query(
+                BargainSession.campaign_id,
+                func.count(func.distinct(BargainHelp.helper_user_id)),
+            )
+            .join(BargainHelp, BargainHelp.session_id == BargainSession.id)
+            .filter(BargainSession.campaign_id.in_(cids))
+            .group_by(BargainSession.campaign_id)
+            .all()
+        )
+        if cids
+        else {}
+    )
+
+    out: list[dict] = []
+    for c in campaigns:
+        shop = shops_by_id.get(c.shop_id)
+        image = ""
+        if c.package_id:
+            coupon = _resolve_pkg_coupon(c.package_id)
+            if coupon is not None and coupon.image:
+                image = coupon.image
+        if not image and shop is not None:
+            image = shop.image or ""
+            if image.startswith("assets/images/mvp-shop-"):
+                shop_slug = image.removeprefix("assets/images/mvp-").removesuffix(".jpg")
+                demo_cover = BARGAIN_COVERS.get((shop_slug, c.name))
+                if demo_cover:
+                    image = cover_path(demo_cover)
+        seconds_left = 0
+        if c.expires_at:
+            seconds_left = max(0, int((c.expires_at - now).total_seconds()))
+        out.append({
+            "id": c.id, "campaign_id": c.id,
+            "package_id": c.package_id,
+            "shop_id": c.shop_id,
+            "shop_name": shop.name if shop else "",
+            "name": c.name, "items": c.items or "",
+            "person_count": c.person_count,
+            "original_price": float(c.original_price),
+            "floor_price": float(c.floor_price),
+            "stock_total": c.stock_total, "stock_left": c.stock_left,
+            "helper_limit": c.helper_limit,
+            "duration_minutes": c.duration_minutes,
+            "lock_stock": c.lock_stock,
+            "status": c.status,
+            "image": image,
+            "helper_count": int(helper_counts.get(c.id, 0)),
+            "seconds_left": seconds_left,
+            "expires_at": c.expires_at.isoformat() if c.expires_at else None,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+        })
+    return out
+
+
 def campaign_out(db: Session, c: BargainCampaign) -> dict:
-    shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first()
-    # Gap 10 — image: the linked package's coupon template image when
-    # the campaign is tied to a package, else the shop image. There is
-    # no campaign image column; "" when neither exists.
-    image = ""
-    if c.package_id:
-        coupon = current_package_coupon(db, c.package_id)
-        if coupon is not None and coupon.image:
-            image = coupon.image
-    if not image and shop is not None:
-        image = shop.image or ""
-        if image.startswith("assets/images/mvp-shop-"):
-            shop_slug = image.removeprefix("assets/images/mvp-").removesuffix(".jpg")
-            demo_cover = BARGAIN_COVERS.get((shop_slug, c.name))
-            if demo_cover:
-                image = cover_path(demo_cover)
-    # Gap 10 — helper_count: distinct people who have helped any
-    # session of this campaign (BargainHelp rows, not sessions).
-    helper_count = (db.query(BargainHelp.helper_user_id)
-                    .join(BargainSession,
-                          BargainSession.id == BargainHelp.session_id)
-                    .filter(BargainSession.campaign_id == c.id)
-                    .distinct().count())
-    # Gap 10 — seconds_left: campaign expiry countdown, 0 once ended.
-    seconds_left = 0
-    if c.expires_at:
-        seconds_left = max(0, int((c.expires_at - _now()).total_seconds()))
-    return {
-        "id": c.id, "campaign_id": c.id,
-        "package_id": c.package_id,
-        "shop_id": c.shop_id,
-        "shop_name": shop.name if shop else "",
-        "name": c.name, "items": c.items or "",
-        "person_count": c.person_count,
-        "original_price": float(c.original_price),
-        "floor_price": float(c.floor_price),
-        "stock_total": c.stock_total, "stock_left": c.stock_left,
-        "helper_limit": c.helper_limit,
-        "duration_minutes": c.duration_minutes,
-        "lock_stock": c.lock_stock,
-        "status": c.status,
-        "image": image,
-        "helper_count": helper_count,
-        "seconds_left": seconds_left,
-        "expires_at": c.expires_at.isoformat() if c.expires_at else None,
-        "created_at": c.created_at.isoformat() if c.created_at else None,
-    }
+    return campaigns_out_batch(db, [c])[0]
 
 
-def _help_out(db: Session, h: BargainHelp) -> dict:
-    helper = db.query(models.User).filter(models.User.id == h.helper_user_id).first()
+def _help_out(db: Session, h: BargainHelp, *, helper_name: str | None = None) -> dict:
+    if helper_name is None:
+        helper = db.query(models.User).filter(models.User.id == h.helper_user_id).first()
+        resolved_name = helper.name if helper and helper.name else "好友"
+    else:
+        resolved_name = helper_name or "好友"
     return {
         "id": h.id, "helper_user_id": h.helper_user_id,
-        "helper_name": helper.name if helper and helper.name else "好友",
+        "helper_name": resolved_name,
         "cut_amount": float(h.cut_amount),
         "is_new_user": h.is_new_user,
         "created_at": h.created_at.isoformat() if h.created_at else None,
@@ -190,65 +255,113 @@ def _refund_out(r: BargainRefund) -> dict:
     }
 
 
+def sessions_out_batch(
+    db: Session,
+    sessions: list[BargainSession],
+    user_id: int | None = None,
+) -> list[dict]:
+    """Batch serializer for bargain sessions: ~7 SQL queries regardless of count."""
+    if not sessions:
+        return []
+    now = _now()
+    sids = [s.id for s in sessions if s.id]
+    cids = {s.campaign_id for s in sessions if s.campaign_id}
+
+    campaigns_list = (
+        db.query(BargainCampaign).filter(BargainCampaign.id.in_(cids)).all()
+        if cids
+        else []
+    )
+    campaigns_by_id = {c.id: c for c in campaigns_list}
+    campaign_dicts = {d["id"]: d for d in campaigns_out_batch(db, campaigns_list)}
+
+    helps_by_session: dict[int, list[BargainHelp]] = {}
+    helper_uids: set[int] = set()
+    helped_sids: set[int] = set()
+    if sids:
+        for h in (
+            db.query(BargainHelp)
+            .filter(BargainHelp.session_id.in_(sids))
+            .order_by(BargainHelp.id)
+            .all()
+        ):
+            helps_by_session.setdefault(h.session_id, []).append(h)
+            if h.helper_user_id:
+                helper_uids.add(h.helper_user_id)
+                if user_id is not None and h.helper_user_id == user_id:
+                    helped_sids.add(h.session_id)
+
+    helper_names = (
+        {
+            uid: (uname or "")
+            for uid, uname in db.query(models.User.id, models.User.name)
+            .filter(models.User.id.in_(helper_uids))
+            .all()
+        }
+        if helper_uids
+        else {}
+    )
+
+    refunds_by_session: dict[int, list[BargainRefund]] = {}
+    if sids:
+        for rf in (
+            db.query(BargainRefund)
+            .filter(BargainRefund.session_id.in_(sids))
+            .order_by(BargainRefund.id)
+            .all()
+        ):
+            refunds_by_session.setdefault(rf.session_id, []).append(rf)
+
+    out: list[dict] = []
+    for s in sessions:
+        campaign = campaigns_by_id.get(s.campaign_id)
+        seconds_left = 0
+        if s.expires_at:
+            seconds_left = max(0, int((s.expires_at - now).total_seconds()))
+        original = float(campaign.original_price) if campaign else float(s.paid_amount)
+        current = float(s.current_price)
+        cut_amount_total = round(max(0.0, original - current), 2)
+        floor = float(campaign.floor_price) if campaign else float(s.target_price)
+        remaining_amount = round(max(0.0, current - floor), 2)
+        is_owner = None if user_id is None else (user_id == s.user_id)
+        already_helped = (s.id in helped_sids) if user_id is not None else False
+        out.append({
+            "id": s.id, "session_id": s.id,
+            "campaign_id": s.campaign_id,
+            "campaign": campaign_dicts.get(campaign.id) if campaign else None,
+            "user_id": s.user_id,
+            "is_owner": is_owner,
+            "already_helped": already_helped,
+            "cut_amount_total": cut_amount_total,
+            "remaining_amount": remaining_amount,
+            "current_price": current,
+            "target_price": float(s.target_price),
+            "floor_price": floor,
+            "original_price": original,
+            "paid_amount": float(s.paid_amount),
+            "status": s.status,
+            "helper_count": s.helper_count,
+            "helper_limit": campaign.helper_limit if campaign else DEFAULT_HELPER_LIMIT,
+            "stock_locked": s.stock_locked,
+            "wallet_item_id": s.wallet_item_id,
+            "expires_at": s.expires_at.isoformat() if s.expires_at else None,
+            "seconds_left": seconds_left,
+            "can_purchase": s.status == "success" and s.wallet_item_id is None,
+            "share_link": f"coupon-go://bargain?session={s.id}",
+            "helps": [
+                _help_out(db, h, helper_name=helper_names.get(h.helper_user_id, ""))
+                for h in helps_by_session.get(s.id, [])
+            ],
+            "refunds": [
+                _refund_out(r) for r in refunds_by_session.get(s.id, [])
+            ],
+        })
+    return out
+
+
 def session_out(db: Session, s: BargainSession,
                 user_id: int | None = None) -> dict:
-    campaign = db.query(BargainCampaign).filter(
-        BargainCampaign.id == s.campaign_id).first()
-    seconds_left = 0
-    if s.expires_at:
-        seconds_left = max(0, int((s.expires_at - _now()).total_seconds()))
-    # Gap 10 — cut_amount_total: original price minus current price,
-    # both server-side values (the sum of the BargainHelp cuts).
-    original = (float(campaign.original_price) if campaign
-                else float(s.paid_amount))
-    current = float(s.current_price)
-    cut_amount_total = round(max(0.0, original - current), 2)
-    # Gap 10 — remaining_amount: current price minus the floor price,
-    # floored at 0 (how much more must be cut to reach the floor).
-    floor = (float(campaign.floor_price) if campaign
-             else float(s.target_price))
-    remaining_amount = round(max(0.0, current - floor), 2)
-    # Gap 10 — is_owner / already_helped need the caller: None /
-    # False for guests (no identity to compare against).
-    is_owner = None if user_id is None else (user_id == s.user_id)
-    already_helped = False
-    if user_id is not None:
-        already_helped = (db.query(BargainHelp)
-                          .filter(BargainHelp.session_id == s.id,
-                                  BargainHelp.helper_user_id == user_id)
-                          .first() is not None)
-    return {
-        "id": s.id, "session_id": s.id,
-        "campaign_id": s.campaign_id,
-        "campaign": campaign_out(db, campaign) if campaign else None,
-        "user_id": s.user_id,
-        "is_owner": is_owner,
-        "already_helped": already_helped,
-        "cut_amount_total": cut_amount_total,
-        "remaining_amount": remaining_amount,
-        "current_price": float(s.current_price),
-        "target_price": float(s.target_price),
-        "floor_price": float(campaign.floor_price) if campaign else float(s.target_price),
-        "original_price": float(campaign.original_price) if campaign else float(s.paid_amount),
-        "paid_amount": float(s.paid_amount),
-        "status": s.status,
-        "helper_count": s.helper_count,
-        "helper_limit": campaign.helper_limit if campaign else DEFAULT_HELPER_LIMIT,
-        "stock_locked": s.stock_locked,
-        "wallet_item_id": s.wallet_item_id,
-        "expires_at": s.expires_at.isoformat() if s.expires_at else None,
-        "seconds_left": seconds_left,
-        "can_purchase": s.status == "success" and s.wallet_item_id is None,
-        "share_link": f"coupon-go://bargain?session={s.id}",
-        "helps": [_help_out(db, h) for h in
-                  db.query(BargainHelp).filter(
-                      BargainHelp.session_id == s.id)
-                  .order_by(BargainHelp.id).all()],
-        "refunds": [_refund_out(r) for r in
-                    db.query(BargainRefund).filter(
-                        BargainRefund.session_id == s.id)
-                    .order_by(BargainRefund.id).all()],
-    }
+    return sessions_out_batch(db, [s], user_id=user_id)[0]
 
 
 # ---- settlement (timeout / unpurchased-success) ----
@@ -375,7 +488,7 @@ def list_campaigns(status: str | None = None, db: Session = Depends(get_db)):
         if c.status == "active" and c.expires_at and _now() > c.expires_at:
             c.status = "expired"
     db.commit()
-    return {"campaigns": [campaign_out(db, c) for c in campaigns]}
+    return {"campaigns": campaigns_out_batch(db, campaigns)}
 
 
 @router.post("/bargain-campaigns")
@@ -474,8 +587,7 @@ def my_sessions(user: models.User = Depends(get_current_user),
                 .order_by(BargainSession.id.desc()).all())
     for s in sessions:
         settle_session(db, s)
-    return {"sessions": [session_out(db, s, user_id=user.id)
-                         for s in sessions]}
+    return {"sessions": sessions_out_batch(db, sessions, user_id=user.id)}
 
 
 @router.post("/bargain-sessions/{session_id}/help")

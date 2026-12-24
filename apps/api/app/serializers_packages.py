@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from . import config, models
 from .cashback_service import dinein_offer_eligible
+from .coupon_gifts import can_gift, link_ready
 from .offer_decision import package_decision
 from .package_templates import current_package_coupon
 from .order_allocation import wallet_order_consistent
@@ -14,6 +15,7 @@ from .models_line_b import Review, ReviewHelpfulVote, ShopRating
 from .models_line_f import Settlement, SettlementItem, SettlementReversal
 from .models_packages import LatePaymentRefund, Order, Package, Payment, Refund
 from .serializers import _json_list, _json_value, coupon_branch_ids
+from .timeutil import utcnow
 
 REFUND_POLICY_TEXT = {
     "anytime": "未使用隨時退，過期自動退",
@@ -619,7 +621,67 @@ def payment_out(pay: Payment) -> dict:
     }
 
 
-def order_wallet_refundable(db: Session, order: Order, items=None, payments=None, *, active_receipts=None) -> bool:
+def _compute_order_gift_summary(
+    db: Session,
+    o: Order,
+    wallet_items: list[models.WalletItem],
+    coupons_by_id: dict[int, models.Coupon],
+    shop: models.Shop | None,
+    gifts_by_sender_id: dict[int, models.CouponGift],
+    any_history_wi_ids: set[int],
+    now,
+) -> tuple[str, int, int | None]:
+    if not wallet_items:
+        return "none", 0, None
+    gifted_count = 0
+    pending_items: list[models.WalletItem] = []
+    for item in wallet_items:
+        g = gifts_by_sender_id.get(item.id)
+        if g is not None and g.recipient_wallet_item_id is not None:
+            gifted_count += 1
+        elif g is not None and link_ready(g, now):
+            pending_items.append(item)
+    if pending_items:
+        gift_status = "pending"
+    elif gifted_count > 0 and gifted_count >= len(wallet_items):
+        gift_status = "sent"
+    elif gifted_count > 0:
+        gift_status = "partial"
+    else:
+        gift_status = "none"
+    giftable_wallet_item_id: int | None = None
+    if pending_items:
+        giftable_wallet_item_id = pending_items[0].id
+    else:
+        for item in wallet_items:
+            g = gifts_by_sender_id.get(item.id)
+            if g is not None and g.recipient_wallet_item_id is not None:
+                continue
+            item_coupon = coupons_by_id.get(item.coupon_id) if item.coupon_id else None
+            if can_gift(
+                db,
+                item,
+                item_coupon,
+                shop,
+                now,
+                has_history=(item.id in any_history_wi_ids),
+                order=o,
+                order_items=wallet_items,
+            ):
+                giftable_wallet_item_id = item.id
+                break
+    return gift_status, gifted_count, giftable_wallet_item_id
+
+
+def order_wallet_refundable(
+    db: Session,
+    order: Order,
+    items=None,
+    payments=None,
+    *,
+    active_receipts=None,
+    accepted_gifts=None,
+) -> bool:
     if order.payment_status != "paid" or order.refund_status not in ("none", "rejected"):
         return False
     if items is None:
@@ -628,6 +690,12 @@ def order_wallet_refundable(db: Session, order: Order, items=None, payments=None
         return False
     if any(i.status != 1 or i.used_at is not None or
                         i.refund_hold_previous_status is not None for i in items):
+        return False
+    if accepted_gifts is None and items:
+        accepted_gifts = db.query(models.CouponGift.sender_wallet_item_id).filter(
+            models.CouponGift.sender_wallet_item_id.in_([i.id for i in items]),
+            models.CouponGift.recipient_wallet_item_id.isnot(None)).first()
+    if accepted_gifts:
         return False
     if any(((db.get(models.Coupon, i.coupon_id).refund_policy or "anytime")
             if db.get(models.Coupon, i.coupon_id) else "anytime") != "anytime" for i in items):
@@ -646,127 +714,8 @@ def order_wallet_refundable(db: Session, order: Order, items=None, payments=None
 
 
 def order_out(db: Session, o: Order) -> dict:
-    pkg = None
-    if o.package_id:
-        pkg = db.query(Package).filter(Package.id == o.package_id).first()
-    shop = None
-    if pkg:
-        shop = db.query(models.Shop).filter(models.Shop.id == pkg.shop_id).first()
-    coupon = None
-    if getattr(o, "coupon_id", None):
-        coupon = db.query(models.Coupon).filter(
-            models.Coupon.id == o.coupon_id).first()
-        if coupon is not None and shop is None:
-            shop = db.query(models.Shop).filter(
-                models.Shop.id == coupon.shop_id).first()
-    wallet_items = (db.query(models.WalletItem).filter_by(order_id=o.id)
-                    .order_by(models.WalletItem.id).all()) if o.id else []
-    wallet_item = wallet_items[0] if wallet_items else None
-    wallet_item_id = wallet_item.id if wallet_item else None
-    latest_refund = (db.query(Refund).filter(Refund.order_id == o.id)
-                     .order_by(Refund.id.desc()).first())
-    payments = (db.query(Payment).filter(Payment.order_id == o.id)
-                .order_by(Payment.id).all())
-    late_refunds = (db.query(LatePaymentRefund).filter_by(order_id=o.id)
-                    .order_by(LatePaymentRefund.id).all())
-    order_no = f"CG-{o.id:08d}" if o.id else ""
-    refund_amount = float(db.query(
-        func.coalesce(func.sum(Refund.amount), 0))
-        .filter(Refund.order_id == o.id,
-                Refund.status == "refunded").scalar() or 0)
-    voucher_redeemed = any(i.status == 2 or i.used_at is not None for i in wallet_items)
-    if wallet_items and not voucher_redeemed:
-        voucher_redeemed = bool(db.query(models.Redemption.id).filter(
-            models.Redemption.wallet_item_id.in_([i.id for i in wallet_items]),
-            models.Redemption.revoked_at.is_(None)).first())
-    refundable = order_wallet_refundable(db, o, wallet_items, payments)
-    fee, net, settlement_status = o.commission_amount, o.net_amount, o.settlement_status
-    if wallet_item and o.settlement_status != "void":
-        line = (db.query(models.Redemption.revoked_at, SettlementItem, SettlementReversal, Settlement.status)
-                .select_from(models.Redemption)
-                .outerjoin(SettlementItem, SettlementItem.redemption_id == models.Redemption.id)
-                .outerjoin(Settlement, Settlement.id == SettlementItem.settlement_id)
-                .outerjoin(SettlementReversal, SettlementReversal.item_id == SettlementItem.id)
-                .filter(models.Redemption.wallet_item_id == wallet_item.id)
-                .order_by(models.Redemption.id.desc()).first())
-        if line:
-            revoked_at, sale, reversal, status = line
-            if sale is not None:
-                settlement_status = status
-                fee = sale.commission + (reversal.commission if reversal else 0)
-                net = sale.amount + (reversal.amount if reversal else 0) - fee
-            if reversal or (revoked_at and sale is None):
-                settlement_status = "reversed"
-                if sale is None:
-                    fee = net = 0
-    settlement_amount_complete = True
-    if len(wallet_items) > 1 and o.settlement_status != "void":
-        from decimal import Decimal
-        row_states = []
-        fee, net = Decimal("0"), Decimal("0")
-        for item in wallet_items:
-            line = (db.query(models.Redemption.revoked_at, SettlementItem, SettlementReversal, Settlement.status)
-                    .select_from(models.Redemption)
-                    .outerjoin(SettlementItem, SettlementItem.redemption_id == models.Redemption.id)
-                    .outerjoin(Settlement, Settlement.id == SettlementItem.settlement_id)
-                    .outerjoin(SettlementReversal, SettlementReversal.item_id == SettlementItem.id)
-                    .filter(models.Redemption.wallet_item_id == item.id)
-                    .order_by(models.Redemption.id.desc()).first())
-            if not line:
-                row_states.append("unsettled")
-                settlement_amount_complete = False
-                continue
-            revoked_at, sale, reversal, status = line
-            if sale is None:
-                row_states.append("reversed" if revoked_at else "unsettled")
-                settlement_amount_complete = False
-                continue
-            line_fee = sale.commission + (reversal.commission if reversal else 0)
-            fee += line_fee
-            net += sale.amount + (reversal.amount if reversal else 0) - line_fee
-            row_states.append("reversed" if reversal or revoked_at else status)
-        settlement_status = row_states[0] if len(set(row_states)) == 1 else "partial"
-    return {
-        "id": o.id,
-        "order_id": o.id,
-        "order_no": order_no,
-        "demo_payment": bool(config.APP_ENV == "dev" and not config.STRIPE_SECRET_KEY and payments
-                             and (payments[-1].gateway_ref or "").startswith("pi_test_")),
-        "user_id": o.user_id,
-        "order_type": o.order_type,
-        "package_id": o.package_id,
-        "coupon_id": getattr(o, "coupon_id", None),
-        "coupon_name": coupon.coupon_name if coupon else "",
-        "quantity": o.quantity or 1,
-        "package_name": (wallet_item.coupon.coupon_name if wallet_item and wallet_item.coupon
-                         else db.get(models.Coupon, o.package_coupon_id).coupon_name
-                         if o.package_coupon_id and db.get(models.Coupon, o.package_coupon_id)
-                         else pkg.name if pkg else ""),
-        "shop_name": shop.name if shop else "",
-        "amount": float(o.amount or 0),
-        "paid_amount": float(o.paid_amount or 0),
-        "payment_method": o.payment_method or "",
-        "payment_status": o.payment_status,
-        "refund_status": o.refund_status,
-        "late_payment_refunds": [{"amount": float(r.amount), "currency": r.currency,
-                                  "status": r.status} for r in late_refunds],
-        "latest_refund_reason": latest_refund.reason if latest_refund else "",
-        "wallet_status": wallet_item.status if wallet_item else None,
-        "refund_amount": refund_amount,
-        "refundable": refundable,
-        "voucher_redeemed": voucher_redeemed,
-        "settlement_status": settlement_status,
-        "settlement_amount_complete": settlement_amount_complete,
-        "commission_amount": float(fee or 0),
-        "net_amount": float(net or 0),
-        "wallet_item_id": wallet_item_id,
-        "wallet_item_ids": [i.id for i in wallet_items],
-        "wallet_quantity_status": "ok" if not wallet_items or wallet_order_consistent(o, wallet_items) else "needs_review",
-        "order_wallet_quantity_status": "ok" if not wallet_items or wallet_order_consistent(o, wallet_items) else "needs_review",
-        "created_at": o.created_at,
-        "paid_at": o.paid_at,
-        "payments": [payment_out(p) for p in payments],
-    }
+    rows = orders_out_batch(db, [o])
+    return rows[0]
 
 
 def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
@@ -872,9 +821,33 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
     all_wi_ids = [
         wi.id for items in wallet_by_order.values() for wi in items if wi.id
     ]
-    active_receipt_wi_ids: set[int] = set()
-    latest_line_by_wi: dict[int, tuple] = {}
+    gifts_by_sender_id: dict[int, models.CouponGift] = {}
+    recip_wi_by_id: dict[int, models.WalletItem] = {}
     if all_wi_ids:
+        gifts_by_sender_id = {
+            g.sender_wallet_item_id: g
+            for g in db.query(models.CouponGift)
+            .filter(models.CouponGift.sender_wallet_item_id.in_(all_wi_ids))
+            .all()
+        }
+        recip_ids = [
+            g.recipient_wallet_item_id
+            for g in gifts_by_sender_id.values()
+            if g.recipient_wallet_item_id is not None
+        ]
+        if recip_ids:
+            recip_wi_by_id = {
+                rw.id: rw
+                for rw in db.query(models.WalletItem)
+                .filter(models.WalletItem.id.in_(recip_ids))
+                .all()
+            }
+
+    tracked_wi_ids = list(set(all_wi_ids) | set(recip_wi_by_id.keys()))
+    active_receipt_wi_ids: set[int] = set()
+    any_history_wi_ids: set[int] = set()
+    latest_line_by_wi: dict[int, tuple] = {}
+    if tracked_wi_ids:
         for wi_id, revoked_at, sale, reversal, st in (
             db.query(
                 models.Redemption.wallet_item_id,
@@ -893,14 +866,22 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
                 SettlementReversal,
                 SettlementReversal.item_id == SettlementItem.id,
             )
-            .filter(models.Redemption.wallet_item_id.in_(all_wi_ids))
+            .filter(models.Redemption.wallet_item_id.in_(tracked_wi_ids))
             .order_by(models.Redemption.id.desc())
             .all()
         ):
+            any_history_wi_ids.add(wi_id)
             if revoked_at is None:
                 active_receipt_wi_ids.add(wi_id)
             latest_line_by_wi.setdefault(wi_id, (revoked_at, sale, reversal, st))
 
+    def _effective_wi_id(wi: models.WalletItem) -> int:
+        g = gifts_by_sender_id.get(wi.id)
+        if g is not None and g.recipient_wallet_item_id is not None:
+            return g.recipient_wallet_item_id
+        return wi.id
+
+    now = utcnow()
     is_demo_env = bool(config.APP_ENV == "dev" and not config.STRIPE_SECRET_KEY)
     out: list[dict] = []
     for o in orders:
@@ -920,19 +901,31 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
         order_no = f"CG-{o.id:08d}" if o.id else ""
         refund_amount = float(refunded_sum_by_order.get(o.id, Decimal("0")))
 
-        voucher_redeemed = any(
-            i.status == 2 or i.used_at is not None for i in wallet_items
-        )
-        if wallet_items and not voucher_redeemed:
-            voucher_redeemed = any(
-                i.id in active_receipt_wi_ids for i in wallet_items
-            )
+        voucher_redeemed = False
+        for i in wallet_items:
+            eff_id = _effective_wi_id(i)
+            rw = recip_wi_by_id.get(eff_id) if eff_id != i.id else None
+            if (
+                i.status == 2
+                or i.used_at is not None
+                or (rw is not None and (rw.status == 2 or rw.used_at is not None))
+                or i.id in active_receipt_wi_ids
+                or eff_id in active_receipt_wi_ids
+            ):
+                voucher_redeemed = True
+                break
 
+        has_accepted_gift = any(
+            (g := gifts_by_sender_id.get(i.id)) is not None
+            and g.recipient_wallet_item_id is not None
+            for i in wallet_items
+        )
         consistent = not wallet_items or wallet_order_consistent(o, wallet_items)
         refundable = False
         if (
             o.payment_status == "paid"
             and o.refund_status in ("none", "rejected")
+            and not has_accepted_gift
             and wallet_order_consistent(o, wallet_items)
             and not any(
                 i.status != 1
@@ -949,7 +942,11 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
                 != "anytime"
                 for i in wallet_items
             )
-            and not any(i.id in active_receipt_wi_ids for i in wallet_items)
+            and not any(
+                i.id in active_receipt_wi_ids
+                or _effective_wi_id(i) in active_receipt_wi_ids
+                for i in wallet_items
+            )
         ):
             succeeded = next(
                 (p for p in reversed(payments) if p.status == "succeeded"), None
@@ -967,7 +964,8 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
             o.settlement_status,
         )
         if wallet_item and o.settlement_status != "void":
-            line = latest_line_by_wi.get(wallet_item.id)
+            eff_first = _effective_wi_id(wallet_item)
+            line = latest_line_by_wi.get(eff_first) or latest_line_by_wi.get(wallet_item.id)
             if line:
                 revoked_at, sale, reversal, status = line
                 if sale is not None:
@@ -988,7 +986,8 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
             row_states = []
             fee, net = Decimal("0"), Decimal("0")
             for item in wallet_items:
-                line = latest_line_by_wi.get(item.id)
+                eff_id = _effective_wi_id(item)
+                line = latest_line_by_wi.get(eff_id) or latest_line_by_wi.get(item.id)
                 if not line:
                     row_states.append("unsettled")
                     settlement_amount_complete = False
@@ -1009,6 +1008,17 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
             settlement_status = (
                 row_states[0] if len(set(row_states)) == 1 else "partial"
             )
+
+        gift_status, gifted_count, giftable_wallet_item_id = _compute_order_gift_summary(
+            db,
+            o,
+            wallet_items,
+            coupons_by_id,
+            shop,
+            gifts_by_sender_id,
+            any_history_wi_ids,
+            now,
+        )
 
         wi_coupon = (
             coupons_by_id.get(wallet_item.coupon_id)
@@ -1065,6 +1075,9 @@ def orders_out_batch(db: Session, orders: list[Order]) -> list[dict]:
                 "refund_amount": refund_amount,
                 "refundable": refundable,
                 "voucher_redeemed": voucher_redeemed,
+                "gift_status": gift_status,
+                "gifted_count": gifted_count,
+                "giftable_wallet_item_id": giftable_wallet_item_id,
                 "settlement_status": settlement_status,
                 "settlement_amount_complete": settlement_amount_complete,
                 "commission_amount": float(fee or 0),

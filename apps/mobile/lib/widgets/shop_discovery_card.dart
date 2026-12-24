@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../language.dart';
@@ -210,6 +211,35 @@ class ShopDiscoveryCard extends StatelessWidget {
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            key: ValueKey('copy-shop-address-${shop.id}'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () async {
+                              try {
+                                await Clipboard.setData(
+                                    ClipboardData(text: address));
+                                if (context.mounted) {
+                                  showCgToast(
+                                    context,
+                                    t('已複製地址', 'Address copied'),
+                                  );
+                                }
+                              } catch (_) {}
+                            },
+                            child: Tooltip(
+                              message: t('複製地址', 'Copy address'),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 2),
+                                child: Icon(
+                                  Icons.copy_rounded,
+                                  size: 13,
+                                  color: CgColors.textSecondary,
+                                ),
                               ),
                             ),
                           ),

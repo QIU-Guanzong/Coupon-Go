@@ -53,7 +53,7 @@ def get_wallet(page: int = Query(1, ge=1),
              and_(w.order_id.is_not(None), w.source != "purchase"), and_(w.source == "purchase",
              or_(o.id.is_(None), consistent.is_not(True)))), "needs_review"),
         (c.valid_to <= now, "expired"), (c.valid_from > now, "not_started"),
-        (or_(c.status.in_(("active", "sold_out")), and_(w.source == "purchase",
+        (or_(c.status.in_(("active", "sold_out")), and_(or_(w.source == "purchase", and_(w.source == "gift", c.kind == "package")),
              c.status.in_(("paused", "scheduled", "pending_review", "draft")))), "ready"),
         else_="needs_review")
     query = (db.query(w, state.label("presentation_state"))

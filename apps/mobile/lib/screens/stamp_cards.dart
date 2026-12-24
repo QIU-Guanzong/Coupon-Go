@@ -848,8 +848,14 @@ class _StampCardDetailScreenState extends State<_StampCardDetailScreenBody> {
     if (_loading || c == null) {
       return Scaffold(
         appBar: AppBar(title: Text(t('印花卡詳情', 'Stamp Card'))),
-        body: Center(child: _loading ? const CircularProgressIndicator()
-            : TextButton(onPressed: _load, child: Text(t('重新載入印花卡', 'Reload stamp card')))),
+        body: Center(
+          child: _loading
+              ? CgBrandLoader(label: t('正在載入印花卡…', 'Loading stamp card…'))
+              : TextButton(
+                  onPressed: _load,
+                  child: Text(t('重新載入印花卡', 'Reload stamp card')),
+                ),
+        ),
       );
     }
     final target = (c['target_stamps'] as num?)?.toInt() ?? 5;

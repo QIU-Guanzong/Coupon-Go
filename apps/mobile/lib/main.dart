@@ -90,9 +90,12 @@ class _CouponGoAppState extends State<CouponGoApp> {
   Future<void> _initialise() async {
     if (mounted) setState(() { _startupFailed = false; _ready = false; });
     try {
-      await _language.load();
       if (publicTrial) {
-        final session = await _api.post('/trial/session');
+        final boot = await Future.wait<Object?>([
+          _language.load(),
+          _api.post('/trial/session'),
+        ]);
+        final session = boot[1]! as Map<String, dynamic>;
         if (session['mode'] != 'simulated' || session['reset'] is! bool) {
           throw const FormatException();
         }
@@ -121,7 +124,7 @@ class _CouponGoAppState extends State<CouponGoApp> {
         }
         _vendorMode = activeRole == 'vendor';
       } else {
-        await _api.loadToken();
+        await Future.wait([_language.load(), _api.loadToken()]);
       }
       unawaited(_api.appConfig.load());
       if (mounted) setState(() { _ready = true; _authed = _api.isLoggedIn; });
@@ -397,78 +400,79 @@ class SplashScreen extends StatelessWidget {
         gradient: RadialGradient(
           center: Alignment(0, -0.24),
           radius: 1.0,
-          colors: [Color(0xFFFFFDFB), Color(0xFFFDF7F5), Color(0xFFF7EBE8)],
+          colors: [Color(0xFFFFFDF9), Color(0xFFFAF7F2), Color(0xFFF3ECE3)],
         ),
       ),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 268, maxWidth: 320),
-          margin: const EdgeInsets.symmetric(horizontal: 20),
-          padding: const EdgeInsets.fromLTRB(32, 28, 32, 24),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: CgColors.warmBorder),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFB31B1B).withValues(alpha: 0.08),
-                blurRadius: 36,
-                offset: const Offset(0, 14),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 92,
-                height: 92,
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFFCE2E39).withValues(alpha: 0.20),
-                    width: 2.5,
-                  ),
+      child: DefaultTextStyle(
+        style: const TextStyle(
+          inherit: false,
+          fontFamily: 'Roboto',
+          fontSize: 13,
+          color: Color(0xFF1F1A17),
+        ),
+        child: Center(
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 268, maxWidth: 320),
+            margin: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.fromLTRB(32, 28, 32, 24),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: CgColors.warmBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFB31B1B).withValues(alpha: 0.08),
+                  blurRadius: 36,
+                  offset: const Offset(0, 14),
                 ),
-                child: Container(
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 92,
+                  height: 92,
+                  padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: Colors.white,
                     shape: BoxShape.circle,
                     border: Border.all(
-                        color: const Color(0xFFF7D47A).withValues(alpha: 0.9),
-                        width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFB31B1B).withValues(alpha: 0.14),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
+                      color: const Color(0xFFC82832).withValues(alpha: 0.20),
+                      width: 2.5,
+                    ),
                   ),
-                  padding: const EdgeInsets.all(10),
-                  child: Image.asset(
-                    'assets/images/img_logo_cropped.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(Icons.pets_rounded,
-                        color: CgColors.primary, size: 36),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: const Color(0xFFF7D47A).withValues(alpha: 0.9),
+                          width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFB31B1B).withValues(alpha: 0.14),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(10),
+                    child: Image.asset(
+                      'assets/images/img_logo_cropped.png',
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.pets_rounded,
+                          color: CgColors.primary, size: 36),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Coupon GO!',
-                style: TextStyle(
-                  inherit: false,
-                  fontFamily: 'Roboto',
-                  color: Color(0xFFC8232C),
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                  fontStyle: FontStyle.italic,
-                  letterSpacing: -0.6,
+                const SizedBox(height: 14),
+                const CgBrandWordmark(
+                  tone: CgBrandTone.onSurface,
+                  fontSize: 25,
+                  showTicketIcon: false,
+                  showHkBadge: true,
                 ),
-              ),
-              const SizedBox(height: 4),
+                const SizedBox(height: 6),
               const Text(
                 '香港本地飲食及生活優惠通行證',
                 style: TextStyle(
@@ -506,6 +510,7 @@ class SplashScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -588,6 +593,25 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     widget.api.addListener(_readRole);
     _readRole();
+    final isTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!isTest) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          precacheImage(
+            const AssetImage('assets/images/img_logo_cropped.png'),
+            context,
+          ).catchError((Object _) {}),
+        );
+        unawaited(
+          precacheImage(
+            const AssetImage('assets/images/qbot_peeking.png'),
+            context,
+          ).catchError((Object _) {}),
+        );
+      });
+    }
   }
 
   Future<void> _readRole() async {
@@ -1157,14 +1181,18 @@ class _HomeShellState extends State<HomeShell> {
                     selectedLabelTextStyle: TextStyle(
                         color: scheme.onSurface, fontWeight: FontWeight.w700),
                     leading: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 16, 8, 24),
+                      padding: const EdgeInsets.fromLTRB(12, 16, 6, 24),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text('Coupon GO!',
-                            style: TextStyle(
-                                color: scheme.onSurface,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900)),
-                        const SizedBox(width: 8),
+                        Flexible(
+                          child: CgBrandWordmark(
+                            tone: dark
+                                ? CgBrandTone.onCrimson
+                                : CgBrandTone.onSurface,
+                            fontSize: 15.5,
+                            showHkBadge: false,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                         IconButton(
                           onPressed: openMenu,
                           tooltip: MaterialLocalizations.of(context)
@@ -1283,26 +1311,22 @@ class _HomeShellState extends State<HomeShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Image.asset(
-                            'assets/images/logo.png',
-                            height: 20,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.centerLeft,
-                            errorBuilder: (_, __, ___) => Text(
-                              'COUPON GO!',
-                              style: TextStyle(
-                                color: theme.appBarTheme.foregroundColor,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
+                          CgBrandWordmark(
+                            tone: widget.vendorMode
+                                ? CgBrandTone.onMerchantGold
+                                : CgBrandTone.onCrimson,
+                            fontSize: 17.5,
+                            showTicketIcon: false,
+                            showHkBadge: true,
                           ),
                           const SizedBox(height: 5),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.18),
+                              color: widget.vendorMode
+                                  ? CgColors.vendorInk.withValues(alpha: 0.10)
+                                  : Colors.white.withValues(alpha: 0.18),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(

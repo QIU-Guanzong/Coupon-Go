@@ -562,15 +562,20 @@ def test_trial_review_helpful_limited_alert_and_vendor_members_are_isolated(gate
     assert a.post('/api/v3/admin/shops/1/members', headers=vendor_a, json={}).status_code == 403
 
     # Limited-time notification opt-in works inside the session without crossing sessions.
-    alert = a.post('/api/v3/limited-time-notification', headers=customer_a)
+    alert = a.post('/api/v3/limited-time-notification?enabled=true', headers=customer_a)
     assert alert.status_code == 200, alert.text
+    assert alert.json()['limited_time_notification'] is True
 
     # Helpful vote on a visible review is scoped strictly to the current browser session.
     reviews = a.get('/api/v3/shops/1/reviews', headers=customer_a).json().get('reviews', [])
     if reviews:
         rid = reviews[0]['id']
         before = reviews[0].get('helpful_count', 0)
-        voted = a.post(f'/api/v3/reviews/{rid}/helpful', headers=customer_a)
+        voted = a.post(
+            f'/api/v3/reviews/{rid}/helpful',
+            headers=customer_a,
+            json={'helpful': True},
+        )
         assert voted.status_code == 200, voted.text
         assert voted.json()['helpful_count'] == before + 1
         other_reviews = b.get('/api/v3/shops/1/reviews', headers=customer_b).json().get('reviews', [])
