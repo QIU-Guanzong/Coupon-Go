@@ -111,9 +111,29 @@ else
   echo "=== [2/5] 已按 --skip-tests 跳过测试 ==="
 fi
 
+slim_web_dir() {
+  local dir="$1"
+  # Drop browser-unused Wasm debug symbol maps (~6.4MB per bundle)
+  rm -f "${dir}/canvaskit/"*.js.symbols "${dir}/canvaskit/chromium/"*.js.symbols
+  # Drop unreferenced legacy APK images from the web release output only
+  rm -f \
+    "${dir}/assets/assets/images/splash.gif" \
+    "${dir}/assets/assets/images/dummy_image_1.png" \
+    "${dir}/assets/assets/images/bg_main.png"
+}
+
 precompress_web_dir() {
   local dir="$1"
-  find "${dir}" -type f ! -name "*.gz" -exec gzip -9 -k -f {} +
+  # Only gzip compressible text/wasm/font/svg assets; skip already-compressed images
+  find "${dir}" -type f \
+    ! -name "*.gz" \
+    ! -name "*.png" \
+    ! -name "*.jpg" \
+    ! -name "*.jpeg" \
+    ! -name "*.webp" \
+    ! -name "*.gif" \
+    ! -name "*.woff2" \
+    -exec gzip -9 -k -f {} +
 }
 
 mkdir -p "${RELEASE_DIR}" "${PACKAGE_DIR}"
@@ -143,6 +163,7 @@ else
   )
 fi
 cp -R "${MOBILE_DIR}/build/web" "${PREVIEW_WEB_DIR}"
+slim_web_dir "${PREVIEW_WEB_DIR}"
 precompress_web_dir "${PREVIEW_WEB_DIR}"
 
 echo "=== [4/5] 构建模拟交互体验版 (/coupongo-trial/) ==="
@@ -156,6 +177,7 @@ rm -rf "${MOBILE_DIR}/build/web"
     --dart-define="PUBLIC_WEB_URL=${TRIAL_WEB_URL}"
 )
 cp -R "${MOBILE_DIR}/build/web" "${TRIAL_WEB_DIR}"
+slim_web_dir "${TRIAL_WEB_DIR}"
 precompress_web_dir "${TRIAL_WEB_DIR}"
 rm -rf "${MOBILE_DIR}/build/web"
 

@@ -211,6 +211,7 @@ class _QBotScreenState extends State<QBotScreen> {
   final _messages = <(String, String, String?, List<QBotOffer>, List<Shop>)>[];
   Map<String, dynamic>? _shoppingContext;
   bool _locating = false;
+  List<String> _latestFollowUps = const [];
   bool _failedLocal = false;
   String? _failedPreference;
   ({double lat, double lng})? _location;
@@ -989,6 +990,7 @@ class _QBotScreenState extends State<QBotScreen> {
       if (!retry) _messages.add(('user', q, null, const [], const []));
       _location = searchPosition;
       _latestLookup = null;
+      _latestFollowUps = const [];
       _sending = true;
       _failed = false;
       _rateLimited = false;
@@ -1055,6 +1057,12 @@ class _QBotScreenState extends State<QBotScreen> {
           offers,
           places,
         ));
+        _latestFollowUps = (data['follow_ups'] as List? ?? const [])
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .take(3)
+            .toList();
       });
     } catch (error) {
       if (mounted && id == _conversation) {
@@ -1356,6 +1364,7 @@ class _QBotScreenState extends State<QBotScreen> {
                   : () => setState(() {
                         _conversation++;
                         _messages.clear();
+                        _latestFollowUps = const [];
                         _openingOffer = null;
                         _ctxDistrict = null;
                         _ctxPeople = null;
@@ -1854,6 +1863,62 @@ class _QBotScreenState extends State<QBotScreen> {
                                     ? t('比較附近套餐', 'Compare nearby packages')
                                     : t('比較這區套餐',
                                         'Compare packages in this district')),
+                              ),
+                            ),
+                          if (!_sending && _latestFollowUps.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6, bottom: 4),
+                              child: Wrap(
+                                spacing: 7,
+                                runSpacing: 7,
+                                children: [
+                                  for (var i = 0; i < _latestFollowUps.length; i++)
+                                    Material(
+                                      color: const Color(0xFFFFFBF4),
+                                      shape: const StadiumBorder(
+                                        side: BorderSide(
+                                          color: Color(0xFFE7D3C5),
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        key: ValueKey('qbot-followup-$i'),
+                                        onTap: () => _ask(
+                                          _latestFollowUps[i],
+                                          localLookup: true,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 11,
+                                            vertical: 6,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.subdirectory_arrow_right_rounded,
+                                                size: 13.5,
+                                                color: CgColors.primary,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  _latestFollowUps[i],
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: CgColors.editorialInk,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           if (_sending)

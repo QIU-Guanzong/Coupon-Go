@@ -109,6 +109,13 @@ class PublicPreviewTest(unittest.TestCase):
         from app.routers.home import app_config
         actual = self.client.get("/api/v3/app-config")
         self.assertEqual(actual.status_code, 200)
+        self.assertIn("etag", actual.headers)
+        self.assertIn("max-age=300", actual.headers.get("cache-control", ""))
+        not_mod = self.client.get(
+            "/api/v3/app-config",
+            headers={"If-None-Match": actual.headers["etag"]},
+        )
+        self.assertEqual(not_mod.status_code, 304)
         public_fields = {
             "points_claim", "points_redeem", "points_review",
             "qr_ttl_seconds", "cashback_unlock_days",

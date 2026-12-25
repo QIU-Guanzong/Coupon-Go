@@ -94,8 +94,6 @@ void main() {
   for (final en in [true, false]) {
     testWidgets('records and CSV share date window at 390px, english=$en',
         (tester) async {
-      final api = ApiClient(baseUrl: 'https://example.test');
-      addTearDown(api.dispose);
       final csvLabel = en ? 'Export CSV' : '匯出 CSV';
       final start = DateTime.now().subtract(const Duration(days: 6));
       final end = DateTime.now().subtract(const Duration(days: 2));
@@ -112,6 +110,8 @@ void main() {
             : 'Other window';
         return q['format'] == 'csv' ? _csv(label) : _json(label);
       });
+      final api = ApiClient(baseUrl: 'https://example.test', httpClient: client);
+      addTearDown(api.dispose);
       await http.runWithClient(() async {
         await _open(tester, api, en);
         expect(find.byKey(const ValueKey('vendor-date-presets')), findsOneWidget);
@@ -150,8 +150,6 @@ void main() {
   testWidgets(
       'new date beats late list and CSV; session change drops pending CSV',
       (tester) async {
-    final api = ApiClient(baseUrl: 'https://example.test');
-    addTearDown(api.dispose);
     final start = DateTime.now().subtract(const Duration(days: 6));
     final end = DateTime.now().subtract(const Duration(days: 2));
     final lateList = Completer<http.Response>();
@@ -174,6 +172,8 @@ void main() {
       if (!q.containsKey('to')) return lateList.future;
       return _json('Current narrowed list');
     });
+    final api = ApiClient(baseUrl: 'https://example.test', httpClient: client);
+    addTearDown(api.dispose);
     final button = find.byWidgetPredicate(
         (widget) => widget is IconButton && widget.tooltip == 'Export CSV');
     await http.runWithClient(() async {
@@ -211,8 +211,6 @@ void main() {
 
   testWidgets('open one-sided preview closes on account switch',
       (tester) async {
-    final api = ApiClient(baseUrl: 'https://example.test');
-    addTearDown(api.dispose);
     final end = DateTime.now().subtract(const Duration(days: 2));
     final rangeRequests = <Map<String, String>>[];
     final client = MockClient((request) async {
@@ -222,6 +220,8 @@ void main() {
           ? _csv('selected CSV rows')
           : _json('selected records');
     });
+    final api = ApiClient(baseUrl: 'https://example.test', httpClient: client);
+    addTearDown(api.dispose);
     await http.runWithClient(() async {
       await _open(tester, api, true);
       await _pick(tester, false, end);

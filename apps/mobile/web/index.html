@@ -51,7 +51,21 @@
         const m = document.createElement('link');
         m.rel = 'modulepreload';
         m.href = 'main.dart.mjs';
-        document.head.append(w, m);
+        const hasImageCodecs = typeof ImageDecoder !== 'undefined';
+        const hasChromiumBreakIterators =
+            typeof Intl !== 'undefined' &&
+            typeof Intl.v8BreakIterator !== 'undefined' &&
+            typeof Intl.Segmenter !== 'undefined';
+        const sk = document.createElement('link');
+        sk.rel = 'preload';
+        sk.href = (hasImageCodecs && hasChromiumBreakIterators)
+            ? 'canvaskit/skwasm.wasm'
+            : 'canvaskit/skwasm_heavy.wasm';
+        sk.as = 'fetch';
+        sk.type = 'application/wasm';
+        sk.crossOrigin = 'anonymous';
+        sk.setAttribute('fetchpriority', 'high');
+        document.head.append(w, m, sk);
       } else {
         const j = document.createElement('link');
         j.rel = 'preload';

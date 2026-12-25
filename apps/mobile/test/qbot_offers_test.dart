@@ -402,4 +402,20 @@ void main() {
     expect(find.byType(CouponDetailScreen), findsNothing);
     expect(find.text('Tea coupon'), findsNothing);
   });
+
+  testWidgets('follow_ups render tactile pills and submit follow-up query on tap',
+      (tester) async {
+    final api = _BotApi()
+      ..lookup = {
+        'follow_ups': ['Causeway Bay walk-in', 'Flash deals today'],
+      };
+    await _ask(tester, api);
+    final pill = find.byKey(const ValueKey('qbot-followup-0'));
+    expect(pill, findsOneWidget);
+    expect(find.text('Causeway Bay walk-in'), findsOneWidget);
+    await tester.ensureVisible(pill);
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    expect(api.postBodies.last?['message'], 'Causeway Bay walk-in');
+  });
 }

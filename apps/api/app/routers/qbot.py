@@ -460,6 +460,101 @@ def _flash_answer(items, language, preview, search):
     return {"answer": "\n\n".join(lines), "points_balance": None, "offers": offers}
 
 
+_BUDGET_CEILING = re.compile(
+    r"(?:HK\$|HKD|\$|港[幣币])?\s*(\d{2,5}(?:\.\d{1,2})?)\s*(?:蚊|元|港元)?\s*(?:以下|或以下|之內|以内|以內|under)",
+    re.I,
+)
+_BUDGET_UNDER = re.compile(r"\b(?:under|below|max)\s*(?:HK\$|HKD|\$)?\s*(\d{2,5}(?:\.\d{1,2})?)", re.I)
+
+
+def _extract_budget_ceiling(text: str) -> Decimal | None:
+    match = _BUDGET_UNDER.search(text) or _BUDGET_CEILING.search(text)
+    if not match:
+        return None
+    try:
+        val = Decimal(match.group(1))
+        return val if val > 0 else None
+    except Exception:
+        return None
+
+
+def _build_follow_ups(question, lookup, result) -> list[str]:
+    en = question.language == "en"
+    current = question.message.strip()
+    raw: list[str] = []
+    if isinstance(lookup, PlaceLookup):
+        if lookup.place:
+            district = lookup.place[1 if en else 0]
+            if en:
+                raw = [
+                    f"Packages for 2 in {district}",
+                    f"Walk-in dining in {district}",
+                    f"Flash coupons in {district}",
+                ]
+            else:
+                raw = [
+                    f"{district}二人套餐",
+                    f"{district}免預約餐廳",
+                    f"{district}限時優惠券",
+                ]
+        else:
+            raw = (
+                ["Packages for 2 near me", "Flash deals today", "How do I redeem a coupon?"]
+                if en else ["附近二人套餐", "今日到期優惠", "點樣用券"]
+            )
+    elif isinstance(lookup, OfferSearch):
+        if lookup.kind == "package":
+            opts = lookup.context
+            if en:
+                if opts.per_person is None and opts.total is None:
+                    raw.append("Up to HK$150 per person")
+                if not opts.walk_in:
+                    raw.append("No booking required")
+                if not opts.no_service:
+                    raw.append("No service fee")
+                raw.append("Pick another district")
+            else:
+                if opts.per_person is None and opts.total is None:
+                    raw.append("每人預算 HK$150")
+                if not opts.walk_in:
+                    raw.append("免預約")
+                if not opts.no_service:
+                    raw.append("免加一")
+                raw.append("改選其他地區")
+        else:
+            raw = (
+                ["Deals ending today", "Citywide flash deals", "Compare packages for 2"]
+                if en else ["今日到期優惠", "全港限時秒殺", "比較二人套餐"]
+            )
+    elif lookup == "voucher_expiry":
+        raw = (
+            ["How do I redeem a coupon?", "Refund policy", "What offers are available?"]
+            if en else ["點樣用券", "退款條款", "有咩優惠"]
+        )
+    elif lookup == "redeem_guide":
+        raw = (
+            ["How do Q Points work?", "What if my code expired?", "Refund policy"]
+            if en else ["積分點賺", "兌換碼過咗期點算", "退款條款"]
+        )
+    elif lookup == "points_guide":
+        raw = (
+            ["How do stamp cards work?", "How do I redeem a coupon?", "Flash deals"]
+            if en else ["印花卡點玩", "點樣用券", "限時秒殺"]
+        )
+    elif lookup in ("stamp_guide", "bargain_guide", "refund_guide"):
+        raw = (
+            ["How do Q Points work?", "How do I redeem a coupon?", "What offers are available?"]
+            if en else ["積分點賺", "點樣用券", "有咩優惠"]
+        )
+    deduped = []
+    for item in raw:
+        if item != current and item not in deduped:
+            deduped.append(item)
+        if len(deduped) >= 3:
+            break
+    return deduped
+
+
 def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *, preview, user=None):
     en = question.language == "en"
     if lookup == "voucher_expiry":
@@ -472,7 +567,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             "如果只係兌換碼過期，而張券仍有效同未使用，可以喺 Q Wallet 打開未使用嘅券，重新出示就會換新碼。\n\n"
             "如果張券本身已過期，就唔可以再出示或核銷。付費券或套餐可以喺「我的訂單」睇退款條款同狀態。"
         )
-        return {"answer": answer, "points_balance": None, "offers": []}
+        res = {"answer": answer, "points_balance": None, "offers": []}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     if lookup == "redeem_guide":
         ttl_min = max(1, config.QR_TTL_SECONDS // 60)
         answer = (
@@ -483,7 +580,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             f"到店後打開 Q Wallet「未使用」嘅優惠券或套餐券，向店員出示動態 QR 碼或 6 位兌換碼（有效期 {ttl_min} 分鐘，重新出示會即時換新碼）。\n\n"
             "店員喺商家端掃碼進入「預核銷」，核對店名同套餐內容無誤後按「確認核銷」即完成，顧客全程只需出示二維碼，毋須自己撳確認。"
         )
-        return {"answer": answer, "points_balance": None, "offers": []}
+        res = {"answer": answer, "points_balance": None, "offers": []}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     if lookup == "points_guide":
         bal = points_balance(db, user.id) if (user is not None and db is not None) else None
         answer = (
@@ -496,7 +595,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             f"付費券及套餐於到店核銷時，按該券實付港幣每 HK$1 賺取 {config.POINTS_PER_HKD} 分（向下取整）。\n\n"
             f"你可以用 {config.POINTS_EXCHANGE_COST} 分兌換指定精選優惠券，或到「Q Point 商城」換領茶飲、禮券及數碼禮品（積分不可兌現或提取）。"
         )
-        return {"answer": answer, "points_balance": bal, "offers": []}
+        res = {"answer": answer, "points_balance": bal, "offers": []}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     if lookup == "stamp_guide":
         answer = (
             "Open Stamp Cards from the home screen or your profile to join a store's stamp campaign. "
@@ -505,7 +606,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             if en else
             "喺首頁或個人中心打開「印花卡」，揀選心水商戶即可領卡儲印花。每次符合消費條件即可累積印花，集齊目標數量後撳「領取獎賞」，獎賞優惠券會即時存入你嘅 Q Wallet！"
         )
-        return {"answer": answer, "points_balance": None, "offers": []}
+        res = {"answer": answer, "points_balance": None, "offers": []}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     if lookup == "bargain_guide":
         answer = (
             "Pick an active deal on the Bargain page to reserve 1 unit of stock, then share the invite with friends "
@@ -515,7 +618,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             "喺「砍價」專區揀選套餐發起砍價即可鎖定 1 份庫存，分享連結邀請好友每人幫砍一刀（新用戶助力砍得更多）。\n\n"
             "砍到底價或成團後確認購買，套餐券即存入 Q Wallet 到店掃碼核銷；若逾時未成團則自動釋放庫存並按條款原路退回差額。"
         )
-        return {"answer": answer, "points_balance": None, "offers": []}
+        res = {"answer": answer, "points_balance": None, "offers": []}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     if lookup == "refund_guide":
         demo_note = (
             " In the interactive trial sandbox, refunds update simulated order records without real money charges."
@@ -530,17 +635,28 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             "「僅過期自動退」於到期後自動處理；「特價券不設退款」則不可退。\n\n"
             f"已核銷嘅券不可退款；如店員剛撤銷誤掃核銷，請重新打開「我的訂單 → 訂單詳情」查看並提交退款申請。{demo_note}"
         )
-        return {"answer": answer, "points_balance": None, "offers": []}
+        res = {"answer": answer, "points_balance": None, "offers": []}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     if isinstance(lookup, PlaceLookup):
         result = place_answer(db, lookup, question.language, preview)
         result["result_kind"] = "nearby"
         if (lookup.offer or lookup.include_offers) and result["places"]:
             items = catalog(db, question.message, places=_shop_branches(result["places"]), offer=lookup.offer or "any")
+            ceiling = _extract_budget_ceiling(question.message)
+            if ceiling is not None:
+                def _budget_rank(item):
+                    price_val = Decimal(str(item.get("payable_hkd", item.get("price_hkd", item.get("claim_price_hkd", 0)))))
+                    min_val = Decimal(str(item.get("min_spend_hkd", 0)))
+                    effective = price_val if item["type"] == "package" or price_val > 0 else min_val
+                    return (0 if effective <= ceiling else 1, effective)
+                items = sorted(items, key=_budget_rank)
             result["offers"] = [_offer_card(item, question.language) for item in items[:4]]
         if lookup.place or lookup.position:
             options = question.shopping_context or ShoppingContext()
             options = options.model_copy(update={"district": lookup.place[0] if lookup.place else None})
             result["shopping_context"] = options.model_dump(mode="json")
+        result["follow_ups"] = _build_follow_ups(question, lookup, result)
         return result
 
     options = lookup.context
@@ -579,7 +695,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
         places = _shop_branches(shops)
     items = catalog(db, question.message, search=lookup, places=places)
     if lookup.kind == "coupon":
-        return {**_flash_answer(items, question.language, preview, lookup), **context}
+        res = {**_flash_answer(items, question.language, preview, lookup), **context}
+        res["follow_ups"] = _build_follow_ups(question, lookup, res)
+        return res
     answer = comparison_answer(items, question.language, preview, lookup)
     if not items:
         changes = []
@@ -593,7 +711,9 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
             if catalog(db, question.message, search=relaxed, places=places):
                 answer["relax_one"] = field
                 break
-    return {**answer, **context}
+    res = {**answer, **context}
+    res["follow_ups"] = _build_follow_ups(question, lookup, res)
+    return res
 
 
 @router.post("/qbot/chat")

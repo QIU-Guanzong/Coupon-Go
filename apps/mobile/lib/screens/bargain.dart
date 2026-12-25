@@ -1852,8 +1852,8 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                         const SizedBox(height: 6),
                         Text(
                           context.tr(
-                            '體驗版每個瀏覽器擁有獨立私密資料庫，不設跨帳號好友助力與砍價結算；正式版分享以下 WhatsApp 召集令即可邀請好友砍至底價。',
-                            'Each trial browser runs in its own isolated sandbox without cross-user friend cuts; in production, share the WhatsApp invite below so friends can cut the price to the floor.',
+                            '本瀏覽器為獨立私密空間，暫不設跨帳號好友助力；分享以下 WhatsApp 召集令即可邀請好友一齊砍至底價。',
+                            'Each browser runs in its own private space without cross-user friend cuts; share the WhatsApp invite below so friends can cut the price together.',
                           ),
                           style: const TextStyle(
                             fontSize: 12.5,

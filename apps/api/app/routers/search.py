@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import google_places, models
@@ -31,16 +31,47 @@ def auto_suggestion(keyword: str, db: Session = Depends(get_db)):
     """Three-branch suggestion (from REVERSE.md §2):
     coupon -> coupon detail; non-coupon + has_branch=1 -> branch detail;
     otherwise -> shop detail."""
-    kw = f"%{keyword}%"
+    kw_low = keyword.strip().lower()
+    if not kw_low:
+        return {"suggestions": [], "keyword": keyword}
     out = []
-    coupons = (db.query(models.Coupon)
-               .filter(models.Coupon.status == "active", models.Coupon.valid_from <= _now(),
-                       models.Coupon.valid_to > _now(), models.Coupon.coupon_name.like(kw))
-               .order_by(models.Coupon.id).limit(5).all())
+    coupons = (
+        db.query(models.Coupon)
+        .join(models.Shop, models.Coupon.shop_id == models.Shop.id)
+        .filter(
+            models.Shop.is_approved.is_(True),
+            models.Coupon.status == "active",
+            models.Coupon.valid_from <= _now(),
+            models.Coupon.valid_to > _now(),
+            or_(
+                func.lower(models.Coupon.coupon_name).contains(kw_low, autoescape=True),
+                func.lower(func.coalesce(models.Coupon.name_en, "")).contains(kw_low, autoescape=True),
+            ),
+        )
+        .order_by(models.Coupon.id)
+        .limit(5)
+        .all()
+    )
     for row in coupons_out_batch(db, coupons):
         out.append({"kind": "coupon", "id": row["id"], "title": row["coupon_name"],
                     "subtitle": "", "has_branch": 0, "offer_decision": row["offer_decision"]})
-    shops = db.query(models.Shop).filter(models.Shop.name.like(kw)).limit(5).all()
+    shops = (
+        db.query(models.Shop)
+        .outerjoin(models.Area, models.Shop.area_id == models.Area.id)
+        .filter(
+            models.Shop.is_approved.is_(True),
+            or_(
+                func.lower(models.Shop.name).contains(kw_low, autoescape=True),
+                func.lower(func.coalesce(models.Shop.name_en, "")).contains(kw_low, autoescape=True),
+                func.lower(func.coalesce(models.Shop.address, "")).contains(kw_low, autoescape=True),
+                func.lower(func.coalesce(models.Area.name, "")).contains(kw_low, autoescape=True),
+                func.lower(func.coalesce(models.Area.name_en, "")).contains(kw_low, autoescape=True),
+            ),
+        )
+        .order_by(models.Shop.id)
+        .limit(5)
+        .all()
+    )
     branch_counts = (
         dict(
             db.query(models.Branch.shop_id, func.count(models.Branch.id))

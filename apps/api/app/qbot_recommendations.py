@@ -44,9 +44,9 @@ _FOLLOW_UP = re.compile(r"^(?:仲有|[還还]有|再推介|再推[薦荐]|再[�
 _SHOPS = re.compile(r"商[戶户]|餐[廳厅]|\b(?:shops?|stores?|restaurants?)\b", re.I)
 _PARTY_DIGITS = dict(zip("一二三四五六七八九十", range(1, 11)))
 _CUISINES = {
-    "hotpot": ("火鍋", "火锅", "hotpot", "hot pot"),
-    "sushi": ("壽司", "寿司", "sushi"),
-    "dim_sum": ("點心", "点心", "dim sum"),
+    "hotpot": ("火鍋", "火锅", "打邊爐", "打边炉", "邊爐", "边炉", "hotpot", "hot pot"),
+    "sushi": ("壽司", "寿司", "omakase", "刺身", "sushi"),
+    "dim_sum": ("點心", "点心", "飲茶", "饮茶", "茶樓", "茶楼", "dim sum"),
     "coffee": ("咖啡", "coffee", "café"),
     "vegetarian": ("素食", "齋菜", "斋菜", "vegetarian"),
     "cantonese": ("粵菜", "粤菜", "廣東菜", "广东菜", "cantonese"),

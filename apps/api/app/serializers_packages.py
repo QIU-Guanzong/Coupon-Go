@@ -341,7 +341,11 @@ def package_out(db: Session, p: Package, user_id: int | None = None) -> dict:
 
 
 def packages_out_batch(
-    db: Session, packages: list[Package], user_id: int | None = None
+    db: Session,
+    packages: list[Package],
+    user_id: int | None = None,
+    *,
+    include_reviews: bool = True,
 ) -> list[dict]:
     """Batch version of package_out: ~8 SQL queries instead of ~12*N."""
     if not packages:
@@ -426,7 +430,7 @@ def packages_out_batch(
     reviews_by_shop: dict[int, list[Review]] = {}
     reviewer_ids: set[int] = set()
     sampled_review_ids: list[int] = []
-    if shop_ids:
+    if include_reviews and shop_ids:
         for rev in (
             db.query(Review)
             .filter(Review.shop_id.in_(shop_ids), Review.status == "visible")
@@ -444,21 +448,25 @@ def packages_out_batch(
     ratings_by_shop = {}
     if shop_ids:
         for r in db.query(ShopRating).filter(ShopRating.shop_id.in_(shop_ids)).all():
-            vis = all_visible_reviews.get(r.shop_id, [])
-            dist = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0}
-            tag_counts: dict[str, int] = {}
-            for rv in vis:
-                dist[str(max(1, min(5, round(rv.overall))))] += 1
-                seen_t: set[str] = set()
-                for t in rv.tags_list:
-                    ts = str(t or "").strip()
-                    if ts and ts not in seen_t:
-                        seen_t.add(ts)
-                        tag_counts[ts] = tag_counts.get(ts, 0) + 1
-            pop_tags = [
-                {"tag": k, "count": v}
-                for k, v in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
-            ]
+            if include_reviews:
+                vis = all_visible_reviews.get(r.shop_id, [])
+                dist = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0}
+                tag_counts: dict[str, int] = {}
+                for rv in vis:
+                    dist[str(max(1, min(5, round(rv.overall))))] += 1
+                    seen_t: set[str] = set()
+                    for t in rv.tags_list:
+                        ts = str(t or "").strip()
+                        if ts and ts not in seen_t:
+                            seen_t.add(ts)
+                            tag_counts[ts] = tag_counts.get(ts, 0) + 1
+                pop_tags = [
+                    {"tag": k, "count": v}
+                    for k, v in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+                ]
+            else:
+                dist = {}
+                pop_tags = []
             ratings_by_shop[r.shop_id] = {
                 "shop_id": r.shop_id,
                 "overall": r.overall,
@@ -478,10 +486,14 @@ def packages_out_batch(
             .filter(models.User.id.in_(reviewer_ids))
             .all()
         }
-        if reviewer_ids
+        if include_reviews and reviewer_ids
         else {}
     )
-    h_counts, h_mine, r_labels = _review_enrichment(db, sampled_review_ids, user_id)
+    h_counts, h_mine, r_labels = (
+        _review_enrichment(db, sampled_review_ids, user_id)
+        if include_reviews
+        else ({}, set(), {})
+    )
 
     sold_by_pkg = {
         pid: int(total or 0)
@@ -540,7 +552,7 @@ def packages_out_batch(
             time_slots = []
         time_slots = [str(t) for t in time_slots]
         stackable = rules.get("stackable")
-        latest = reviews_by_shop.get(p.shop_id, [])
+        latest = reviews_by_shop.get(p.shop_id, []) if include_reviews else []
         out.append(
             {
                 "id": p.id,

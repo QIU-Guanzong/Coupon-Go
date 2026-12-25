@@ -341,3 +341,55 @@ def test_qbot_dinner_recommendation_returns_dining_and_offers(offers):
     assert 30 not in place_ids
     assert reply["offers"], "Expected active dining offers alongside Causeway Bay dinner places"
     assert any(o["id"] == 301 and o["type"] == "package" for o in reply["offers"])
+    assert len(reply.get("follow_ups", [])) >= 2
+
+
+def test_qbot_cantonese_hotpot_and_budget_dining_filters_non_dining(offers):
+    now = datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc).replace(tzinfo=None)
+    offers.add_all([
+        models.Category(id=20, name="服務", name_en="Services", is_active=True),
+        models.Category(id=21, name="產品零售", name_en="Retail", is_active=True),
+        models.Category(id=22, name="飲食", name_en="Food & Drink", is_active=True),
+        models.Shop(
+            id=40, vendor_id=1, name="旺角美甲沙龍", category_id=20,
+            latitude=22.3192, longitude=114.1695, is_approved=True,
+        ),
+        models.Shop(
+            id=41, vendor_id=1, name="旺角精品零售店", category_id=21,
+            latitude=22.3193, longitude=114.1696, is_approved=True,
+        ),
+        models.Shop(
+            id=42, vendor_id=1, name="旺角麻辣火鍋店", category_id=22,
+            latitude=22.3191, longitude=114.1694, is_approved=True,
+        ),
+        models.Shop(
+            id=43, vendor_id=1, name="尖沙咀養生火鍋城", category_id=22,
+            latitude=22.2977, longitude=114.1723, is_approved=True,
+        ),
+    ])
+    offers.flush()
+    offers.add_all([
+        Package(
+            id=401, shop_id=42, name="旺角抵食一人鍋", original_price=138,
+            package_price=88, person_count=1, stock_left=5,
+            valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=402, shop_id=43, name="尖沙咀二人打邊爐餐", original_price=398,
+            package_price=268, person_count=2, stock_left=5,
+            valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        ),
+    ])
+    offers.commit()
+
+    mk = ask(offers, "旺角$100以下有咩食")
+    mk_cats = {p["category_name"] for p in mk["places"]}
+    assert mk["places"] and mk_cats == {"飲食"}
+    assert mk["offers"] and mk["offers"][0]["id"] == 401
+    assert len(mk.get("follow_ups", [])) >= 2
+
+    tst = ask(offers, "尖沙咀打邊爐")
+    tst_cats = {p["category_name"] for p in tst["places"]}
+    assert tst["places"] and tst_cats == {"飲食"}
+    assert tst["offers"] and any(o["id"] == 402 for o in tst["offers"])
+    assert len(tst.get("follow_ups", [])) >= 2

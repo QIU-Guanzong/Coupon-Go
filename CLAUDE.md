@@ -10,4 +10,4 @@
 - **Release Build**: `./scripts/build_release_bundles.sh --unified-trial --skip-tests`
 - **GCP IAP Deploy**: `./scripts/deploy_remote_release.sh deploy --gcp-iap --restart-services`
 - **GCP IAP Status / Rollback**: `./scripts/deploy_remote_release.sh status --gcp-iap` / `rollback --gcp-iap --restart-services`
-- **Live 10-Point Audit**: `/Users/c-gavin.yau/.agents/skills/coupongo-ops/scripts/coupongo-live-audit.sh`
+- **Live 12-Point Audit**: `/Users/c-gavin.yau/.agents/skills/coupongo-ops/scripts/coupongo-live-audit.sh`

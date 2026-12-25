@@ -149,10 +149,13 @@ def test_packages_list_and_details(client):
     assert first["refund_policy"] == "anytime"
     assert first["person_count"] == 2
     assert len(first["items"]) == 3
+    assert first["latest_reviews"] == []
+    assert first["rating"] is None or first["rating"]["rating_distribution"] == {}
     r = client.get("/api/v3/package-details",
                    params={"package_id": first["id"]})
     assert r.status_code == 200
     assert r.json()["package"]["refund_policy_text"] != ""
+    assert "latest_reviews" in r.json()["package"]
     assert client.get("/api/v3/package-details",
                       params={"package_id": 99999}).status_code == 404
 

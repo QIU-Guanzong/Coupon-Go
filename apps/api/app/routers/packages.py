@@ -648,7 +648,7 @@ def list_packages(shop_id: int = Query(None),
     if status:
         query = query.filter(Package.status == status)
     packages = query.order_by(Package.id).all()
-    return {"packages": packages_out_batch(db, packages)}
+    return {"packages": packages_out_batch(db, packages, include_reviews=False)}
 
 
 @router.get("/package-details")

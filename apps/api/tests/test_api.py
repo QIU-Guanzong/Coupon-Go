@@ -130,6 +130,23 @@ def test_search_suggestion_three_branches(client):
     assert client.get("/api/v3/branch-details", params={"branch_id": branch_id}).json()["shop_id"] == branch["id"]
 
 
+def test_search_suggestion_bilingual_and_approved_only(client):
+    with TestingSession() as db:
+        owner = db.query(models.User).first()
+        unapproved = models.Shop(
+            vendor_id=owner.id, name="待審核隱藏店", name_en="Hidden Sushi Lab",
+            is_approved=False,
+        )
+        db.add(unapproved)
+        db.commit()
+    res = client.post("/api/v3/auto-suggestion-new", params={"keyword": "sushi"})
+    assert res.status_code == 200
+    titles = [s["title"] for s in res.json()["suggestions"]]
+    assert "待審核隱藏店" not in titles
+    hotpot = client.post("/api/v3/auto-suggestion-new", params={"keyword": "hotpot"})
+    assert hotpot.status_code == 200
+
+
 def test_recent_searches_are_explicit_private_and_newest_first(client):
     owner = _register_and_login(client, "search-owner@example.com")
     other = _register_and_login(client, "search-other@example.com")
@@ -238,8 +255,8 @@ def test_vendor_preview_create_approve(client):
     vh = _vendor_headers(client)
     body = {
         "shop_id": 1, "coupon_type": "Discount", "coupon_name": "測試 9 折",
-        "percentage": 90, "valid_from": "2026-11-16T00:00:00",
-        "valid_to": "2026-12-16T00:00:00", "total": 50,
+        "percentage": 90, "valid_from": "2026-12-16T00:00:00",
+        "valid_to": "2027-01-16T00:00:00", "total": 50,
     }
     r = client.post("/api/v3/add-coupon-preview", json=body, headers=vh)
     assert r.status_code == 200 and r.json()["amount_text"] == "9 折"

@@ -90,6 +90,7 @@ class _PackageListScreenState extends State<PackageListScreen> {
 
   late bool _refundableOnly = widget.initialScene == 'refundable';
   bool _cashbackOnly = false;
+  String _areaFilter = '';
   String _sortBy = 'recommended'; // recommended | per_person | save_pct
   final List<int> _compareIds = [];
   bool _autoCompareSeeded = false;
@@ -137,9 +138,17 @@ class _PackageListScreenState extends State<PackageListScreen> {
 
   double _perPerson(Package p) => p.payablePerPerson;
 
-  List<Package> _candidates({bool anyParty = false, bool anyRefund = false, bool anyCashback = false}) {
+  List<Package> _candidates({
+    bool anyParty = false,
+    bool anyRefund = false,
+    bool anyCashback = false,
+    bool anyArea = false,
+  }) {
     final q = _searchCtrl.text.trim().toLowerCase();
     final res = _items.where((p) {
+      if (!anyArea && _areaFilter.isNotEmpty && p.shopArea != _areaFilter) {
+        return false;
+      }
       if (!anyParty && _partyFilter == 1 && p.personCount != 1) return false;
       if (!anyParty && _partyFilter == 2 && p.personCount != 2) return false;
       if (!anyParty && _partyFilter == 4 && p.personCount < 4) return false;
@@ -460,9 +469,80 @@ class _PackageListScreenState extends State<PackageListScreen> {
     );
   }
 
-  Widget _scenePill(String label, bool active, VoidCallback onTap) => Padding(
+  Future<void> _pickArea() async {
+    final counts = <String, int>{};
+    for (final p in _items) {
+      final area = p.shopArea.trim();
+      if (area.isNotEmpty) {
+        counts[area] = (counts[area] ?? 0) + 1;
+      }
+    }
+    final areas = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value) != 0
+          ? b.value.compareTo(a.value)
+          : a.key.compareTo(b.key));
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Text(
+              sheet.tr('按香港地區篩選套餐', 'Filter packages by HK district'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ActionChip(
+                  label: Text(sheet.tr('全港地區 (${_items.length})',
+                      'All HK (${_items.length})')),
+                  backgroundColor: _areaFilter.isEmpty
+                      ? const Color(0xFFFFECEA)
+                      : const Color(0xFFFAF7F2),
+                  side: BorderSide(
+                    color: _areaFilter.isEmpty
+                        ? CgColors.primary
+                        : CgColors.warmBorder,
+                  ),
+                  onPressed: () => Navigator.pop(sheet, ''),
+                ),
+                for (final entry in areas)
+                  ActionChip(
+                    label: Text('${entry.key} (${entry.value})'),
+                    backgroundColor: _areaFilter == entry.key
+                        ? const Color(0xFFFFECEA)
+                        : const Color(0xFFFAF7F2),
+                    side: BorderSide(
+                      color: _areaFilter == entry.key
+                          ? CgColors.primary
+                          : CgColors.warmBorder,
+                    ),
+                    onPressed: () => Navigator.pop(sheet, entry.key),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _areaFilter = picked);
+  }
+
+  Widget _scenePill(String label, bool active, VoidCallback onTap, {Key? key}) => Padding(
         padding: const EdgeInsets.only(right: 6),
         child: Material(
+          key: key,
           color: active ? const Color(0xFFFFECEA) : Colors.white,
           shape: StadiumBorder(
             side: BorderSide(
@@ -495,7 +575,9 @@ class _PackageListScreenState extends State<PackageListScreen> {
     (String, VoidCallback)? alternative;
     if (visible.isEmpty && relax == null) {
       bool matchesMeal(Package p) => p.decision.matches(_mealFilters);
-      if (_partyFilter != 0 && _candidates(anyParty: true).any(matchesMeal)) {
+      if (_areaFilter.isNotEmpty && _candidates(anyArea: true).any(matchesMeal)) {
+        alternative = (context.tr('查看全港地區', 'Show all HK areas'), () => setState(() => _areaFilter = ''));
+      } else if (_partyFilter != 0 && _candidates(anyParty: true).any(matchesMeal)) {
         alternative = (context.tr('放寬用餐人數', 'Any party size'), () => setState(() => _partyFilter = 0));
       } else if (_refundableOnly && _candidates(anyRefund: true).any(matchesMeal)) {
         alternative = (context.tr('包括不可退款套餐', 'Include non-refundable packages'), () => setState(() => _refundableOnly = false));
@@ -737,6 +819,14 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                   padding: const EdgeInsets.fromLTRB(
                                       12, 2, 12, 4),
                                   children: [
+                                    _scenePill(
+                                      _areaFilter.isEmpty
+                                          ? context.tr('全港地區 ▾', 'All HK areas ▾')
+                                          : '$_areaFilter ▾',
+                                      _areaFilter.isNotEmpty,
+                                      _pickArea,
+                                      key: const ValueKey('packages-area-filter'),
+                                    ),
                                     MealFilterChips(_mealFilters, _toggleMeal),
                                     _scenePill(
                                       context.tr('隨時退', 'Refundable'),

@@ -3,6 +3,8 @@
 Deny by default. Never forward credentials. The only POSTs are search
 suggestions and the explicitly enabled, budgeted Q仔 assistant.
 """
+import hashlib
+import json
 import re
 import os
 import sqlite3
@@ -14,7 +16,7 @@ from sqlalchemy import event
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from app.database import engine, SessionLocal
 from app.main import app as backend
@@ -179,6 +181,24 @@ def _campaigns(status):
         return {"campaigns": rows}
 
 
+def _etag_json(scope, payload, *, cache_control: str = "private, no-cache"):
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    etag = f'W/"{hashlib.blake2b(body, digest_size=10).hexdigest()}"'
+    headers = {
+        "ETag": etag,
+        "Cache-Control": cache_control,
+        "Vary": "Accept-Encoding",
+    }
+    inm = ""
+    for k, v in scope.get("headers", ()):
+        if k.lower() == b"if-none-match":
+            inm = v.decode("latin-1").strip()
+            break
+    if inm and (inm == "*" or etag in [t.strip() for t in inm.split(",")]):
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
 class PreviewGateway:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -198,12 +218,18 @@ class PreviewGateway:
             # Explicitly project the display contract so that future private
             # additions to the underlying endpoint cannot leak to the demo.
             values = await run_in_threadpool(app_config)
-            await JSONResponse({key: values[key] for key in APP_CONFIG_FIELDS})(scope, receive, send)
+            resp = _etag_json(
+                scope,
+                {key: values[key] for key in APP_CONFIG_FIELDS},
+                cache_control="public, max-age=300",
+            )
+            await resp(scope, receive, send)
             return
         request = Request(scope, receive)
         if method == "GET" and path == CAMPAIGNS:
             result = await run_in_threadpool(_campaigns, request.query_params.get("status"))
-            await JSONResponse(result)(scope, receive, send)
+            resp = _etag_json(scope, result, cache_control="private, no-cache")
+            await resp(scope, receive, send)
             return
         allowed = (method == "GET" and
                    (path in PUBLIC_GET or PUBLIC_SHOP.fullmatch(path) is not None

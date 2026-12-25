@@ -109,6 +109,7 @@ Future<void> _review(WidgetTester tester) async {
         scrollable: find.byType(Scrollable).first);
   }
   await tester.ensureVisible(_reviewButton);
+  await tester.pumpAndSettle();
   await tester.tap(_reviewButton);
   await tester.pumpAndSettle();
 }
@@ -119,7 +120,13 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 Future<void> _start(WidgetTester tester, DateTime day, TimeOfDay time) async {
-  await tester.tap(find.byKey(_startKey));
+  final startFinder = find.byKey(_startKey);
+  if (startFinder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(startFinder, 200,
+        scrollable: find.byType(Scrollable).first);
+  }
+  await tester.ensureVisible(startFinder);
+  await tester.tap(startFinder);
   await tester.pumpAndSettle();
   final datePicker = find.byType(DatePickerDialog);
   expect(datePicker, findsOneWidget);
@@ -142,8 +149,16 @@ void main() {
     await _chooseType(tester, '付費優惠券');
     final price = find.byKey(_priceKey);
     for (final invalid in ['', '0.00', '-2', '1.234', 'Infinity', '1e2', '100000000.00']) {
+      if (price.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(price, -200,
+            scrollable: find.byType(Scrollable).first);
+      }
       await _fill(tester, price, invalid);
       await _review(tester);
+      if (price.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(price, -200,
+            scrollable: find.byType(Scrollable).first);
+      }
       expect(find.textContaining('請輸入有效售價'), findsOneWidget, reason: invalid);
       expect(api.previews, isEmpty, reason: invalid);
       expect(api.creates, isEmpty, reason: invalid);
@@ -161,6 +176,10 @@ void main() {
     expect(api.previews.single.containsKey('gift'), isFalse);
     // The form remains visible while preview loads. A late field edit must
     // not silently alter the amount the merchant sees or the confirmed body.
+    if (price.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(price, -200,
+          scrollable: find.byType(Scrollable).first);
+    }
     await _fill(tester, price, '999');
     gate.complete();
     await tester.pumpAndSettle();
