@@ -92,6 +92,9 @@ class ConditionalETagMiddleware:
                 mut = MutableHeaders(raw=start_msg["headers"])
                 mut["ETag"] = etag
                 mut.add_vary_header("Authorization")
+                mut.add_vary_header("Cookie")
+                if "cache-control" not in mut:
+                    mut["Cache-Control"] = "private, no-cache"
                 if inm and (inm == "*" or etag in [t.strip() for t in inm.split(",")]):
                     not_mod_headers = [
                         (k, v)
@@ -158,8 +161,8 @@ def startup():
     config.validate_payment_config()
     init_db()
     # M1: background scheduler (loud warning in non-dev when it is not
-    # configured — never silently not running).
-    validate_scheduler_config()
+    # configured — never silently not running). start_scheduler() invokes
+    # validate_scheduler_config() once internally.
     app.state.scheduler = start_scheduler()
     if os.environ.get("SEED_ON_STARTUP", "1") == "1":
         from .database import SessionLocal

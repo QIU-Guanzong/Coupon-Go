@@ -84,6 +84,9 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
   bool _freeOnly = false;
   bool _cashbackOnly = false;
   bool _compactListMode = false;
+  bool _filtersCollapsed = false;
+  bool _manualFilterPinned = false;
+  double _lastScrollOffset = 0;
   ScrollController? _ownedScrollController;
   bool _showBackToTop = false;
 
@@ -91,10 +94,31 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
       widget.scrollController ?? (_ownedScrollController ??= ScrollController());
 
   void _onScrollChanged() {
-    final visible =
-        _scrollController.hasClients && _scrollController.offset > 520;
-    if (visible != _showBackToTop && mounted) {
-      setState(() => _showBackToTop = visible);
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset.clamp(0.0, double.infinity);
+    final visible = offset > 520;
+    var nextCollapsed = _filtersCollapsed;
+    var nextPinned = _manualFilterPinned;
+    if (offset <= 32) {
+      nextCollapsed = false;
+      nextPinned = false;
+    } else if (offset > 108 &&
+        offset - _lastScrollOffset > 10 &&
+        !_manualFilterPinned) {
+      nextCollapsed = true;
+    } else if (_lastScrollOffset - offset > 18 && _filtersCollapsed) {
+      nextCollapsed = false;
+    }
+    _lastScrollOffset = offset;
+    if ((visible != _showBackToTop ||
+            nextCollapsed != _filtersCollapsed ||
+            nextPinned != _manualFilterPinned) &&
+        mounted) {
+      setState(() {
+        _showBackToTop = visible;
+        _filtersCollapsed = nextCollapsed;
+        _manualFilterPinned = nextPinned;
+      });
     }
   }
 
@@ -300,6 +324,32 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                           icon: Icons.access_time,
                           onTap: openLimited,
                         ),
+                      Builder(builder: (context) {
+                        final activeSubFilters = _mealFilters.length +
+                            (_availableNowOnly ? 1 : 0) +
+                            (_mtrStation != null ? 1 : 0) +
+                            (_freeOnly ? 1 : 0) +
+                            (_cashbackOnly ? 1 : 0);
+                        if (!_filtersCollapsed && activeSubFilters == 0) {
+                          return const SizedBox.shrink();
+                        }
+                        return KeyedSubtree(
+                          key: const ValueKey('discovery-filter-collapse-pill'),
+                          child: _filterPill(
+                            label: activeSubFilters > 0
+                                ? t('篩選 ($activeSubFilters)',
+                                    'Filters ($activeSubFilters)')
+                                : t('篩選', 'Filters'),
+                            active: !_filtersCollapsed || activeSubFilters > 0,
+                            hasDropdown: true,
+                            icon: Icons.tune_rounded,
+                            onTap: () => setState(() {
+                              _filtersCollapsed = !_filtersCollapsed;
+                              _manualFilterPinned = !_filtersCollapsed;
+                            }),
+                          ),
+                        );
+                      }),
                     ],
                   ),
                 ),
@@ -308,24 +358,42 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
           ),
         ),
         if (regionPanel == null)
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: MealFilterChips(_mealFilters, _toggleMeal)),
-        if (regionPanel == null)
-          Container(
-            width: double.infinity,
-            color: const Color(0xFFFFFBFA),
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 880),
-                child: MtrAvailableNowBar(
-                  availableNowOnly: _availableNowOnly,
-                  onToggleAvailableNow: (v) =>
-                      setState(() => _availableNowOnly = v),
-                  selectedStation: _mtrStation,
-                  onSelectStation: (s) => setState(() => _mtrStation = s),
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  fadeColor: const Color(0xFFFFFBFA),
-                ),
+          ClipRect(
+            child: AnimatedAlign(
+              alignment: Alignment.topCenter,
+              heightFactor: _filtersCollapsed ? 0.0 : 1.0,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: MealFilterChips(_mealFilters, _toggleMeal),
+                  ),
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFFFFFBFA),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 880),
+                        child: MtrAvailableNowBar(
+                          availableNowOnly: _availableNowOnly,
+                          onToggleAvailableNow: (v) =>
+                              setState(() => _availableNowOnly = v),
+                          selectedStation: _mtrStation,
+                          onSelectStation: (s) =>
+                              setState(() => _mtrStation = s),
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          fadeColor: const Color(0xFFFFFBFA),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

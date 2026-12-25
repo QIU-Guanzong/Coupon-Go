@@ -290,3 +290,54 @@ def test_refund_fallback_only_triggers_without_provider(offers):
     assert "我的訂單" in reply["answer"] and reply["offers"] == []
     shopping = qbot.Question(message="推薦可以退款的套餐")
     assert qbot.fallback_local_request(shopping) is None
+
+
+def test_qbot_dinner_recommendation_returns_dining_and_offers(offers):
+    now = datetime(2026, 11, 27, 15, 0)
+    offers.add_all([
+        models.Category(id=10, name="飲食", name_en="Food & Drink"),
+        models.Category(id=20, name="服務", name_en="Services"),
+    ])
+    offers.flush()
+    offers.add_all([
+        models.Shop(
+            id=30,
+            vendor_id=1,
+            name="指尖美學美甲室・銅鑼灣店",
+            category_id=20,
+            latitude=22.2804,
+            longitude=114.1858,
+            is_approved=True,
+        ),
+        models.Shop(
+            id=31,
+            vendor_id=1,
+            name="銅鑼灣和牛燒肉屋",
+            category_id=10,
+            latitude=22.2806,
+            longitude=114.1860,
+            is_approved=True,
+        ),
+    ])
+    offers.flush()
+    offers.add(
+        Package(
+            id=301,
+            shop_id=31,
+            name="銅鑼灣晚市和牛二人餐",
+            original_price=688,
+            package_price=488,
+            person_count=2,
+            stock_left=10,
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        )
+    )
+    offers.commit()
+
+    reply = ask(offers, "推薦銅鑼灣晚餐")
+    place_ids = [p["shop_id"] for p in reply["places"]]
+    assert 31 in place_ids
+    assert 30 not in place_ids
+    assert reply["offers"], "Expected active dining offers alongside Causeway Bay dinner places"
+    assert any(o["id"] == 301 and o["type"] == "package" for o in reply["offers"])

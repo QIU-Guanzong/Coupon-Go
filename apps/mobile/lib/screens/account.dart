@@ -1846,7 +1846,12 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
 
       WalletItem? expressItem;
       int redeemableCount = 0;
-      if (forUse && !widget.guest && !_loading && !_error) {
+      if (forUse &&
+          !widget.guest &&
+          !_loading &&
+          !_error &&
+          _useFilter == 'all' &&
+          filterQuery.isEmpty) {
         final redeemable = _items
             .where((i) => i.canPresent)
             .toList();
@@ -2000,12 +2005,16 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                         size: 19),
                                   ),
                                   const SizedBox(width: 10),
-                                  Text(
-                                    context.tr('待使用優惠券', 'Coupons to use'),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
+                                  Flexible(
+                                    child: Text(
+                                      context.tr('待使用優惠券', 'Coupons to use'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
                                   ),
                                   if (!widget.guest && !_loading) ...[

@@ -33,7 +33,12 @@ _REGIONS = (
 )
 _CATEGORIES = (
     (("飲食", "饮食", "餐廳", "餐厅", "食肆", "美食", "食飯", "吃飯", "吃饭", "搵食",
-      "food", "restaurant", "restaurants", "dining"), ("飲食", "food & drink", "餐飲", "餐饮")),
+      "早餐", "早茶", "飲茶", "饮茶", "午餐", "午市", "下午茶", "茶餐", "晚餐", "晚市",
+      "宵夜", "夜宵", "聚餐", "約飯", "约饭", "茶餐廳", "茶餐厅", "冰室", "燒味", "烧味",
+      "燒肉", "烧肉", "放題", "放题", "自助餐", "甜品", "糖水", "好食", "必食",
+      "food", "restaurant", "restaurants", "dining", "breakfast", "brunch",
+      "lunch", "afternoon tea", "dinner", "supper", "late night", "buffet",
+      "dessert", "bbq", "yakiniku"), ("飲食", "food & drink", "餐飲", "餐饮")),
     (("產品零售", "产品零售", "零售", "購物", "购物", "retail", "shopping"),
      ("產品零售", "retail", "零售")),
     (("服務", "服务", "services"), ("服務", "services")),
@@ -43,6 +48,9 @@ _SPECIALTIES = (
     ("火鍋", "火锅", "hotpot", "hot pot"),
     ("壽司", "寿司", "sushi"),
     ("點心", "点心", "dim sum"),
+    ("燒肉", "烧肉", "bbq", "yakiniku"),
+    ("甜品", "糖水", "dessert", "bakery"),
+    ("茶餐廳", "茶餐厅", "冰室", "燒味", "烧味"),
     ("美容", "beauty", "spa"),
     ("美甲", "nail", "nails"),
     ("健身", "gym", "fitness"),
@@ -51,6 +59,8 @@ _SPECIALTIES = (
 )
 _NEARBY = ("附近", "周邊", "周边", "就近", "我附近", "離我最近", "near me", "nearby", "around me", "closest")
 _OFFERS = ("優惠", "优惠", "抵食", "deals", "offers", "discounts")
+_RECOMMEND = ("推薦", "推介", "推荐", "好食", "必食", "有咩食", "有什麼吃", "有什么吃",
+              "recommend", "recommended", "best")
 _COUPONS = ("優惠券", "优惠券", "有券", "coupon", "coupons", "voucher", "vouchers")
 _PACKAGES = ("套餐", "package", "packages", "set meal", "set meals")
 _USAGE = ("點樣用", "怎麼用", "怎么用", "點樣領", "怎麼領", "怎么领", "點樣核銷",
@@ -99,6 +109,7 @@ class PlaceLookup:
     category: tuple[str, ...] = ()
     specialty: tuple[str, ...] = ()
     offer: str | None = None
+    include_offers: bool = False
 
 
 def place_lookup(question):
@@ -114,10 +125,11 @@ def place_lookup(question):
     offer = ("package" if _contains(text, _PACKAGES)
              else "coupon" if _contains(text, _COUPONS)
              else "any" if _contains(text, _OFFERS) else None)
+    include_offers = bool(offer or _contains(text, _RECOMMEND) or category == _CATEGORIES[0][1])
     if position is not None or nearby or (place and (category or specialty or offer
                                                     or len(text) < 16
                                                     or _contains(text, ("商戶", "商户", "shops", "places")))):
-        return PlaceLookup(place, position, category, specialty, offer)
+        return PlaceLookup(place, position, category, specialty, offer, include_offers=include_offers)
     # Follow-up such as “有咖啡嗎？” can reuse the latest named area.
     # Explicit new locations and device coordinates are never inferred from the assistant.
     if (specialty or category or offer) and len(text) < 40:
@@ -127,7 +139,7 @@ def place_lookup(question):
             last = next((turn for turn in reversed(question.history) if turn.role == "user"), None)
             place = named_place(last.text) if last else None
         if place:
-            return PlaceLookup(place, None, category, specialty, offer)
+            return PlaceLookup(place, None, category, specialty, offer, include_offers=include_offers)
     return None
 
 

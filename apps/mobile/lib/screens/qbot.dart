@@ -1426,11 +1426,52 @@ class _QBotScreenState extends State<QBotScreen> {
                                                         FontWeight.w800)),
                                         const SizedBox(height: 6),
                                         Text(
-                                          t('試下問「旺角有咩火鍋優惠？」',
-                                              'Try “Coffee deals near Mong Kok”.'),
+                                          t('試下問「推薦銅鑼灣晚餐」或「旺角2人火鍋套餐」',
+                                              'Try “Causeway Bay dinner” or “Mong Kok hotpot for 2”.'),
                                           style: const TextStyle(
                                               color: CgColors.textSecondary,
                                               fontSize: 13.5),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            for (final (zhPrompt, enPrompt) in const [
+                                              ('推薦銅鑼灣晚餐', 'Causeway Bay dinner'),
+                                              ('尖沙咀午市推介', 'Tsim Sha Tsui lunch'),
+                                            ])
+                                              Material(
+                                                color: const Color(0xFFFFF4F2),
+                                                shape: const StadiumBorder(
+                                                  side: BorderSide(
+                                                      color: Color(0xFFF2D0CA)),
+                                                ),
+                                                clipBehavior: Clip.antiAlias,
+                                                child: InkWell(
+                                                  onTap: _sending
+                                                      ? null
+                                                      : () => _ask(
+                                                          t(zhPrompt, enPrompt),
+                                                          localLookup: true),
+                                                  child: Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 5),
+                                                    child: Text(
+                                                      t(zhPrompt, enPrompt),
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: CgColors.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ],
                                     ),

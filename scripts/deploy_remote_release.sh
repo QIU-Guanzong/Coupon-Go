@@ -13,11 +13,10 @@
 #
 # 用法示例：
 #   ./scripts/deploy_remote_release.sh list-local
+#   ./scripts/deploy_remote_release.sh deploy --gcp-iap --restart-services
+#   ./scripts/deploy_remote_release.sh status --gcp-iap
+#   ./scripts/deploy_remote_release.sh rollback --gcp-iap --restart-services
 #   ./scripts/deploy_remote_release.sh deploy --host ubuntu@gavin.astock.top --dry-run
-#   ./scripts/deploy_remote_release.sh deploy --host ubuntu@gavin.astock.top --restart-services
-#   ./scripts/deploy_remote_release.sh status --host ubuntu@gavin.astock.top
-#   ./scripts/deploy_remote_release.sh rollback --host ubuntu@gavin.astock.top
-#   ./scripts/deploy_remote_release.sh rollback --host ubuntu@gavin.astock.top --to release-20261203-9ea5458
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +24,9 @@ SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PROJECT_ROOT="$(cd "${SOURCE_DIR}/.." && pwd)"
 WORK_DIR="${PROJECT_ROOT}/work"
 
+GCP_IAP=0
+GCP_INSTANCE="${GCP_INSTANCE:-application-server-20260815-144923}"
+GCP_ZONE="${GCP_ZONE:-asia-southeast1-a}"
 DEPLOY_HOST="${DEPLOY_HOST:-}"
 DEPLOY_PORT="${DEPLOY_PORT:-22}"
 DEPLOY_IDENTITY="${DEPLOY_IDENTITY:-}"
@@ -68,7 +70,10 @@ usage() {
   status        查看服务器当前生效版本、可回滚版本列表及 Nginx / API 守护进程状态
 
 通用参数 (options):
-  --host <user@host>     目标服务器 SSH 地址（也可通过环境变量 DEPLOY_HOST 指定）
+  --gcp-iap              使用 GCP IAP 隧道对接真实生产拓扑（/opt/coupongo-{preview,trial}）
+  --gcp-instance <name>  GCP 生产实例名（默认: application-server-20260815-144923）
+  --gcp-zone <zone>      GCP 实例可用区（默认: asia-southeast1-a）
+  --host <user@host>     传统 SSH 目标服务器地址（也可通过环境变量 DEPLOY_HOST 指定）
   --port <port>          SSH 端口（默认: 22，或 DEPLOY_PORT）
   --identity <pem_path>  SSH 私钥路径（可选，或 DEPLOY_IDENTITY）
   --remote-root <path>   远端站点根目录（默认: /var/www/coupongo，或 REMOTE_ROOT）
@@ -91,6 +96,18 @@ shift || true
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --gcp-iap)
+      GCP_IAP=1
+      shift
+      ;;
+    --gcp-instance)
+      GCP_INSTANCE="${2:-}"
+      shift 2
+      ;;
+    --gcp-zone)
+      GCP_ZONE="${2:-}"
+      shift 2
+      ;;
     --host)
       DEPLOY_HOST="${2:-}"
       shift 2
@@ -281,6 +298,231 @@ PY
     ;;
 
   deploy)
+    if [[ "${GCP_IAP}" -eq 1 ]]; then
+      META_LINE="$(inspect_local_release "${RELEASE_DIR}")"
+      IFS=$'\t' read -r RESOLVED_DIR RELEASE_ID GIT_REV PREVIEW_TAR PREVIEW_SHA TRIAL_TAR TRIAL_SHA \
+        <<< "${META_LINE}"
+      RECEIPT_FILE="${RESOLVED_DIR}/package-receipt.jsonl"
+      if [[ ! "${KEEP_RELEASES}" =~ ^[0-9]+$ ]] || [[ "${KEEP_RELEASES}" -lt 2 ]]; then
+        echo "--keep 参数必须是不小于 2 的整数（当前: ${KEEP_RELEASES}）" >&2
+        exit 2
+      fi
+      BACKEND_TAR="${RESOLVED_DIR}/package/coupongo-backend-${GIT_REV}.tar.gz"
+      git -C "${SOURCE_DIR}" archive --format=tar.gz -o "${BACKEND_TAR}" "${GIT_REV}" \
+        apps/api infra/public-preview infra/interactive-trial
+      BACKEND_SHA="$("${PYTHON_EXE}" -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "${BACKEND_TAR}")"
+
+      echo "=== [GCP-IAP 1/5] 本地发布包校验通过 ==="
+      echo "发版标识 : ${RELEASE_ID} (rev: ${GIT_REV})"
+      echo "目标实例 : ${GCP_INSTANCE} (${GCP_ZONE}, IAP Tunnel)"
+      echo "后端归档 : $(basename "${BACKEND_TAR}") (${BACKEND_SHA:0:16}...)"
+      echo "浏览版包 : $(basename "${PREVIEW_TAR}") (${PREVIEW_SHA:0:16}...)"
+      echo "体验版包 : $(basename "${TRIAL_TAR}") (${TRIAL_SHA:0:16}...)"
+
+      if [[ "${DRY_RUN}" -eq 1 ]]; then
+        echo "[DRY-RUN] 将上传三份归档至 ${GCP_INSTANCE}:/tmp/coupongo-deploy-${GIT_REV:0:7}/，重建 WAL 种子库，原子切换软链并保留最近 ${KEEP_RELEASES} 版。"
+        exit 0
+      fi
+
+      REMOTE_TMP="/tmp/coupongo-deploy-${GIT_REV:0:7}"
+      echo "=== [GCP-IAP 2/5] 通过 IAP 上传归档与收据 ==="
+      gcloud compute ssh "${GCP_INSTANCE}" --zone="${GCP_ZONE}" --tunnel-through-iap \
+        --command="rm -rf '${REMOTE_TMP}' && mkdir -p '${REMOTE_TMP}'"
+      gcloud compute scp --zone="${GCP_ZONE}" --tunnel-through-iap \
+        "${BACKEND_TAR}" "${PREVIEW_TAR}" "${TRIAL_TAR}" "${RECEIPT_FILE}" \
+        "${GCP_INSTANCE}:${REMOTE_TMP}/"
+
+      echo "=== [GCP-IAP 3/5] 远端核验、解压、重建 WAL 种子库并原子切链 ==="
+      gcloud compute ssh "${GCP_INSTANCE}" --zone="${GCP_ZONE}" --tunnel-through-iap \
+        --command="sudo bash -s -- '${GIT_REV}' '${RELEASE_ID}' '${REMOTE_TMP}' '$(basename "${BACKEND_TAR}")' '${BACKEND_SHA}' '$(basename "${PREVIEW_TAR}")' '${PREVIEW_SHA}' '$(basename "${TRIAL_TAR}")' '${TRIAL_SHA}' '${RESTART_SERVICES}' '${KEEP_RELEASES}'" <<'GCP_REMOTE'
+set -euo pipefail
+REV="$1"
+RELEASE_ID="$2"
+UPLOAD_DIR="$3"
+BACKEND_TAR="$4"
+BACKEND_SHA="$5"
+PREVIEW_TAR="$6"
+PREVIEW_SHA="$7"
+TRIAL_TAR="$8"
+TRIAL_SHA="$9"
+RESTART_SERVICES="${10}"
+KEEP_RELEASES="${11}"
+
+PROTECTED_VENV_REV="b6966b64ac17074de099aa4bf912c4e4cfc0b5c1"
+if [[ -x "/opt/coupongo-preview/venv312/bin/python" ]]; then
+  VENV_PY="/opt/coupongo-preview/venv312/bin/python"
+else
+  VENV_PY="/opt/coupongo-preview/staging/${PROTECTED_VENV_REV}/venv312/bin/python"
+fi
+
+PREV_STAGE="/opt/coupongo-preview/staging/${REV}"
+TRIAL_STAGE="/opt/coupongo-trial/staging/${REV}"
+TRIAL_STATE="/opt/coupongo-trial/state/${REV}"
+
+(
+  cd "${UPLOAD_DIR}"
+  printf '%s  %s\n%s  %s\n%s  %s\n' \
+    "${BACKEND_SHA}" "${BACKEND_TAR}" \
+    "${PREVIEW_SHA}" "${PREVIEW_TAR}" \
+    "${TRIAL_SHA}" "${TRIAL_TAR}" | sha256sum -c -
+)
+
+# 记录上一版 SHA 供一键回滚
+PREV_REV=""
+if [[ -L "/opt/coupongo-preview/current" ]]; then
+  PREV_REV="$(basename "$(readlink /opt/coupongo-preview/current)")"
+fi
+if [[ -n "${PREV_REV}" && "${PREV_REV}" != "${REV}" ]]; then
+  printf '%s\n' "${PREV_REV}" > /opt/coupongo-preview/.previous_rev
+fi
+
+# 1. 解压 Preview 后端与前端，并全新生成只读 catalog.db
+rm -rf "${PREV_STAGE}"
+mkdir -p "${PREV_STAGE}/web"
+tar -xzf "${UPLOAD_DIR}/${BACKEND_TAR}" -C "${PREV_STAGE}"
+tar --warning=no-unknown-keyword -xzf "${UPLOAD_DIR}/${PREVIEW_TAR}" -C "${PREV_STAGE}/web" 2>/dev/null || \
+  tar -xzf "${UPLOAD_DIR}/${PREVIEW_TAR}" -C "${PREV_STAGE}/web"
+cp "${UPLOAD_DIR}/package-receipt.jsonl" "${PREV_STAGE}/package-receipt.jsonl"
+test -f "${PREV_STAGE}/web/index.html" && test -f "${PREV_STAGE}/web/main.dart.js" && test -f "${PREV_STAGE}/web/favicon.svg"
+
+(
+  cd "${PREV_STAGE}"
+  export PYTHONPATH="${PREV_STAGE}/apps/api:${PREV_STAGE}/infra/public-preview"
+  export PREVIEW_SEED_PATH="${PREV_STAGE}/catalog.db"
+  export DATABASE_URL="sqlite:///${PREV_STAGE}/catalog.db"
+  export UPLOAD_DIR="${PREV_STAGE}/tmp-uploads"
+  export APP_ENV="dev"
+  export SEED_ON_STARTUP="0"
+  export SCHEDULER_ENABLED="0"
+  mkdir -p "${UPLOAD_DIR}"
+  "${VENV_PY}" "${PREV_STAGE}/infra/public-preview/seed_catalog.py"
+  rm -rf "${UPLOAD_DIR}" "${PREV_STAGE}/catalog.db-wal" "${PREV_STAGE}/catalog.db-shm"
+  chmod 0444 "${PREV_STAGE}/catalog.db"
+)
+chmod -R a+rX "${PREV_STAGE}"
+
+# 2. 解压 Trial 后端与前端，并以 coupongo-trial 全新生成 template.db
+rm -rf "${TRIAL_STAGE}" "${TRIAL_STATE}"
+mkdir -p "${TRIAL_STAGE}/web" "${TRIAL_STATE}/uploads" "${TRIAL_STATE}/merchant-files"
+tar -xzf "${UPLOAD_DIR}/${BACKEND_TAR}" -C "${TRIAL_STAGE}"
+tar --warning=no-unknown-keyword -xzf "${UPLOAD_DIR}/${TRIAL_TAR}" -C "${TRIAL_STAGE}/web" 2>/dev/null || \
+  tar -xzf "${UPLOAD_DIR}/${TRIAL_TAR}" -C "${TRIAL_STAGE}/web"
+cp "${UPLOAD_DIR}/package-receipt.jsonl" "${TRIAL_STAGE}/package-receipt.jsonl"
+test -f "${TRIAL_STAGE}/web/index.html" && test -f "${TRIAL_STAGE}/web/main.dart.js" && test -f "${TRIAL_STAGE}/web/favicon.svg"
+chmod -R a+rX "${TRIAL_STAGE}"
+chown -R coupongo-trial:coupongo-trial "${TRIAL_STATE}"
+chmod 0700 "${TRIAL_STATE}" "${TRIAL_STATE}/uploads" "${TRIAL_STATE}/merchant-files"
+
+sudo -u coupongo-trial env -i \
+  PATH="/usr/local/bin:/usr/bin:/bin" \
+  HOME="${TRIAL_STATE}" \
+  PYTHONPATH="${TRIAL_STAGE}/apps/api:${TRIAL_STAGE}/infra/interactive-trial" \
+  TRIAL_STATE_DIR="${TRIAL_STATE}" \
+  DATABASE_URL="sqlite:///${TRIAL_STATE}/template.db" \
+  UPLOAD_DIR="${TRIAL_STATE}/uploads" \
+  MERCHANT_FILE_DIR="${TRIAL_STATE}/merchant-files" \
+  APP_ENV="dev" \
+  SEED_ON_STARTUP="0" \
+  SCHEDULER_ENABLED="0" \
+  STRIPE_CONNECT_ENABLED="1" \
+  TRIAL_PUBLIC_ORIGIN="https://gavin.astock.top" \
+  "${VENV_PY}" "${TRIAL_STAGE}/infra/interactive-trial/prepare_template.py"
+rm -f "${TRIAL_STATE}/template.db-wal" "${TRIAL_STATE}/template.db-shm"
+
+# 3. 校验种子库行数与 WAL
+"${VENV_PY}" - "${PREV_STAGE}/catalog.db" "${TRIAL_STATE}/template.db" <<'PY'
+import sqlite3, sys
+for label, db_path in [("preview catalog.db", sys.argv[1]), ("trial template.db", sys.argv[2])]:
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    cur = conn.cursor()
+    shops = cur.execute("SELECT COUNT(*) FROM shops").fetchone()[0]
+    pkgs = cur.execute("SELECT COUNT(*) FROM packages").fetchone()[0]
+    coupons = cur.execute("SELECT COUNT(*) FROM coupons").fetchone()[0]
+    idx_cnt = cur.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index'").fetchone()[0]
+    journal = cur.execute("PRAGMA journal_mode").fetchone()[0]
+    print(f"{label}: shops={shops}, packages={pkgs}, coupons={coupons}, indexes={idx_cnt}, journal={journal}")
+    assert shops >= 50 and pkgs >= 60 and coupons >= 100
+    conn.close()
+PY
+
+# 4. 更新 systemd drop-in（严格保持 --workers 1）
+cat > /etc/systemd/system/coupongo-preview.service.d/zz-current.conf <<EOF
+[Service]
+Environment="PYTHONPATH=${PREV_STAGE}/apps/api:${PREV_STAGE}/infra/public-preview"
+Environment="DATABASE_URL=sqlite:///file:${PREV_STAGE}/catalog.db?mode=ro&uri=true"
+ExecStart=
+ExecStart=${VENV_PY} -m uvicorn public_api:app --host 127.0.0.1 --port 18760 --workers 1 --no-access-log
+EOF
+
+cat > /etc/systemd/system/coupongo-trial.service.d/zz-current.conf <<EOF
+[Service]
+WorkingDirectory=${TRIAL_STAGE}
+Environment="PYTHONPATH=${TRIAL_STAGE}/apps/api:${TRIAL_STAGE}/infra/interactive-trial"
+Environment="TRIAL_STATE_DIR=${TRIAL_STATE}"
+Environment="DATABASE_URL=sqlite:///${TRIAL_STATE}/template.db"
+Environment="UPLOAD_DIR=${TRIAL_STATE}/uploads"
+Environment="MERCHANT_FILE_DIR=${TRIAL_STATE}/merchant-files"
+ReadWritePaths=${TRIAL_STATE}
+ExecStart=
+ExecStart=${VENV_PY} -m uvicorn trial_api:app --host 127.0.0.1 --port 18761 --workers 1 --no-access-log
+EOF
+
+# 5. POSIX 原子切换软链
+ln -sfn "${PREV_STAGE}" /opt/coupongo-preview/.current.next
+mv -Tf /opt/coupongo-preview/.current.next /opt/coupongo-preview/current
+
+ln -sfn "${TRIAL_STAGE}/web" /var/www/gavin/.coupongo-trial.next
+mv -Tf /var/www/gavin/.coupongo-trial.next /var/www/gavin/coupongo-trial
+
+printf '%s\n' "${REV}" > /opt/coupongo-preview/.current_rev
+printf '{"ts":"%s","action":"deploy","release":"%s","rev":"%s","previous":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${RELEASE_ID}" "${REV}" "${PREV_REV}" \
+  >> /opt/coupongo-preview/deploy-history.jsonl
+
+systemctl daemon-reload
+if [[ "${RESTART_SERVICES}" == "1" ]]; then
+  systemctl restart coupongo-preview.service coupongo-trial.service
+  sleep 2
+  systemctl is-active nginx coupongo-preview.service coupongo-trial.service
+fi
+
+# 6. 安全清理陈旧 staging / state 目录（保护当前版、上一版及历史依赖 venv 目录）
+SAFE_PREV="$(cat /opt/coupongo-preview/.previous_rev 2>/dev/null || true)"
+prune_dir() {
+  local base="$1"
+  mapfile -t DIRS < <(ls -1dt "${base}"/* 2>/dev/null || true)
+  local idx=0
+  for d in "${DIRS[@]}"; do
+    [[ -d "${d}" ]] || continue
+    idx=$((idx + 1))
+    local bname
+    bname="$(basename "${d}")"
+    if [[ "${idx}" -le "${KEEP_RELEASES}" || "${bname}" == "${REV}" || "${bname}" == "${SAFE_PREV}" || "${bname}" == "${PROTECTED_VENV_REV}" ]]; then
+      continue
+    fi
+    rm -rf "${d}"
+  done
+}
+prune_dir /opt/coupongo-preview/staging
+prune_dir /opt/coupongo-trial/staging
+prune_dir /opt/coupongo-trial/state
+rm -rf "${UPLOAD_DIR}"
+echo "GCP IAP 原子上线完成：${RELEASE_ID} (${REV:0:7})，可回滚上一版：${SAFE_PREV:-无}"
+GCP_REMOTE
+
+      if [[ "${SKIP_SMOKE}" -eq 0 ]]; then
+        echo "=== [GCP-IAP 4/5] 执行公网冒烟检查 ==="
+        if [[ -x "${HOME}/.agents/skills/coupongo-ops/scripts/coupongo-live-audit.sh" ]]; then
+          "${HOME}/.agents/skills/coupongo-ops/scripts/coupongo-live-audit.sh" "${PUBLIC_ORIGIN}"
+        else
+          curl -fsSI "${PUBLIC_ORIGIN}/coupongo/" | head -n 5
+          curl -fsSI "${PUBLIC_ORIGIN}/coupongo-trial/" | head -n 5
+        fi
+      fi
+      echo "=== [GCP-IAP 5/5] 上线完成：${RELEASE_ID} ==="
+      exit 0
+    fi
+
     require_host
     build_ssh_opts
 
@@ -454,6 +696,72 @@ REMOTE_SH
     ;;
 
   rollback)
+    if [[ "${GCP_IAP}" -eq 1 ]]; then
+      if [[ "${DRY_RUN}" -eq 1 ]]; then
+        echo "[DRY-RUN] 将通过 GCP IAP 将 ${GCP_INSTANCE} 原子回滚至 ${ROLLBACK_TARGET:-.previous_rev}"
+        exit 0
+      fi
+      gcloud compute ssh "${GCP_INSTANCE}" --zone="${GCP_ZONE}" --tunnel-through-iap \
+        --command="sudo bash -s -- '${ROLLBACK_TARGET}' '${RESTART_SERVICES}'" <<'GCP_RB'
+set -euo pipefail
+TARGET_REV="$1"
+RESTART_SERVICES="$2"
+PROTECTED_VENV_REV="b6966b64ac17074de099aa4bf912c4e4cfc0b5c1"
+if [[ -x "/opt/coupongo-preview/venv312/bin/python" ]]; then
+  VENV_PY="/opt/coupongo-preview/venv312/bin/python"
+else
+  VENV_PY="/opt/coupongo-preview/staging/${PROTECTED_VENV_REV}/venv312/bin/python"
+fi
+if [[ -z "${TARGET_REV}" ]]; then
+  TARGET_REV="$(tr -d '[:space:]' < /opt/coupongo-preview/.previous_rev)"
+fi
+PREV_STAGE="/opt/coupongo-preview/staging/${TARGET_REV}"
+TRIAL_STAGE="/opt/coupongo-trial/staging/${TARGET_REV}"
+TRIAL_STATE="/opt/coupongo-trial/state/${TARGET_REV}"
+test -f "${PREV_STAGE}/catalog.db" && test -f "${TRIAL_STATE}/template.db" && test -f "${TRIAL_STAGE}/web/index.html"
+
+CUR_REV="$(basename "$(readlink /opt/coupongo-preview/current)")"
+cat > /etc/systemd/system/coupongo-preview.service.d/zz-current.conf <<EOF
+[Service]
+Environment="PYTHONPATH=${PREV_STAGE}/apps/api:${PREV_STAGE}/infra/public-preview"
+Environment="DATABASE_URL=sqlite:///file:${PREV_STAGE}/catalog.db?mode=ro&uri=true"
+ExecStart=
+ExecStart=${VENV_PY} -m uvicorn public_api:app --host 127.0.0.1 --port 18760 --workers 1 --no-access-log
+EOF
+cat > /etc/systemd/system/coupongo-trial.service.d/zz-current.conf <<EOF
+[Service]
+WorkingDirectory=${TRIAL_STAGE}
+Environment="PYTHONPATH=${TRIAL_STAGE}/apps/api:${TRIAL_STAGE}/infra/interactive-trial"
+Environment="TRIAL_STATE_DIR=${TRIAL_STATE}"
+Environment="DATABASE_URL=sqlite:///${TRIAL_STATE}/template.db"
+Environment="UPLOAD_DIR=${TRIAL_STATE}/uploads"
+Environment="MERCHANT_FILE_DIR=${TRIAL_STATE}/merchant-files"
+ReadWritePaths=${TRIAL_STATE}
+ExecStart=
+ExecStart=${VENV_PY} -m uvicorn trial_api:app --host 127.0.0.1 --port 18761 --workers 1 --no-access-log
+EOF
+
+ln -sfn "${PREV_STAGE}" /opt/coupongo-preview/.current.rb
+mv -Tf /opt/coupongo-preview/.current.rb /opt/coupongo-preview/current
+ln -sfn "${TRIAL_STAGE}/web" /var/www/gavin/.coupongo-trial.rb
+mv -Tf /var/www/gavin/.coupongo-trial.rb /var/www/gavin/coupongo-trial
+
+printf '%s\n' "${TARGET_REV}" > /opt/coupongo-preview/.current_rev
+[[ -n "${CUR_REV}" && "${CUR_REV}" != "${TARGET_REV}" ]] && printf '%s\n' "${CUR_REV}" > /opt/coupongo-preview/.previous_rev
+printf '{"ts":"%s","action":"rollback","rev":"%s","from":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${TARGET_REV}" "${CUR_REV}" >> /opt/coupongo-preview/deploy-history.jsonl
+
+systemctl daemon-reload
+if [[ "${RESTART_SERVICES}" == "1" ]]; then
+  systemctl restart coupongo-preview.service coupongo-trial.service
+  sleep 2
+  systemctl is-active nginx coupongo-preview.service coupongo-trial.service
+fi
+echo "GCP IAP 已原子回滚至: ${TARGET_REV}（原版本: ${CUR_REV}）"
+GCP_RB
+      exit 0
+    fi
+
     require_host
     build_ssh_opts
 
@@ -528,6 +836,27 @@ REMOTE_RB
     ;;
 
   status)
+    if [[ "${GCP_IAP}" -eq 1 ]]; then
+      gcloud compute ssh "${GCP_INSTANCE}" --zone="${GCP_ZONE}" --tunnel-through-iap \
+        --command="sudo bash -s" <<'GCP_ST'
+set -euo pipefail
+echo "=== 软链与版本指针 ==="
+ls -ld /opt/coupongo-preview/current /var/www/gavin/coupongo /var/www/gavin/coupongo-trial
+echo "previous_rev: $(cat /opt/coupongo-preview/.previous_rev 2>/dev/null || echo '无')"
+echo ""
+echo "=== 已保留版本数与磁盘占用 ==="
+du -sh /opt/coupongo-preview /opt/coupongo-trial /opt/coupongo-preview/venv312 2>/dev/null || true
+ls -1dt /opt/coupongo-preview/staging/* 2>/dev/null | head -n 8
+echo ""
+echo "=== 最近 5 条发版记录 ==="
+tail -n 5 /opt/coupongo-preview/deploy-history.jsonl 2>/dev/null || echo "(暂无记录)"
+echo ""
+echo "=== 服务状态 ==="
+systemctl is-active nginx coupongo-preview.service coupongo-trial.service coupongo-shared-qa.service 2>/dev/null || true
+GCP_ST
+      exit 0
+    fi
+
     require_host
     build_ssh_opts
 

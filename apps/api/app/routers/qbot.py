@@ -534,8 +534,8 @@ def local_answer(db, question, lookup: OfferSearch | PlaceLookup | LocalGuide, *
     if isinstance(lookup, PlaceLookup):
         result = place_answer(db, lookup, question.language, preview)
         result["result_kind"] = "nearby"
-        if lookup.offer and result["places"]:
-            items = catalog(db, question.message, places=_shop_branches(result["places"]), offer=lookup.offer)
+        if (lookup.offer or lookup.include_offers) and result["places"]:
+            items = catalog(db, question.message, places=_shop_branches(result["places"]), offer=lookup.offer or "any")
             result["offers"] = [_offer_card(item, question.language) for item in items[:4]]
         if lookup.place or lookup.position:
             options = question.shopping_context or ShoppingContext()

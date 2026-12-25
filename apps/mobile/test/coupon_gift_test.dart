@@ -388,17 +388,32 @@ void main() {
       ),
     );
 
-    expect(find.byKey(const ValueKey('wallet-received-badge-71')), findsOneWidget);
-    expect(find.text('Friend gift'), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-giftable-filter')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallet-received-filter')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('wallet-received-filter')));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('wallet-received-badge-71')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const ValueKey('wallet-received-badge-71')), findsOneWidget);
+    expect(find.text('Friend gift'), findsOneWidget);
+
+    final receivedFilter = find.byKey(const ValueKey('wallet-received-filter'));
+    await tester.scrollUntilVisible(
+      receivedFilter,
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(receivedFilter);
+    await tester.tap(receivedFilter);
     await tester.pumpAndSettle();
     expect(find.text('Gifted roast goose set'), findsOneWidget);
     expect(find.text('Afternoon tea'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('wallet-giftable-filter')));
+    final giftableFilter = find.byKey(const ValueKey('wallet-giftable-filter'));
+    await tester.ensureVisible(giftableFilter);
+    await tester.tap(giftableFilter);
     await tester.pumpAndSettle();
     expect(find.text('Afternoon tea'), findsOneWidget);
     expect(find.text('Gifted roast goose set'), findsNothing);

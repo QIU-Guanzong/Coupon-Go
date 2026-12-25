@@ -819,16 +819,15 @@ class _HomeShellState extends State<HomeShell> {
     // The website shares its own public address. Native builds can supply
     // PUBLIC_WEB_URL when their companion website is available.
     const configured = String.fromEnvironment('PUBLIC_WEB_URL');
-    final link = kIsWeb
+    final rawLink = kIsWeb
         ? Uri.base.replace(query: null, fragment: null).toString().split('#').first.split('?').first
         : configured;
+    final link = rawLink.isEmpty ? publicPortalLink() : rawLink;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(context.tr('邀請好友', 'Invite friends')),
-        content: SelectableText(link.isEmpty
-            ? context.tr('分享連結尚未設定。', 'The sharing link is not available yet.')
-            : link),
+        content: SelectableText(link),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),

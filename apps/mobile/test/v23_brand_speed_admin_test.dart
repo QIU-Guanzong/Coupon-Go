@@ -6,6 +6,7 @@ import 'package:coupon_go/main.dart' show SplashScreen;
 import 'package:coupon_go/models.dart';
 import 'package:coupon_go/screens/account.dart' show CouponGoAboutScreen;
 import 'package:coupon_go/screens/admin_v2.dart' show OnboardingReviewScreen;
+import 'package:coupon_go/screens/customer.dart' show HomeScreen;
 import 'package:coupon_go/screens/nearby.dart' show NearbyScreen;
 import 'package:coupon_go/widgets/shop_discovery_card.dart' show ShopDiscoveryCard;
 import 'package:coupon_go/widgets/widgets.dart';
@@ -124,6 +125,7 @@ void main() {
 
     final f1 = api.get('/home', query: {'lat': '22.3'});
     final f2 = api.get('/home', query: {'lat': '22.3'});
+    await Future<void>.delayed(Duration.zero);
     expect(calls, 1);
 
     gate.complete(
@@ -324,5 +326,81 @@ void main() {
     final third = await api.get('/home');
     expect(seenInm.last, isNull);
     expect(third['version'], 2);
+  });
+
+  testWidgets('HomeScreen progressively paginates large package catalogs with 1-tap expand bar', (tester) async {
+    final manyPackages = List.generate(
+      14,
+      (i) => {
+        'id': 100 + i,
+        'name': 'HK Set Meal #${i + 1}',
+        'shop_name': 'HK Bistro',
+        'package_price': 188,
+        'original_price': 288,
+        'person_count': 2,
+        'stock_left': 10,
+      },
+    );
+    final mockHttp = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/home')) {
+        return http.Response(
+          jsonEncode({'categories': <dynamic>[], 'popular_coupons': <dynamic>[]}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/packages')) {
+        return http.Response(
+          jsonEncode({'packages': manyPackages}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/bargain-campaigns')) {
+        return http.Response(
+          jsonEncode({'campaigns': <dynamic>[]}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+    });
+    final api = ApiClient(baseUrl: 'http://example.test', httpClient: mockHttp);
+    addTearDown(api.dispose);
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeScreen(
+            api: api,
+            onOpenCoupon: (_) {},
+            onOpenShop: (_) {},
+            onOpenSearch: () {},
+            onOpenLimited: () {},
+            onNotifications: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Initially caps at 8 packages to avoid mounting all 70 cards at once
+    expect(find.text('HK Set Meal #1'), findsOneWidget);
+    expect(find.text('HK Set Meal #8'), findsOneWidget);
+    expect(find.text('HK Set Meal #14'), findsNothing);
+    expect(find.byKey(const ValueKey('home-packages-expand-bar')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('home-packages-show-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-packages-show-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('HK Set Meal #14'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-packages-expand-bar')), findsNothing);
   });
 }

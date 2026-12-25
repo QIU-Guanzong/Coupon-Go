@@ -53,6 +53,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _mtrStation;
   bool _availableNowOnly = false;
   int _yieldWaveIndex = 0;
+  static const int _initialHomePackages = 8;
+  int _visiblePackageLimit = _initialHomePackages;
   bool _loading = true;
   bool _error = false;
   bool _packagesPending = false;
@@ -1480,22 +1482,117 @@ class _HomeScreenState extends State<HomeScreen> {
                     )
                   else
                     LayoutBuilder(builder: (context, constraints) {
-                      final columns = (constraints.maxWidth / 260).floor().clamp(2, 5);
-                      final itemWidth = (constraints.maxWidth - 24 - (columns - 1) * 8) / columns;
+                      final narrowOrLarge = constraints.maxWidth < 350 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 21;
+                      final columns = narrowOrLarge
+                          ? 1
+                          : (constraints.maxWidth / 260).floor().clamp(2, 4);
+                      final itemWidth =
+                          (constraints.maxWidth - 24 - (columns - 1) * 8) /
+                              columns;
+                      final visiblePackages =
+                          _packages.take(_visiblePackageLimit).toList();
+                      final remainingPackages =
+                          _packages.length - visiblePackages.length;
                       return Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final package in _packages)
-                              SizedBox(
-                                width: itemWidth,
-                                child: _PackageHomeCard(
-                                  package: package,
-                                  onTap: () => _openPackage(package),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final package in visiblePackages)
+                                  SizedBox(
+                                    width: itemWidth,
+                                    child: _PackageHomeCard(
+                                      package: package,
+                                      onTap: () => _openPackage(package),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (remainingPackages > 0) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                key: const ValueKey('home-packages-expand-bar'),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: CgColors.warmSurface,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border:
+                                      Border.all(color: CgColors.warmBorder),
+                                ),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    FilledButton.tonalIcon(
+                                      key: const ValueKey(
+                                          'home-packages-show-more'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xFFFFECEA),
+                                        foregroundColor: CgColors.primary,
+                                        minimumSize: const Size(0, 40),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 8),
+                                        shape: const StadiumBorder(),
+                                      ),
+                                      onPressed: () => setState(() {
+                                        _visiblePackageLimit =
+                                            (_visiblePackageLimit + 12)
+                                                .clamp(0, _packages.length);
+                                      }),
+                                      icon: const Icon(
+                                          Icons.expand_more_rounded,
+                                          size: 18),
+                                      label: Text(
+                                        context.tr(
+                                          '展開更多精選套餐（尚有 $remainingPackages 款）',
+                                          'Show more ($remainingPackages left)',
+                                        ),
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: CgColors.editorialInk,
+                                        minimumSize: const Size(0, 40),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 8),
+                                      ),
+                                      onPressed: () =>
+                                          Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => PackageListScreen(
+                                            api: widget.api,
+                                            initialCompareMode: true,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                          Icons.compare_arrows_rounded,
+                                          size: 16,
+                                          color: CgColors.primary),
+                                      label: Text(
+                                        context.tr(
+                                            '全包比價 PK →', 'Compare all →'),
+                                        style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
+                            ],
                           ],
                         ),
                       );
@@ -2051,6 +2148,16 @@ class _HomeYieldTimeBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tr;
+    final hkHour = DateTime.now().toUtc().add(const Duration(hours: 8)).hour;
+    final liveIdx = (hkHour >= 11 && hkHour <= 13)
+        ? 1
+        : (hkHour >= 14 && hkHour <= 17)
+            ? 2
+            : (hkHour >= 18 && hkHour <= 20)
+                ? 3
+                : (hkHour >= 21 || hkHour <= 3)
+                    ? 4
+                    : 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
       child: Material(
@@ -2135,17 +2242,38 @@ class _HomeYieldTimeBar extends StatelessWidget {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Text(
-                                '${_waves[i].time} ${t(_waves[i].labelZh, _waves[i].labelEn)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: selectedIndex == i
-                                      ? const Color(0xFFFFE5B4)
-                                      : CgColors.textSecondary,
-                                ),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (i == liveIdx && i > 0) ...[
+                                    Container(
+                                      width: 5.5,
+                                      height: 5.5,
+                                      decoration: BoxDecoration(
+                                        color: selectedIndex == i
+                                            ? const Color(0xFF86EFAC)
+                                            : const Color(0xFF178046),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 3),
+                                  ],
+                                  Flexible(
+                                    child: Text(
+                                      '${_waves[i].time} ${t(_waves[i].labelZh, _waves[i].labelEn)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: selectedIndex == i
+                                            ? const Color(0xFFFFE5B4)
+                                            : CgColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 2),
                               Text(

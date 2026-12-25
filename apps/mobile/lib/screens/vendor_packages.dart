@@ -966,7 +966,7 @@ class _VendorPackageEditorState extends State<VendorPackageEditor> {
     final pax = int.tryParse(_people.text.trim()) ?? 2;
     final lines = _itemLines();
     final dishHighlights = lines.isEmpty
-        ? '✨ 多款招牌主菜及特飲組合'
+        ? '🥢 多款招牌主菜及特飲組合'
         : lines
             .take(4)
             .map((x) => '🥢 ${x['name']} ×${x['qty']}')

@@ -479,7 +479,9 @@ def test_conditional_etag_304_and_no_store_bypass(sqlite_api):
     assert r1.status_code == 200
     etag = r1.headers.get("etag")
     assert etag and etag.startswith('W/"')
-    assert "Authorization" in r1.headers.get("vary", "")
+    assert r1.headers.get("cache-control") == "private, no-cache"
+    vary = r1.headers.get("vary", "")
+    assert "Authorization" in vary and "Cookie" in vary
 
     r304 = client.get("/api/v3/home", headers={"If-None-Match": etag})
     assert r304.status_code == 304

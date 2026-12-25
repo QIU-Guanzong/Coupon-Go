@@ -105,42 +105,74 @@ server {
         gzip_static on;
         gzip_vary on;
 
+        # 統一交互模式 (--unified-trial) 下主入口亦提供商戶掃碼核銷與多線程 skwasm 隔離
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "credentialless" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+        add_header Permissions-Policy "camera=(self), microphone=()" always;
+        add_header X-Content-Type-Options "nosniff" always;
+
         # 入口首页与引导配置禁止强缓存，确保发版切换后立即拉取最新 Flutter bundle
         location = /coupongo/index.html {
             add_header Cache-Control "no-cache" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo/flutter_bootstrap.js {
             add_header Cache-Control "no-cache" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo/flutter_service_worker.js {
             add_header Cache-Control "no-cache" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo/version.json {
             add_header Cache-Control "no-cache" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo/manifest.json {
             add_header Cache-Control "no-cache" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo/favicon.svg {
             types { image/svg+xml svg; }
             default_type image/svg+xml;
             add_header Cache-Control "public, max-age=86400" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
 
-        # 显式锁定 Wasm 与 ES Module MIME 类型，保障 WebAssembly.compileStreaming 与 nosniff 零回退
+        # 显式锁定 Wasm 与 ES Module MIME 类型，保障 WebAssembly.compileStreaming 与多線程 skwasm 零回退
         location ~ ^/coupongo/(.+\.wasm)$ {
             alias /var/www/coupongo/preview-web/$1;
             types { application/wasm wasm; }
             default_type application/wasm;
             gzip_static on;
             gzip_vary on;
-            add_header Cache-Control "public, max-age=86400" always;
+            add_header Cache-Control "no-cache, must-revalidate" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location ~ ^/coupongo/(.+\.mjs)$ {
@@ -149,14 +181,22 @@ server {
             default_type text/javascript;
             gzip_static on;
             gzip_vary on;
-            add_header Cache-Control "public, max-age=86400" always;
+            add_header Cache-Control "no-cache, must-revalidate" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location ~ ^/coupongo/((?:canvaskit|skwasm|assets|icons)/.+)$ {
             alias /var/www/coupongo/preview-web/$1;
             gzip_static on;
             gzip_vary on;
-            add_header Cache-Control "public, max-age=86400" always;
+            add_header Cache-Control "public, max-age=604800, stale-while-revalidate=86400" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
 
@@ -201,40 +241,59 @@ server {
         gzip_static on;
         gzip_vary on;
 
-        # 允许同源页面调用摄像头，保障商户端扫码核销体验可用
-        add_header Permissions-Policy "camera=(self)" always;
+        # 允许同源页面调用摄像头，并保障多線程 skwasm 跨源隔離
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "credentialless" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+        add_header Permissions-Policy "camera=(self), microphone=()" always;
         add_header X-Content-Type-Options "nosniff" always;
 
         location = /coupongo-trial/index.html {
             add_header Cache-Control "no-cache" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo-trial/flutter_bootstrap.js {
             add_header Cache-Control "no-cache" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo-trial/flutter_service_worker.js {
             add_header Cache-Control "no-cache" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo-trial/version.json {
             add_header Cache-Control "no-cache" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo-trial/manifest.json {
             add_header Cache-Control "no-cache" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location = /coupongo-trial/favicon.svg {
             types { image/svg+xml svg; }
             default_type image/svg+xml;
             add_header Cache-Control "public, max-age=86400" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
 
@@ -244,8 +303,11 @@ server {
             default_type application/wasm;
             gzip_static on;
             gzip_vary on;
-            add_header Cache-Control "public, max-age=86400" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cache-Control "no-cache, must-revalidate" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location ~ ^/coupongo-trial/(.+\.mjs)$ {
@@ -254,16 +316,22 @@ server {
             default_type text/javascript;
             gzip_static on;
             gzip_vary on;
-            add_header Cache-Control "public, max-age=86400" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cache-Control "no-cache, must-revalidate" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
         location ~ ^/coupongo-trial/((?:canvaskit|skwasm|assets|icons)/.+)$ {
             alias /var/www/coupongo/trial-web/$1;
             gzip_static on;
             gzip_vary on;
-            add_header Cache-Control "public, max-age=86400" always;
-            add_header Permissions-Policy "camera=(self)" always;
+            add_header Cache-Control "public, max-age=604800, stale-while-revalidate=86400" always;
+            add_header Cross-Origin-Opener-Policy "same-origin" always;
+            add_header Cross-Origin-Embedder-Policy "credentialless" always;
+            add_header Cross-Origin-Resource-Policy "same-origin" always;
+            add_header Permissions-Policy "camera=(self), microphone=()" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
 

@@ -38,6 +38,7 @@ class IssueCouponScreen extends StatefulWidget {
 }
 
 class _IssueCouponScreenState extends State<IssueCouponScreen> {
+  final _formScrollController = ScrollController();
   final _name = TextEditingController();
   final _nameEn = TextEditingController();
   final _perUserLimit = TextEditingController(text: '1');
@@ -431,6 +432,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
   @override
   void dispose() {
     widget.api.removeListener(_sessionChanged);
+    _formScrollController.dispose();
     for (final controller in [
       _name,
       _nameEn,
@@ -807,6 +809,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                     constraints:
                         const BoxConstraints(maxWidth: CgTheme.formMaxWidth),
                     child: ListView(
+                      controller: _formScrollController,
                       padding: const EdgeInsets.all(CgTheme.pageInset),
                       children: [
                         if (!_editing) ...[
@@ -850,7 +853,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                       Text(
                                         _showSmartFill
                                             ? context.tr('收起', 'Hide')
-                                            : context.tr('展開試用', 'Try it'),
+                                            : context.tr('展開填表', 'Quick fill'),
                                         style: const TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
@@ -1489,7 +1492,7 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                   final stockVal = int.tryParse(_total.text.trim()) ?? 0;
                                   final copy = [
                                     '🧧【$store｜$title】街坊著數快閃！',
-                                    '✨ $minLine${stockVal > 0 ? '（限量 $stockVal 張，手快有手慢無！）' : ''}',
+                                    '🏷️ $minLine${stockVal > 0 ? '（限量 $stockVal 張，手快有手慢無！）' : ''}',
                                     if (_terms.text.trim().isNotEmpty)
                                       '📌 ${_terms.text.trim()}',
                                     '📲 立即打開 Coupon GO! 免費領券存入 Q Wallet，到店出示 QR Code 一掃即減！',
@@ -1901,6 +1904,21 @@ class _IssueCouponScreenState extends State<IssueCouponScreen> {
                                   if (priceError != null ||
                                       dateError != null ||
                                       amountError != null) {
+                                    if ((priceError != null ||
+                                            amountError != null) &&
+                                        _formScrollController.hasClients) {
+                                      final target = 240.0.clamp(
+                                        0.0,
+                                        _formScrollController
+                                            .position.maxScrollExtent,
+                                      );
+                                      _formScrollController.animateTo(
+                                        target,
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        curve: Curves.easeOutCubic,
+                                      );
+                                    }
                                     return;
                                   }
                                   final draft = _body(validFrom, price);

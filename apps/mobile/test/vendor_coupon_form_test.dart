@@ -355,8 +355,6 @@ void main() {
   }
 
   test('image client submits to the exact endpoint for its mode', () async {
-    final api = ApiClient(baseUrl: 'https://example.test/coupongo-trial');
-    api.activateTrialToken('fixture-vendor');
     final h = MockClient((request) async {
       expect(request.method, 'POST');
       expect(
@@ -371,10 +369,12 @@ void main() {
           '{"images":["${publicTrial ? _privateImage : _merchantImage}"]}',
           201);
     });
-    final result = await http.runWithClient(
-        () => api.uploadCouponImage('cover.png', Uint8List.fromList([1, 2, 3]),
-            shopId: 7),
-        () => h);
+    final api =
+        ApiClient(baseUrl: 'https://example.test/coupongo-trial', httpClient: h);
+    api.activateTrialToken('fixture-vendor');
+    final result = await api.uploadCouponImage(
+        'cover.png', Uint8List.fromList([1, 2, 3]),
+        shopId: 7);
     expect(result, publicTrial ? _privateImage : _merchantImage);
     api.dispose();
   });
