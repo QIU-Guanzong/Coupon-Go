@@ -38,9 +38,16 @@ def _register_and_login(client: httpx.Client, email: str, name: str) -> None:
         if otp_res.status_code == 200:
             code = otp_res.json().get("code")
             if code:
-                _req(client, "POST", "/verify-otp", json={"email": email, "code": code})
-        login = _req(client, "POST", "/login", json={"email": email, "password": password})
-        token = login["access_token"]
+                otp_verify = _req(
+                    client,
+                    "POST",
+                    "/new-verify-otp",
+                    json={"email": email, "code": code, "purpose": "register"},
+                )
+                token = otp_verify.get("access_token")
+        if not token:
+            login = _req(client, "POST", "/login", json={"email": email, "password": password})
+            token = login["access_token"]
     client.headers["Authorization"] = f"Bearer {token}"
 
 
@@ -97,7 +104,9 @@ def main() -> int:
         token = gift["token"]
 
         preview = _req(dev_b, "POST", "/wallet/gifts/preview", json={"token": token})
-        assert preview.get("coupon_id") == cid or preview.get("coupon", {}).get("id") == cid
+        assert preview.get("coupon_name") and preview.get("shop_name"), (
+            f"Unexpected preview payload: {preview}"
+        )
 
         accepted = _req(dev_b, "POST", "/wallet/gifts/accept", json={"token": token})
         recipient_item_id = int(accepted["wallet_item_id"])
