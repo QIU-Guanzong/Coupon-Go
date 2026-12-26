@@ -1642,20 +1642,48 @@ Uri? publicTrialPackageShareUri(Uri current, String slug) {
   return Uri.parse(current.origin).replace(path: path, fragment: route);
 }
 
+/// Formats a customer-facing package share pitch using server-provided fields.
+String formatPackageSharePitch(Package p, {required bool english}) {
+  if (english) {
+    return '[Coupon!Go Dining Deal] ${p.shopName} — ${p.name} (For ${p.personCount}) | '
+        '${formatHkd(p.packagePrice)} (Reg. ${formatHkd(p.originalPrice)})';
+  }
+  return '【Coupon!Go 套餐推介】${p.shopName} — ${p.name}（${p.personCount}人餐）｜'
+      '優惠價 ${formatHkd(p.packagePrice)}（原價 ${formatHkd(p.originalPrice)}）';
+}
+
 /// Package detail (UI_SPEC §3.1): image carousel, price area + refund
 /// rule line, contents, usage rules, stores, reviews, fixed bottom bar.
 class PackageDetailScreen extends StatefulWidget {
-  const PackageDetailScreen(
-      {super.key, required this.api, required int this.packageId})
-      : publicSlug = null;
+  const PackageDetailScreen({
+    super.key,
+    required this.api,
+    required int this.packageId,
+  })  : publicSlug = null,
+        shareKey = null,
+        isSharedLink = false;
 
-  const PackageDetailScreen.publicTrial(
-      {super.key, required this.api, required String this.publicSlug})
-      : packageId = null;
+  const PackageDetailScreen.publicTrial({
+    super.key,
+    required this.api,
+    required String this.publicSlug,
+  })  : packageId = null,
+        shareKey = null,
+        isSharedLink = false;
+
+  const PackageDetailScreen.sharedLink({
+    super.key,
+    required this.api,
+    required int this.packageId,
+    this.shareKey,
+  })  : publicSlug = null,
+        isSharedLink = true;
 
   final ApiClient api;
   final int? packageId;
   final String? publicSlug;
+  final String? shareKey;
+  final bool isSharedLink;
 
   @override
   State<PackageDetailScreen> createState() => _PackageDetailScreenState();
@@ -1665,9 +1693,10 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
   Package? _pkg;
   bool _loading = true;
   bool _error = false;
+  bool _checkingShare = false;
   int _page = 0;
   bool _publicUnavailable = false;
-  bool get _shared => widget.publicSlug != null;
+  bool get _shared => widget.publicSlug != null || widget.isSharedLink;
 
   @override
   void initState() {
@@ -1680,7 +1709,22 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
     try {
       final slug = widget.publicSlug;
       late final Map<String, dynamic> data;
-      if (slug == null) {
+      if (widget.isSharedLink) {
+        final id = widget.packageId!;
+        final path = publicTrial
+            ? '/trial/public-package-items/$id'
+            : '/public-packages/$id';
+        final key = widget.shareKey;
+        final response = await widget.api.get(
+          path,
+          query: key == null ? null : {'key': key},
+        );
+        final projected = response['package'];
+        if (projected is! Map<String, dynamic>) {
+          throw const FormatException('Invalid shared package');
+        }
+        data = projected;
+      } else if (slug == null) {
         data = await widget.api.packageDetails(widget.packageId!);
       } else {
         if (slug.isEmpty) throw ApiException(404, 'Invalid package link');
@@ -1786,6 +1830,93 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
     } catch (_) {
       if (!mounted) return;
       showCgToast(context, context.tr('未能複製連結', 'Could not copy the link'));
+    }
+  }
+
+  void _packageShareUnavailable() => showCgToast(
+        context,
+        publicTrial
+            ? context.tr(
+                '只有試用目錄內的公開套餐可分享。',
+                'Only public packages in the trial catalog can be shared.',
+              )
+            : context.tr(
+                '此套餐暫不能分享。',
+                'This package is unavailable for sharing.',
+              ),
+      );
+
+  Future<void> _sharePackage() async {
+    final p = _pkg;
+    if (p == null || _checkingShare || p.id <= 0) return;
+    setState(() => _checkingShare = true);
+    try {
+      final path = publicTrial
+          ? '/trial/public-package-items/${p.id}'
+          : '/public-packages/${p.id}';
+      final result = await widget.api.get(
+        path,
+        query: widget.shareKey == null ? null : {'key': widget.shareKey!},
+      );
+      final rawPkg = result['package'];
+      if (rawPkg is! Map<String, dynamic>) {
+        if (mounted) _packageShareUnavailable();
+        return;
+      }
+      final published = Package.fromJson(rawPkg);
+      if (publicTrial &&
+          (published.name != p.name ||
+              published.shopName != p.shopName ||
+              published.packagePrice != p.packagePrice ||
+              published.originalPrice != p.originalPrice ||
+              published.personCount != p.personCount)) {
+        if (mounted) _packageShareUnavailable();
+        return;
+      }
+      final key = result['share_key'] as String?;
+      final link = customerShareUri(
+        'package',
+        publicTrial && key != null ? '${p.id}-$key' : '${p.id}',
+      );
+      if (link == null) throw const FormatException('Invalid share address');
+      if (!mounted) return;
+      final english = context.tr('zh', 'en') == 'en';
+      await showCustomerShare(
+        context,
+        title: context.tr('分享套餐', 'Share package'),
+        uri: link,
+        badgeLabel: context.tr('${p.personCount} 人套餐', 'For ${p.personCount}'),
+        sharePitch: formatPackageSharePitch(p, english: english),
+        message: publicTrial
+            ? context.tr(
+                '朋友會看到試用目錄中的套餐詳情。',
+                'Friends will see this package in the trial catalog.',
+              )
+            : context.tr(
+                '朋友可開啟連結查看套餐詳情及分店。',
+                'Friends can open this link to view package details and branches.',
+              ),
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        if (error.status == 404) {
+          _packageShareUnavailable();
+        } else {
+          showCgToast(
+            context,
+            context.tr('暫時未能分享，請重試。', 'Could not share right now. Try again.'),
+          );
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showCgToast(
+          context,
+          context.tr('暫時未能分享，請重試。', 'Could not share right now. Try again.'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checkingShare = false);
     }
   }
 
@@ -2069,11 +2200,20 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
       appBar: _detailAppBar(
         _shared ? context.tr('套餐詳情', 'Package details') : '套餐詳情',
         actions: [
-          if (_shared && kIsWeb)
+          if (widget.publicSlug != null && kIsWeb)
             IconButton(
               onPressed: _copyPublicLink,
               icon: const Icon(Icons.link),
               tooltip: context.tr('複製套餐連結', 'Copy package link'),
+            ),
+          if (widget.publicSlug == null &&
+              p.id > 0 &&
+              customerShareUri('package', '${p.id}') != null)
+            IconButton(
+              key: const ValueKey('package-share-btn'),
+              onPressed: _checkingShare ? null : _sharePackage,
+              icon: const Icon(Icons.share_outlined),
+              tooltip: context.tr('分享套餐', 'Share package'),
             ),
         ],
       ),

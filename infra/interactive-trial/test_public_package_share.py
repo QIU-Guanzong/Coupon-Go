@@ -75,3 +75,34 @@ def test_unknown_numeric_unlisted_and_sold_out_are_distinct_only_when_public(gat
         db.execute("UPDATE packages SET status='active', valid_to='2026-10-01', valid_from='2026-09-01' WHERE name=?", (NAME,))
     ended = client.get(PATH + SLUG)
     assert ended.status_code == 200 and ended.json()['package']['status'] == 'expired'
+
+
+def test_public_package_items_by_id_binds_share_key_without_session(gateway):
+    sender, recipient = TestClient(gateway.app), TestClient(gateway.app)
+    sessions = len(list(gateway.SESSIONS.glob('*.db')))
+    item_path = '/api/v3/trial/public-package-items/1'
+
+    res = recipient.get(item_path, headers={'Authorization': 'Bearer ignored'})
+    assert res.status_code == 200, res.text
+    assert res.headers['cache-control'] == 'no-store'
+    assert 'set-cookie' not in res.headers
+    assert len(list(gateway.SESSIONS.glob('*.db'))) == sessions
+    payload = res.json()
+    assert set(payload) == {'package', 'share_key'}
+    assert 'shop_id' not in payload['package']
+    assert 'vendor_id' not in payload['package']
+    key = payload['share_key']
+    assert len(key) == 24
+
+    # Private edits in sender browser session never alter public template projection
+    assert sender.post('/api/v3/trial/session').status_code == 200
+    s_path = gateway._session_file(sender.cookies.get(gateway.COOKIE))[1]
+    with sqlite3.connect(s_path) as db:
+        db.execute("UPDATE packages SET name='Private Edited Set', package_price=199 WHERE id=1")
+    bound = f'{item_path}?key={key}'
+    assert sender.get(bound).json() == recipient.get(bound).json() == payload
+
+    # Wrong key & direct internal route rejected
+    assert recipient.get(f'{item_path}?key={"0" * 24}').status_code == 404
+    assert recipient.post(item_path).status_code == 405
+    assert sender.get('/api/v3/public-packages/1').status_code == 403

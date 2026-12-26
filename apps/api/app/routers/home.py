@@ -436,6 +436,115 @@ def get_public_coupon(coupon_id: int, response: Response, db: Session = Depends(
     return payload
 
 
+def public_package_summary(db: Session, package_id: int) -> dict | None:
+    """Read only the customer-facing fields of a published package."""
+    import json
+    from datetime import timezone
+    from ..models_packages import Package
+
+    now = _now()
+    row = (
+        db.query(Package, models.Shop, models.Area.name)
+        .join(models.Shop, models.Shop.id == Package.shop_id)
+        .outerjoin(models.Area, models.Area.id == models.Shop.area_id)
+        .filter(
+            Package.id == package_id,
+            models.Shop.is_approved.is_(True),
+            Package.valid_from <= now,
+            Package.status.in_(("active", "sold_out", "expired")),
+        )
+        .first()
+    )
+    if row is None:
+        return None
+    pkg, shop, area_name = row
+    status = pkg.status
+    if pkg.valid_to is not None and pkg.valid_to <= now:
+        status = "expired"
+    elif status == "active" and (pkg.stock_left or 0) <= 0:
+        status = "sold_out"
+
+    try:
+        raw_items = json.loads(pkg.items) if pkg.items else []
+    except (TypeError, ValueError):
+        raw_items = []
+    clean_items = []
+    if isinstance(raw_items, list):
+        for entry in raw_items:
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                continue
+            qty = entry.get("qty", entry.get("quantity", 1))
+            if type(qty) is not int or qty <= 0:
+                qty = 1
+            item_out = {"name": entry["name"], "qty": qty}
+            for opt in ("category", "price"):
+                if opt in entry and entry[opt] is not None:
+                    item_out[opt] = entry[opt]
+            clean_items.append(item_out)
+
+    try:
+        raw_rules = json.loads(pkg.usage_rules) if pkg.usage_rules else {}
+    except (TypeError, ValueError):
+        raw_rules = {}
+    clean_rules = {}
+    if isinstance(raw_rules, dict):
+        for key in ("need_booking", "stackable", "weekday_only", "holiday"):
+            if type(raw_rules.get(key)) is bool:
+                clean_rules[key] = raw_rules[key]
+        for key in ("time_slots", "includes", "excludes"):
+            val = raw_rules.get(key)
+            if isinstance(val, list) and all(isinstance(x, str) for x in val):
+                clean_rules[key] = val
+
+    branches = (
+        db.query(models.Branch)
+        .filter(models.Branch.shop_id == shop.id)
+        .order_by(models.Branch.id)
+        .all()
+    )
+    clean_branches = [
+        {"branch_name": b.name, "address": b.address or ""} for b in branches
+    ]
+    return {
+        "package": {
+            "id": pkg.id,
+            "name": pkg.name,
+            "name_en": pkg.name_en or "",
+            "shop_id": shop.id,
+            "shop_name": shop.name,
+            "shop_area": area_name or "",
+            "package_price": float(pkg.package_price),
+            "original_price": float(pkg.original_price),
+            "person_count": int(pkg.person_count or 1),
+            "status": status,
+            "stock_left": 0 if status != "active" else int(pkg.stock_left or 0),
+            "valid_from": (
+                pkg.valid_from.replace(tzinfo=timezone.utc).isoformat()
+                if pkg.valid_from
+                else None
+            ),
+            "valid_to": (
+                pkg.valid_to.replace(tzinfo=timezone.utc).isoformat()
+                if pkg.valid_to
+                else None
+            ),
+            "refund_policy": pkg.refund_policy,
+            "usage_rules": clean_rules,
+            "items": clean_items,
+            "branches": clean_branches,
+        }
+    }
+
+
+@router.get("/public-packages/{package_id}")
+def get_public_package(package_id: int, response: Response, db: Session = Depends(get_db)):
+    payload = public_package_summary(db, package_id) if 0 < package_id <= 2_147_483_647 else None
+    if payload is None:
+        raise HTTPException(404, "此套餐連結暫不可用", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return payload
+
+
 @router.get("/get-collection-shops")
 def get_collection_shops(user: models.User = Depends(get_current_user),
                          db: Session = Depends(get_db)):

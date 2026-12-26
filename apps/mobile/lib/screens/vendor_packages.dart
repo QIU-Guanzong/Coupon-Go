@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api_client.dart';
+import '../feature_flags.dart';
 import '../language.dart';
+import '../share_links.dart';
 import '../theme.dart';
 import '../vendor_coupon_lifecycle.dart';
 import '../widgets/merchant_layout.dart';
@@ -472,10 +474,18 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
                           const SizedBox(height: CgTheme.space12),
                           lifecycle,
                         ])),
-          if (canEdit || actions.isNotEmpty) ...[
+          if (canEdit || actions.isNotEmpty || status == 'active') ...[
             const SizedBox(height: CgTheme.space8),
             const Divider(height: 12),
             Wrap(spacing: CgTheme.space4, children: [
+              if (status == 'active' &&
+                  customerShareUri('package', '$id') != null)
+                TextButton.icon(
+                  key: ValueKey('vendor-share-package-$id'),
+                  onPressed: _busyId == null ? () => _sharePackage(item) : null,
+                  icon: const Icon(Icons.share_outlined, size: 16),
+                  label: Text(t('分享套餐', 'Share')),
+                ),
               if (canEdit)
                 TextButton.icon(
                   onPressed: _busyId == null ? () => _edit(item) : null,
@@ -500,6 +510,61 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
         ]),
       ),
     );
+  }
+
+  Future<void> _sharePackage(Map<String, dynamic> item) async {
+    final id = item['id'] as int;
+    final name = '${item['name'] ?? ''}';
+    final shopName = '${item['shop_name'] ?? ''}';
+    final people = (item['person_count'] as num?)?.toInt() ?? 1;
+    final price = (item['package_price'] as num?)?.toDouble();
+    final orig = (item['original_price'] as num?)?.toDouble();
+    try {
+      final path = publicTrial
+          ? '/trial/public-package-items/$id'
+          : '/public-packages/$id';
+      final res = await widget.api.get(path);
+      final key = res['share_key'] as String?;
+      final link = customerShareUri(
+        'package',
+        publicTrial && key != null ? '$id-$key' : '$id',
+      );
+      if (link == null || !mounted) return;
+      final english = context.tr('zh', 'en') == 'en';
+      final pricePart = price != null ? formatHkd(price) : '';
+      final origPart = orig != null ? formatHkd(orig) : '';
+      final pitch = english
+          ? '[Coupon!Go Dining Deal] $shopName — $name (For $people) | $pricePart${origPart.isNotEmpty ? ' (Reg. $origPart)' : ''}'
+          : '【Coupon!Go 套餐推介】$shopName — $name（$people人餐）${pricePart.isNotEmpty ? '｜優惠價 $pricePart' : ''}${origPart.isNotEmpty ? '（原價 $origPart）' : ''}';
+      await showCustomerShare(
+        context,
+        title: context.tr('分享套餐', 'Share package'),
+        uri: link,
+        badgeLabel: context.tr('$people 人套餐', 'For $people'),
+        sharePitch: pitch,
+        message: context.tr(
+          '貼到 WhatsApp 群組或 IG，客人點擊即可查看套餐詳情。',
+          'Share on WhatsApp or social media for direct package viewing.',
+        ),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      showCgToast(
+        context,
+        error.status == 404 && publicTrial
+            ? context.tr(
+                '只有試用目錄內的公開套餐可分享。',
+                'Only public packages in the trial catalog can be shared.',
+              )
+            : context.tr('暫時未能分享，請重試。', 'Could not share right now.'),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showCgToast(
+        context,
+        context.tr('暫時未能分享，請重試。', 'Could not share right now.'),
+      );
+    }
   }
 }
 

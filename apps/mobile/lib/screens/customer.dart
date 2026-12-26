@@ -3642,8 +3642,15 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       final link = customerShareUri('coupon', publicTrial ? '${coupon.id}-${share.key}' : '${coupon.id}');
       if (link == null) throw const FormatException('Invalid share address');
       if (mounted) {
-        await showCustomerShare(context,
-          title: context.tr('分享優惠券', 'Share coupon'), uri: link,
+        final english = context.tr('zh', 'en') == 'en';
+        await showCustomerShare(
+          context,
+          title: context.tr('分享優惠券', 'Share coupon'),
+          uri: link,
+          badgeLabel: context.tr('精選禮遇', 'Featured offer'),
+          sharePitch: english
+              ? '[Coupon!Go Offer] ${coupon.shopName} — ${coupon.name}'
+              : '【Coupon!Go 優惠推介】${coupon.shopName} — ${coupon.name}',
           message: publicTrial
               ? context.tr('朋友會看到試用目錄中的優惠詳情。', 'Friends will see this offer in the trial catalog.')
               : context.tr('朋友可開啟連結查看優惠詳情。', 'Friends can open the link to view this offer.'));
@@ -5162,6 +5169,31 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
       appBar: AppBar(
         title: Text(initialShop.name),
         actions: [
+          IconButton(
+            key: const ValueKey('shop-share-btn'),
+            tooltip: context.tr('分享商舖', 'Share shop'),
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () {
+              final link = (!publicTrial
+                      ? customerShareUri('shop', '${initialShop.id}')
+                      : null) ??
+                  Uri.parse(publicPortalLink());
+              final english = context.tr('zh', 'en') == 'en';
+              showCustomerShare(
+                context,
+                title: context.tr('分享商舖', 'Share shop'),
+                uri: link,
+                badgeLabel: context.tr('好店推薦', 'Recommended'),
+                sharePitch: english
+                    ? '[Coupon!Go] Check out ${initialShop.name}'
+                    : '【Coupon!Go 好店推薦】${initialShop.name}',
+                message: context.tr(
+                  '把這間心水好店分享給朋友。',
+                  'Share this shop with friends.',
+                ),
+              );
+            },
+          ),
           FavoriteControl(api: api, id: initialShop.id, shop: true, initial: initialShop.isFavorite),
         ],
       ),

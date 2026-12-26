@@ -50,6 +50,17 @@ void main() {
     expect(sharedCouponRoute('/coupon/2147483648'), isNull);
     expect(sharedCouponRoute('/coupon/31-$trialShareKey'),
         (id: 31, key: trialShareKey));
+    expect(sharedPackageRoute('/package/12'), (id: 12, key: null));
+    expect(sharedPackageRoute('/package/12-$trialShareKey'),
+        (id: 12, key: trialShareKey));
+    expect(sharedPackageRoute('/package/2147483648'), isNull);
+    expect(
+        customerShareUriFrom(base, 'package', '12-$trialShareKey').toString(),
+        'https://example.com/coupongo/#/package/12-$trialShareKey');
+    expect(sharedShopRoute('/shop/8'), 8);
+    expect(sharedShopRoute('/shop/0'), isNull);
+    expect(customerShareUriFrom(base, 'shop', '8').toString(),
+        'https://example.com/coupongo/#/shop/8');
     expect(
         publicPortalLinkFrom(
             Uri.parse('https://example.com/coupongo/index.html?x=1#/qbot')),

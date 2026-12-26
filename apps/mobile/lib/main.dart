@@ -221,6 +221,39 @@ class _CouponGoAppState extends State<CouponGoApp> {
             builder: (_) => SharedCouponScreen(api: _api, couponId: shared.id,
               shareKey: shared.key));
         }
+        final sharedPkg = sharedPackageRoute(route);
+        if (sharedPkg != null) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => PackageDetailScreen.sharedLink(
+              api: _api,
+              packageId: sharedPkg.id,
+              shareKey: sharedPkg.key,
+            ),
+          );
+        }
+        final sharedShopId = !publicTrial ? sharedShopRoute(route) : null;
+        if (sharedShopId != null) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => ShopDetailScreen(
+              api: _api,
+              shop: Shop.fromJson({
+                'shop_id': sharedShopId,
+                'shop_name': 'Coupon!Go',
+              }),
+              onOpenCoupon: (c) => _navigatorKey.currentState?.push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CouponDetailScreen(
+                    api: _api,
+                    coupon: c,
+                    loadPublicDetails: true,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         final giftToken = couponGiftToken(route);
         if (giftToken != null) {
           return MaterialPageRoute<void>(settings: settings,

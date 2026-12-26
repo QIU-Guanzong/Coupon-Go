@@ -49,7 +49,7 @@ from app.database import get_db
 from app.main import app as backend
 from app.models_line_b import Review
 from app.routers import qbot
-from app.routers.home import public_coupon_summary
+from app.routers.home import public_coupon_summary, public_package_summary
 
 ROOT = Path(os.environ['TRIAL_STATE_DIR']).resolve()
 TEMPLATE = ROOT / 'template.db'
@@ -295,7 +295,7 @@ WRITE_PATHS = tuple(re.compile(p) for p in (
     r'/api/v3/limited-time-notification',
 ))
 DENY_READ = re.compile(
-    r'/api/v3/(?:_dev|dev|merchant-files|uploads|qbot|public-coupons|'
+    r'/api/v3/(?:_dev|dev|merchant-files|uploads|qbot|public-coupons|public-packages|'
     r'wallet/gifts|wallet/items/[0-9]+/gift)(?:/|$)'
 )
 SETTLE_ACTION = re.compile(r'/api/v3/(?:new-scan-coupon(?:/batch)?|redemptions/[0-9]+/revoke|orders/[0-9]+/refund|packages/[0-9]+/refund|coupons/[0-9]+/refund)')
@@ -435,6 +435,7 @@ async def _upload_coupon_image(scope, receive, sid, path, request):
 # Only a reviewed fixture from the immutable trial template is shareable.
 # Slugs are not session IDs and never resolve against a browser's private DB.
 PUBLIC_PACKAGES_PATH = '/api/v3/trial/public-packages/'
+PUBLIC_PACKAGE_ITEMS_PATH = '/api/v3/trial/public-package-items/'
 PUBLIC_COUPONS_PATH = '/api/v3/trial/public-coupons/'
 PUBLIC_COUPON_KEY = re.compile(r'[0-9a-f]{24}')
 PUBLIC_PACKAGE_FIXTURES = {
@@ -459,6 +460,25 @@ def _public_trial_coupon(coupon_id: int):
     identity = json.dumps([coupon['shop_name'], coupon['coupon_name']],
                           ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     return {**summary, 'share_key': hashlib.sha256(identity).hexdigest()[:24]}
+
+
+def _public_trial_package_item(package_id: int):
+    # Read only the immutable synthetic template in read-only mode.
+    engine = create_engine('sqlite://', poolclass=NullPool, creator=lambda: sqlite3.connect(
+        f'{TEMPLATE.as_uri()}?mode=ro', uri=True,
+    ))
+    try:
+        with Session(engine) as db:
+            summary = public_package_summary(db, package_id)
+    finally:
+        engine.dispose()
+    if summary is None:
+        return None
+    pkg = summary['package']
+    identity = json.dumps([pkg['shop_name'], pkg['name']],
+                          ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    projected = {k: v for k, v in pkg.items() if k != 'shop_id'}
+    return {'package': projected, 'share_key': hashlib.sha256(identity).hexdigest()[:24]}
 
 
 def _public_package(slug: str, *, now: datetime | None = None):
@@ -560,6 +580,28 @@ class TrialGateway:
             if coupon is None or (key is not None and coupon['share_key'] != key):
                 return await JSONResponse({'detail': '此連結已失效'}, 404, headers=headers)(scope, receive, send)
             return await JSONResponse(jsonable_encoder(coupon), headers=headers)(scope, receive, send)
+        if path.startswith(PUBLIC_PACKAGE_ITEMS_PATH):
+            headers = {'Cache-Control': 'no-store'}
+            if method != 'GET':
+                return await JSONResponse({'detail': '此操作不可用'}, 405, headers={
+                    **headers, 'Allow': 'GET',
+                })(scope, receive, send)
+            pkg_id = path[len(PUBLIC_PACKAGE_ITEMS_PATH):]
+            params = request.query_params.multi_items()
+            key = request.query_params.get('key')
+            valid_query = not params or (len(params) == 1 and key is not None
+                                         and PUBLIC_COUPON_KEY.fullmatch(key))
+            item = None
+            if (valid_query and re.fullmatch(r'[1-9][0-9]{0,9}', pkg_id)
+                    and int(pkg_id) <= 2_147_483_647):
+                try:
+                    item = await asyncio.to_thread(_public_trial_package_item, int(pkg_id))
+                except SQLAlchemyError:
+                    return await JSONResponse({'detail': '暫時無法顯示套餐'}, 503,
+                                              headers=headers)(scope, receive, send)
+            if item is None or (key is not None and item['share_key'] != key):
+                return await JSONResponse({'detail': '此連結已失效'}, 404, headers=headers)(scope, receive, send)
+            return await JSONResponse(jsonable_encoder(item), headers=headers)(scope, receive, send)
         if path.startswith(PUBLIC_PACKAGES_PATH):
             headers = {'Cache-Control': 'no-store'}
             if method != 'GET':

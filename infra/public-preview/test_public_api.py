@@ -98,8 +98,17 @@ class PublicPreviewTest(unittest.TestCase):
         self.assertIn("coupon_name", shared.json()["coupon"])
         self.assertNotIn("wallet_item_id", shared.json()["coupon"])
         self.assertIn("no-store", shared.headers["cache-control"])
+        pkg_route = "/api/v3/public-packages/1"
+        pkg_shared = self.client.get(pkg_route, headers={
+            "Authorization": "Bearer ignored", "Cookie": "session=ignored",
+        })
+        self.assertEqual(pkg_shared.status_code, 200, pkg_shared.text)
+        self.assertIn("name", pkg_shared.json()["package"])
+        self.assertNotIn("vendor_id", pkg_shared.json()["package"])
+        self.assertIn("no-store", pkg_shared.headers["cache-control"])
         for method, path in (("POST", route), ("GET", route + "?account=1"),
                              ("GET", route + "/accept"), ("HEAD", route),
+                             ("POST", pkg_route), ("GET", pkg_route + "?account=1"),
                              ("POST", "/api/v3/wallet/gifts/preview"),
                              ("POST", "/api/v3/wallet/gifts/accept")):
             with self.subTest(method=method, path=path):
