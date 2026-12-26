@@ -19,7 +19,11 @@ def test_coupon_details_support_owner_only_direct_redemption(sqlite_api):
     def details(headers=None):
         response = client.get("/api/v3/coupon-details-new", params=params, headers=headers)
         assert response.status_code == 200, response.text
-        assert response.headers["cache-control"] == "no-store"
+        if headers is not None:
+            assert response.headers["cache-control"] == "no-store"
+        else:
+            assert "etag" in response.headers
+            assert response.headers["cache-control"] == "private, no-cache"
         return response.json()
 
     def claim():

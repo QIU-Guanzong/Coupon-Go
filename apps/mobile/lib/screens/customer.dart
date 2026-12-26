@@ -152,25 +152,38 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     final api = widget.api;
     final load = ++_homeLoad;
+    final coldStart = _home == null;
     final position = lastDiscoveryPosition;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      if (coldStart) _packagesPending = true;
+    });
     try {
       final firstHome = api.home(lat: position?.lat, lng: position?.lng);
       final location = position == null ? _locate() : null;
+      if (coldStart) {
+        // Cold start fires independent home sections in parallel to remove one RTT.
+        unawaited(_loadPackages(api, load));
+        unawaited(_loadCampaigns(api, load));
+        unawaited(_loadPointsBalance(api, load));
+        if (cashbackEnabled) unawaited(_loadCashbackSummary(api, load));
+      }
       final data = await firstHome;
       if (!_isCurrentHomeLoad(api, load)) return;
       setState(() {
         _home = data;
-        _packagesPending = true;
+        if (!coldStart) _packagesPending = true;
         _loading = false;
         _error = false;
       });
       // Secondary sections are independent: never hold the home result for either.
-      unawaited(_loadPackages(api, load));
-      unawaited(_loadCampaigns(api, load));
+      if (!coldStart) {
+        unawaited(_loadPackages(api, load));
+        unawaited(_loadCampaigns(api, load));
+        unawaited(_loadPointsBalance(api, load));
+        if (cashbackEnabled) unawaited(_loadCashbackSummary(api, load));
+      }
       unawaited(_loadAreaCoupons());
-      unawaited(_loadPointsBalance(api, load));
-      if (cashbackEnabled) unawaited(_loadCashbackSummary(api, load));
       if (location != null) unawaited(_refreshDistances(api, load, location));
     } catch (_) {
       if (!_isCurrentHomeLoad(api, load)) return;

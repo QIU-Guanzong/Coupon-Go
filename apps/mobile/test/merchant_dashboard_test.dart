@@ -7,6 +7,7 @@ import 'package:coupon_go/screens/merchant_reviews.dart';
 import 'package:coupon_go/screens/vendor_coupon_workspace.dart';
 import 'package:coupon_go/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class DashboardApi extends ApiClient {
@@ -499,6 +500,86 @@ void main() {
     expect(find.byType(MerchantReviewsScreen), findsOneWidget);
     expect(find.text('評價管理'), findsOneWidget);
     expect(find.text('待跟進港味真實食評'), findsOneWidget);
+  });
+
+  test('formatMerchantDigestText formats server metrics cleanly in ZH and EN',
+      () {
+    final report = {
+      'period': {'from': '2026-12-01', 'to': '2026-12-26'},
+      'totals': {
+        'claims': 20,
+        'redemptions': 8,
+        'conversion_rate': 0.4,
+        'gross_amount': 1600,
+        'net_amount': 1440,
+      },
+      'shops': [
+        {
+          'shop_id': 5,
+          'shop_name': '茶記冰室',
+          'totals': {'redemptions': 8, 'gross_amount': 1600},
+        },
+      ],
+      'top_offers': [
+        {
+          'offer_name': '雙人下午茶套餐',
+          'redemptions': 5,
+          'gross_amount': 1000,
+        },
+      ],
+    };
+    final zh = formatMerchantDigestText(
+      report: report,
+      days: 30,
+      english: false,
+    );
+    expect(zh, contains('Coupon!Go 掌櫃經營簡報（近 30 日）'));
+    expect(zh, contains('總領券：20 · 總核銷：8 · 核銷率：40.0%'));
+    expect(zh, contains('總成交額：HK\$1600.00 · 淨額：HK\$1440.00'));
+    expect(zh, contains('1. 茶記冰室 — 核銷 8 · 成交 HK\$1600.00'));
+    expect(zh, contains('雙人下午茶套餐'));
+
+    final en = formatMerchantDigestText(
+      report: report,
+      days: 7,
+      english: true,
+    );
+    expect(en, contains('Coupon!Go Merchant Digest (Last 7 days)'));
+    expect(en, contains('Claims: 20 · Redemptions: 8 · Conversion: 40.0%'));
+    expect(en, contains('#1 Offer: 雙人下午茶套餐'));
+  });
+
+  testWidgets('copy digest button copies formatted report to clipboard',
+      (tester) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedText = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final api = DashboardApi();
+    addTearDown(api.dispose);
+    await tester
+        .pumpWidget(MaterialApp(home: MerchantDashboardScreen(api: api)));
+    await tester.pumpAndSettle();
+
+    final copyBtn = find.byKey(const ValueKey('merchant-copy-digest'));
+    expect(copyBtn, findsOneWidget);
+    await tester.ensureVisible(copyBtn);
+    await tester.tap(copyBtn);
+    await tester.pumpAndSettle();
+
+    expect(copiedText, isNotNull);
+    expect(copiedText, contains('Coupon!Go 掌櫃經營簡報'));
+    expect(copiedText, contains('總成交額：HK\$100.00'));
+    expect(copiedText, contains('1. 測試店'));
+    expect(find.text('已複製經營簡報，可直接貼到群組。'), findsOneWidget);
   });
 }
 

@@ -186,10 +186,34 @@ def test_recent_searches_are_explicit_private_and_newest_first(client):
 
 
 def test_coupon_and_shop_details(client):
-    assert client.get("/api/v3/coupon-details-new",
-                      params={"coupon_id": 1}).status_code == 200
+    anon = client.get("/api/v3/coupon-details-new", params={"coupon_id": 1})
+    assert anon.status_code == 200
+    assert "etag" in anon.headers
+    not_modified = client.get(
+        "/api/v3/coupon-details-new",
+        params={"coupon_id": 1},
+        headers={"If-None-Match": anon.headers["etag"]},
+    )
+    assert not_modified.status_code == 304
+
+    auth = _register_and_login(client, "etag-check@example.com")
+    signed_in = client.get(
+        "/api/v3/coupon-details-new",
+        params={"coupon_id": 1},
+        headers=auth,
+    )
+    assert signed_in.status_code == 200
+    assert signed_in.headers.get("Cache-Control") == "no-store"
+    assert "etag" not in signed_in.headers
+
     r = client.get("/api/v3/shop-details", params={"shop_id": 1})
-    assert r.status_code == 200 and r.json()["shop"]["shop_name"] == "櫻花壽司屋"
+    assert r.status_code == 200
+    body = r.json()
+    assert body["shop"]["shop_name"] == "櫻花壽司屋"
+    assert "latest_reviews" in body
+    assert "rating_distribution" in body
+    for pkg in body.get("packages", []):
+        assert "id" in pkg and "name" in pkg
 
 
 # ---------- claim -> QR -> scan -> points ----------

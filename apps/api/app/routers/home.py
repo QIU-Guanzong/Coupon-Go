@@ -66,9 +66,9 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
     return {
         "unread_notifications": unread_notifications,
         "banners": [
-            {"image": "assets/images/bg_main.png", "title": "全新優惠券平台",
+            {"image": "assets/images/v4_hero_dimsum.jpg", "title": "全新優惠券平台",
              "subtitle": "Coupon GO!"},
-            {"image": "assets/images/ic_program_card.png", "title": "新客戶首月免費",
+            {"image": "assets/images/v4_hero_hotpot.jpg", "title": "新客戶首月免費",
              "subtitle": "訂閱計劃"},
         ],
         "categories": [
@@ -91,8 +91,8 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
 def get_banners(db: Session = Depends(get_db)):
     # The only endpoint confirmed guest-callable in the original app.
     return {"banners": [
-        {"image": "assets/images/bg_main.png", "title": "全新優惠券平台"},
-        {"image": "assets/images/ic_program_card.png", "title": "新客戶首月免費"},
+        {"image": "assets/images/v4_hero_dimsum.jpg", "title": "全新優惠券平台"},
+        {"image": "assets/images/v4_hero_hotpot.jpg", "title": "新客戶首月免費"},
     ]}
 
 
@@ -243,7 +243,12 @@ def shop_details(shop_id: int,
                       "branch_name": b.name, "address": b.address or "",
                       "phone": b.phone or ""} for b in branches],
         "coupons": coupons_out_batch(db, coupons, user_id=user.id if user is not None else None),
-        "packages": packages_out_batch(db, pkgs, user_id=user.id if user is not None else None),
+        "packages": packages_out_batch(
+            db,
+            pkgs,
+            user_id=user.id if user is not None else None,
+            include_reviews=False,
+        ),
         "stamp_card": stamp_card_dto,
         "rating_distribution": _rating_distribution(db, shop.id) if shop.is_approved else {},
         "popular_tags": popular_shop_tags(db, shop.id) if shop.is_approved else [],
@@ -273,7 +278,7 @@ def branch_details(branch_id: int, db: Session = Depends(get_db)):
             "branch_name": branch.name, "address": branch.address or "",
             "phone": branch.phone or "", "latitude": branch.latitude, "longitude": branch.longitude,
             "coupons": coupons_out_batch(db, coupons),
-            "packages": packages_out_batch(db, packages)}
+            "packages": packages_out_batch(db, packages, include_reviews=False)}
 
 
 @router.get("/get-nearest-branchs")
@@ -293,7 +298,8 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
     shop = db.query(models.Shop).filter(models.Shop.id == c.shop_id).first()
     uid = user.id if user is not None else None
     now = _now()
-    response.headers["Cache-Control"] = "no-store"
+    if user is not None:
+        response.headers["Cache-Control"] = "no-store"
     wallet = (db.query(models.WalletItem).filter_by(user_id=user.id, coupon_id=c.id)
               if user is not None else None)
     presentation = {}
@@ -350,7 +356,7 @@ def coupon_details(coupon_id: int, response: Response, db: Session = Depends(get
             .limit(3)
             .all()
         )
-        shop_packages = packages_out_batch(db, pkgs)
+        shop_packages = packages_out_batch(db, pkgs, include_reviews=False)
         campaign = (
             db.query(StampCampaign)
             .filter(

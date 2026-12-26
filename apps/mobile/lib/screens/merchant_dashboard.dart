@@ -64,6 +64,59 @@ String _errorText(BuildContext context, Object error) => error is ApiException
     ? error.message
     : context.tr('暫時無法讀取資料，請重試', 'Could not load the data. Try again.');
 
+/// Formats server-provided merchant report metrics for WhatsApp/WeChat sharing.
+String formatMerchantDigestText({
+  required Map report,
+  required int days,
+  required bool english,
+}) {
+  final totals = _map(report['totals']);
+  final shops = _rows(report['shops'])
+      .where((s) => s['shop_id'] is int)
+      .take(3)
+      .toList();
+  final topOffers = _rows(report['top_offers']).toList();
+  final period = _map(report['period']);
+  final lines = <String>[
+    english
+        ? 'Coupon!Go Merchant Digest (Last $days days)'
+        : 'Coupon!Go 掌櫃經營簡報（近 $days 日）',
+    if (period['from'] is String && period['to'] is String)
+      english
+          ? 'Period: ${_period(period)}'
+          : '統計週期：${_period(period)}',
+    english
+        ? 'Claims: ${_count(totals['claims'])} · Redemptions: ${_count(totals['redemptions'])} · Conversion: ${_rate(totals['conversion_rate'], totals['claims'])}'
+        : '總領券：${_count(totals['claims'])} · 總核銷：${_count(totals['redemptions'])} · 核銷率：${_rate(totals['conversion_rate'], totals['claims'])}',
+    english
+        ? 'Gross sales: ${_money(totals['gross_amount'])} · Net: ${_money(totals['net_amount'])}'
+        : '總成交額：${_money(totals['gross_amount'])} · 淨額：${_money(totals['net_amount'])}',
+  ];
+  if (shops.isNotEmpty) {
+    lines.add(english ? '\nTop shops:' : '\n重點店舖表現：');
+    for (var i = 0; i < shops.length; i++) {
+      final shop = shops[i];
+      final st = _map(shop['totals']);
+      final name = '${shop['shop_name'] ?? (english ? 'Shop' : '店舖')}';
+      lines.add(
+        english
+            ? '${i + 1}. $name — ${_count(st['redemptions'])} redeemed · ${_money(st['gross_amount'])}'
+            : '${i + 1}. $name — 核銷 ${_count(st['redemptions'])} · 成交 ${_money(st['gross_amount'])}',
+      );
+    }
+  }
+  if (topOffers.isNotEmpty) {
+    final top = topOffers.first;
+    final offerName = '${top['offer_name'] ?? (english ? 'Top offer' : '熱門優惠')}';
+    lines.add(
+      english
+          ? '\n#1 Offer: $offerName (${_count(top['redemptions'])} redeemed · ${_money(top['gross_amount'])})'
+          : '\nTop 1 熱門優惠：$offerName（核銷 ${_count(top['redemptions'])} · ${_money(top['gross_amount'])}）',
+    );
+  }
+  return lines.join('\n');
+}
+
 /// Overview of the accounts and shops this merchant may view.
 class MerchantDashboardScreen extends StatefulWidget {
   const MerchantDashboardScreen({super.key, required this.api});
@@ -192,22 +245,49 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
         _ReportColumns(
           lead: _ReportPanel(
             title: context.tr('經營數據', 'Operating results'),
-            action: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                key: const ValueKey('merchant-report-date-range'),
-                value: _days,
-                borderRadius: BorderRadius.circular(12),
-                onChanged: (days) {
-                  if (days != null && days != _days) _loadMetrics(days: days);
-                },
-                items: [
-                  for (final days in const [7, 30, 90])
-                    DropdownMenuItem(
-                      value: days,
-                      child: Text(context.tr('近 $days 日', 'Last $days days')),
-                    ),
-                ],
-              ),
+            action: Wrap(
+              spacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (report != null && shops.isNotEmpty)
+                  TextButton.icon(
+                    key: const ValueKey('merchant-copy-digest'),
+                    onPressed: () async {
+                      final english = context.tr('zh', 'en') == 'en';
+                      final copiedMsg = context.tr(
+                        '已複製經營簡報，可直接貼到群組。',
+                        'Digest copied for sharing.',
+                      );
+                      final digest = formatMerchantDigestText(
+                        report: report,
+                        days: _days,
+                        english: english,
+                      );
+                      await Clipboard.setData(ClipboardData(text: digest));
+                      if (!context.mounted) return;
+                      showCgToast(context, copiedMsg);
+                    },
+                    icon: const Icon(Icons.content_copy_outlined, size: 16),
+                    label: Text(context.tr('複製經營簡報', 'Copy digest')),
+                  ),
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    key: const ValueKey('merchant-report-date-range'),
+                    value: _days,
+                    borderRadius: BorderRadius.circular(12),
+                    onChanged: (days) {
+                      if (days != null && days != _days) _loadMetrics(days: days);
+                    },
+                    items: [
+                      for (final days in const [7, 30, 90])
+                        DropdownMenuItem(
+                          value: days,
+                          child: Text(context.tr('近 $days 日', 'Last $days days')),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
             children: [
               if (report == null)

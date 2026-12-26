@@ -39,6 +39,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
     '將軍澳': (22.3075, 114.2601),
     '元朗': (22.4445, 114.0222),
     '屯門': (22.3932, 113.9752),
+    '大埔': (22.4508, 114.1642),
+    '九龍灣': (22.3236, 114.2141),
+    '荔枝角': (22.3372, 114.1483),
   };
 
   double _lat = 22.2845;
@@ -256,6 +259,22 @@ class _NearbyScreenState extends State<NearbyScreen> {
                     _selectedLocation = null;
                   }),
                   child: Text(t('顯示全部距離', 'Show all distances')),
+                ),
+              ),
+            if (_offersOnly || _categoryId != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(160, 42),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(21))),
+                  onPressed: () => setState(() {
+                    _offersOnly = false;
+                    _categoryId = null;
+                    _selectedLocation = null;
+                  }),
+                  child: Text(t('清除篩選條件', 'Clear filters')),
                 ),
               ),
             if (_radiusKm < 10)
@@ -499,6 +518,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                         const SizedBox(height: 6),
                   if (!_loading && _error == null && shops.isNotEmpty)
                     Padding(
+                      key: const ValueKey('nearby-result-summary'),
                       padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
                       child: Row(
                         children: [
@@ -508,8 +528,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
                           Expanded(
                             child: Text(
                               t(
-                                '找到 ${shops.length} 間附近商戶 · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} 間有優惠',
-                                '${shops.length} nearby shops · ${shops.where((s) => s.hasCoupon || s.hasPackage).length} with offers',
+                                '${anchor ?? '目前位置'} ${_radiusKm % 1 == 0 ? _radiusKm.toInt() : _radiusKm} km 內 · ${shops.length} 間商戶 · ${shops.where((s) => s.hasPackage).length} 間有套餐',
+                                'Within ${_radiusKm % 1 == 0 ? _radiusKm.toInt() : _radiusKm} km of ${anchor ?? 'your location'} · ${shops.length} shops · ${shops.where((s) => s.hasPackage).length} with packages',
                               ),
                               style: const TextStyle(
                                 fontSize: 12,
