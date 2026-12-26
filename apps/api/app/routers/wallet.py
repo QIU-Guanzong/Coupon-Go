@@ -1,7 +1,7 @@
 """Q Wallet, points, records, reviews."""
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
@@ -249,3 +249,83 @@ def exchange_points(coupon_id: int = Query(..., ge=1, le=2_147_483_647),
         raise
     return {"message": "兌換成功，已存入 Q Wallet",
             "balance": balance - cost, "wallet_item_id": item_id}
+
+
+def _owned_wallet_item_bundle(db: Session, item_id: int, user_id: int):
+    item = db.query(models.WalletItem).filter_by(id=item_id, user_id=user_id).first()
+    if item is None:
+        raise errors.coupon_not_found()
+    coupon = db.get(models.Coupon, item.coupon_id)
+    if coupon is None:
+        raise errors.coupon_not_found()
+    shop = db.get(models.Shop, coupon.shop_id)
+    return item, coupon, shop
+
+
+@router.get("/wallet/items/{item_id}/pass-meta")
+def wallet_item_pass_meta(
+    item_id: int,
+    response: Response,
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from .. import pkpass_service
+
+    item, coupon, shop = _owned_wallet_item_bundle(db, item_id, user.id)
+    ready, _missing = pkpass_service.pkpass_signing_ready()
+    pass_json = pkpass_service.build_pass_payload(db, item, coupon, shop)
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "wallet_item_id": item.id,
+        "pkpass_signed_ready": ready,
+        "calendar_ics_ready": True,
+        "locations_count": len(pass_json.get("locations", [])),
+        "pass_preview": pass_json,
+    }
+
+
+@router.get("/wallet/items/{item_id}/pkpass")
+def wallet_item_pkpass(
+    item_id: int,
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from .. import pkpass_service
+
+    item, coupon, shop = _owned_wallet_item_bundle(db, item_id, user.id)
+    ready, _missing = pkpass_service.pkpass_signing_ready()
+    if not ready:
+        raise HTTPException(
+            status_code=503,
+            detail="Apple Wallet 簽名證書尚未配置，請使用到期日曆提醒",
+        )
+    data, _signed = pkpass_service.build_pkpass_bytes(db, item, coupon, shop)
+    return Response(
+        content=data,
+        media_type="application/vnd.apple.pkpass",
+        headers={
+            "Content-Disposition": f'attachment; filename="coupongo-{item.id}.pkpass"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/wallet/items/{item_id}/calendar.ics")
+def wallet_item_calendar_ics(
+    item_id: int,
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from .. import pkpass_service
+
+    item, coupon, shop = _owned_wallet_item_bundle(db, item_id, user.id)
+    branches = pkpass_service.applicable_branches(db, coupon, shop)
+    ics_text = pkpass_service.build_calendar_ics(item, coupon, shop, branches)
+    return Response(
+        content=ics_text,
+        media_type="text/calendar; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="coupongo-reminder-{item.id}.ics"',
+            "Cache-Control": "no-store",
+        },
+    )

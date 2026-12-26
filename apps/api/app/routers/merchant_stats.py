@@ -159,6 +159,44 @@ def shop_weekly_summary_endpoint(shop_id: int, body: weekly_summary.WeeklySummar
     return {"summary": weekly_summary.summarize(payload, body.language, key=key)}
 
 
+@router.get("/merchant/weekly-digest")
+def merchant_weekly_digest_endpoint(
+    response: Response,
+    shop_id: int | None = Query(None),
+    lang: str = Query("zh-Hant"),
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from .. import config
+    from ..whatsapp_digest import format_shop_whatsapp_digest
+
+    if shop_id is not None:
+        shop = get_shop_or_404(db, shop_id)
+        if not can_view_settlement_shop(db, user, shop):
+            raise HTTPException(status_code=403, detail="沒有權限查看此商戶")
+        shops = [shop]
+    else:
+        ids = _merchant_shop_ids(db, user)
+        shops = (
+            db.query(models.Shop)
+            .filter(models.Shop.id.in_(ids))
+            .order_by(models.Shop.id)
+            .all()
+            if ids
+            else []
+        )
+    digests = []
+    for shop in shops:
+        report = mf.shop_weekly_report(db, shop)
+        digests.append(format_shop_whatsapp_digest(shop, report, lang=lang))
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "auto_push_enabled": bool(config.MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED),
+        "count": len(digests),
+        "digests": digests,
+    }
+
+
 @router.get("/merchant/dashboard")
 def merchant_dashboard(response: Response, days: int = Query(30, ge=1, le=90),
                        user: models.User = Depends(get_current_user),

@@ -39,6 +39,10 @@ def _is_test_key(key: str) -> bool:
     return key.startswith("sk_test_")
 
 
+def _is_accepted_key(key: str) -> bool:
+    return config.stripe_key_kind(key) is not None
+
+
 def _sim_ref(prefix: str, seed: str) -> str:
     digest = hashlib.sha256(f"{prefix}:{seed}:{uuid.uuid4().hex}".encode()).hexdigest()[:24]
     return f"{prefix}_test_{digest}"
@@ -54,8 +58,8 @@ def create_payment_intent(order_id: int, amount_hkd: float, method: str,
     {gateway_ref, client_secret, status, method, amount, currency}."""
     key = config.STRIPE_SECRET_KEY
     if key:
-        if not _is_test_key(key):
-            raise GatewayError("只接受 Stripe 测试密钥（sk_test_…），拒绝正式密钥")
+        if not _is_accepted_key(key):
+            raise GatewayError("只接受已授權的 Stripe 密鑰（測試 sk_test_… 或已解鎖生產 sk_live_…）")
         return _stripe_create_intent(key, order_id, amount_hkd, method, currency)
     if config.APP_ENV != "dev":
         raise GatewayError("付款網關未配置")
@@ -79,8 +83,8 @@ def refund_payment(gateway_ref: str, amount_hkd: float,
     """Refund a succeeded payment (原路返回）. Returns a Stripe-shaped dict."""
     key = config.STRIPE_SECRET_KEY
     if key:
-        if not _is_test_key(key):
-            raise GatewayError("只接受 Stripe 测试密钥（sk_test_…），拒绝正式密钥")
+        if not _is_accepted_key(key):
+            raise GatewayError("只接受已授權的 Stripe 密鑰（測試 sk_test_… 或已解鎖生產 sk_live_…）")
         return _stripe_refund(key, gateway_ref, amount_hkd, currency, request_key)
     if config.APP_ENV != "dev" or (request_key and not gateway_ref.startswith("pi_test_")):
         raise GatewayError("退款需要相符的支付網關")
@@ -153,8 +157,8 @@ def _refund_result(data):
 
 def retrieve_refund(ref):
     key = config.STRIPE_SECRET_KEY
-    if not _is_test_key(key):
-        raise GatewayError("退款狀態需要相符的測試網關")
+    if not _is_accepted_key(key):
+        raise GatewayError("退款狀態需要相符的支付網關密鑰")
     try:
         response = httpx.get(f"{STRIPE_API}/refunds/{ref}", auth=(key, ""), timeout=15)
         response.raise_for_status()
@@ -173,8 +177,8 @@ def retrieve_payment_intent(gateway_ref: str) -> dict:
     key = config.STRIPE_SECRET_KEY
     if not key:
         raise GatewayError("未配置 Stripe 密鑰，無法向網關查詢支付狀態")
-    if not _is_test_key(key):
-        raise GatewayError("只接受 Stripe 測試密鑰（sk_test_…），拒絕正式密鑰")
+    if not _is_accepted_key(key):
+        raise GatewayError("只接受已授權的 Stripe 密鑰（測試 sk_test_… 或已解鎖生產 sk_live_…）")
     try:
         res = httpx.get(f"{STRIPE_API}/payment_intents/{gateway_ref}",
                         auth=(key, ""), timeout=15)

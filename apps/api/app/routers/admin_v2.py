@@ -28,7 +28,7 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -2102,3 +2102,14 @@ def resolve_review_dispute(review_id: int,
     db.commit()
     db.refresh(review)
     return {"message": msg, "review": review_out(db, review)}
+
+
+@router.get("/admin/commercial-readiness")
+def admin_commercial_readiness(
+    response: Response,
+    user: models.User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    from ..commercial_readiness import collect_readiness
+    response.headers["Cache-Control"] = "no-store"
+    return collect_readiness(db)

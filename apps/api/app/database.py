@@ -1,4 +1,5 @@
 """SQLAlchemy engine / session / base with SQLite WAL tuning & hot-path indexes."""
+import os
 import sqlite3
 
 from sqlalchemy import create_engine, event, inspect, text
@@ -10,7 +11,16 @@ connect_args = {}
 if config.DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 
-engine = create_engine(config.DATABASE_URL, connect_args=connect_args)
+engine_kwargs = {"connect_args": connect_args}
+if not config.DATABASE_URL.startswith("sqlite"):
+    engine_kwargs.update(
+        pool_pre_ping=True,
+        pool_recycle=int(os.environ.get("DB_POOL_RECYCLE", "1800")),
+        pool_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+        max_overflow=int(os.environ.get("DB_MAX_OVERFLOW", "20")),
+    )
+
+engine = create_engine(config.DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 

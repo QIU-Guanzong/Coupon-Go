@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
 import '../app_config.dart';
@@ -3329,6 +3330,144 @@ class _QrShowScreenState extends State<QrShowScreen> {
     return date == null ? null : context.tr('有效期至 $date', 'Valid until $date');
   }
 
+  Future<void> _addCalendarReminder() async {
+    final readyMsg = context.tr('已準備到期日曆提醒', 'Expiry reminder ready');
+    final fallbackText =
+        '[到期提醒] ${widget.item.shopName} — ${widget.item.couponName} (${_validToText ?? ''})';
+    try {
+      final ics = await widget.api
+          .getRawText('/wallet/items/${widget.item.id}/calendar.ics');
+      final uri = Uri.parse(
+        'data:text/calendar;charset=utf-8,${Uri.encodeComponent(ics)}',
+      );
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      ).catchError((_) => false);
+      if (!launched) {
+        await Clipboard.setData(ClipboardData(text: fallbackText));
+      }
+      if (!mounted) return;
+      showCgToast(context, readyMsg);
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: fallbackText));
+      if (!mounted) return;
+      showCgToast(context, readyMsg);
+    }
+  }
+
+  Future<void> _openLockScreenPass() async {
+    final failMsg =
+        context.tr('未能讀取票根資料，請稍後再試', 'Could not load pass details.');
+    try {
+      final meta = await widget.api
+          .get('/wallet/items/${widget.item.id}/pass-meta');
+      if (!mounted) return;
+      if (meta['pkpass_signed_ready'] == true) {
+        final passUri = Uri.parse(
+          '${widget.api.baseUrl}/api/v3/wallet/items/${widget.item.id}/pkpass',
+        );
+        await launchUrl(passUri, mode: LaunchMode.externalApplication);
+        return;
+      }
+      final locCount = (meta['locations_count'] as num?)?.toInt() ?? 0;
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => Container(
+          decoration: const BoxDecoration(
+            color: CgColors.pageBg,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0D7CE),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: CgColors.primary,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.item.shopName,
+                      style: const TextStyle(
+                        color: Color(0xFFF6E3B4),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.item.couponName,
+                      style: const TextStyle(
+                        color: Color(0xFFFAF7F2),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      sheetContext.tr(
+                        '已綁定 $locCount 個分店地理圍欄座標 · ${_validToText ?? '有效'}',
+                        '$locCount branch geofence pin(s) · ${_validToText ?? 'Active'}',
+                      ),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                sheetContext.tr(
+                  '可先把到期時間加入系統日曆，到期前 24 小時自動提醒你到店使用。結帳前請返回此頁出示動態防偽核銷碼。',
+                  'Add this voucher expiry to your calendar for a 24-hour reminder. Return here at checkout for the live rotating code.',
+                ),
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: CgColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  _addCalendarReminder();
+                },
+                icon: const Icon(Icons.event_available_rounded, size: 18),
+                label: Text(
+                  sheetContext.tr('一鍵加入日曆到期提醒', 'Add expiry to calendar'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showCgToast(context, failMsg);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_receipt case final receipt?) {
@@ -3706,6 +3845,31 @@ class _QrShowScreenState extends State<QrShowScreen> {
                           icon: const Icon(Icons.refresh_rounded, size: 16),
                           label: Text(context.tr('取得新碼', 'Get a new code')),
                         ),
+                        if (!_expired && _receipt == null) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              OutlinedButton.icon(
+                                key: const ValueKey('qr-apple-wallet-btn'),
+                                onPressed: _openLockScreenPass,
+                                icon: const Icon(Icons.wallet_rounded, size: 16),
+                                label: Text(
+                                    context.tr('鎖屏票根卡包', 'Lock-screen pass')),
+                              ),
+                              OutlinedButton.icon(
+                                key: const ValueKey('qr-calendar-reminder-btn'),
+                                onPressed: _addCalendarReminder,
+                                icon: const Icon(Icons.event_available_rounded,
+                                    size: 16),
+                                label: Text(
+                                    context.tr('到期日曆提醒', 'Expiry reminder')),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),

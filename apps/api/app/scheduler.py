@@ -56,7 +56,8 @@ logger = logging.getLogger(__name__)
 
 JOB_NAMES = ("expired-packages", "bargain-expire", "payment-timeouts",
              "cashback-sweep", "points-expire", "coupon-expiry", "late-payment-refunds",
-             "listing-schedule", "connect-transfers", "monthly-settlements")
+             "listing-schedule", "connect-transfers", "monthly-settlements",
+             "merchant-weekly-digest")
 
 # Fixed Postgres advisory-lock keys, one per job (arbitrary but stable;
 # changing them orphans nothing — advisory locks die with the session).
@@ -71,6 +72,7 @@ ADVISORY_LOCK_KEYS = {
     "listing-schedule": 2026111708,
     "monthly-settlements": 2026111710,
     "connect-transfers": 2026111709,
+    "merchant-weekly-digest": 2026122701,
 }
 
 
@@ -269,17 +271,23 @@ def run_connect_transfers(db, batch_size=None):
     return _run_job(db, "connect-transfers", svc.sweep_pending_transfers, batch_size=size)
 
 
+def run_merchant_weekly_digest(db, **kwargs):
+    from .whatsapp_digest import run_merchant_weekly_digests
+    return _run_job(db, "merchant-weekly-digest", run_merchant_weekly_digests)
+
+
 JOB_RUNNERS = {
     "expired-packages": run_expired_packages,
     "bargain-expire": run_bargain_expire,
     "payment-timeouts": run_payment_timeouts,
     "cashback-sweep": run_cashback_sweep,
     "coupon-expiry": run_coupon_expiry,
-    "listing-schedule": run_listing_schedule,
     "late-payment-refunds": run_late_payment_refunds,
+    "listing-schedule": run_listing_schedule,
     "points-expire": run_points_expire,
     "monthly-settlements": run_monthly_settlements,
     "connect-transfers": run_connect_transfers,
+    "merchant-weekly-digest": run_merchant_weekly_digest,
 }
 
 
@@ -290,7 +298,7 @@ def run_all_jobs(session_factory=None, batch_size=None):
     results = {}
     for name in ("expired-packages", "bargain-expire", "payment-timeouts",
                  "coupon-expiry", "late-payment-refunds", "listing-schedule", "points-expire",
-                 "monthly-settlements"):
+                 "monthly-settlements", "merchant-weekly-digest"):
         db = factory()
         try:
             results[name] = JOB_RUNNERS[name](db)
@@ -367,6 +375,10 @@ def create_scheduler(session_factory=None, interval_seconds=None):
                   trigger=IntervalTrigger(seconds=interval),
                   id="connect-transfers", max_instances=1, coalesce=True,
                   misfire_grace_time=60)
+    sched.add_job(lambda: _one(run_merchant_weekly_digest),
+                  trigger=CronTrigger(day_of_week="mon", hour=1, minute=0, timezone="UTC"),
+                  id="merchant-weekly-digest", max_instances=1, coalesce=True,
+                  misfire_grace_time=3600)
     return sched
 
 

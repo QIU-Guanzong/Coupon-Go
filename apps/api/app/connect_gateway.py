@@ -137,13 +137,13 @@ def _sim_ref(prefix: str, seed: str) -> str:
 
 
 def _require_test_key() -> str:
-    """Return the configured test key, or "" for simulator mode.
-    Raises when a live key is configured (never use one here)."""
+    """Return the configured Stripe key, or "" for dev simulator mode.
+    Refuses live keys unless outside dev and explicitly unlocked."""
     key = config.STRIPE_SECRET_KEY
     if not key and config.APP_ENV != "dev":
-        raise GatewayError("非開發環境未配置 Stripe 測試密鑰")
-    if key and not _is_test_key(key):
-        raise GatewayError("只接受 Stripe 测试密钥（sk_test_…），拒绝正式密钥")
+        raise GatewayError("非開發環境未配置 Stripe 密鑰")
+    if key and config.stripe_key_kind(key) is None:
+        raise GatewayError("只接受已授權的 Stripe 密鑰（測試 sk_test_… 或已解鎖生產 sk_live_…）")
     return key
 
 

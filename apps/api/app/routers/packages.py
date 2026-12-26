@@ -78,11 +78,18 @@ def _payment_mode():
     publishable = config.STRIPE_PUBLISHABLE_KEY.strip()
     webhook = config.STRIPE_WEBHOOK_SECRET.strip()
     # Incomplete Stripe configuration must not silently become a local
-    # simulator: a callback-capable Stripe test setup needs all three.
+    # simulator: a callback-capable Stripe setup needs all three.
     if config.APP_ENV == "dev" and not (secret or publishable or webhook):
         return "demo"
     if secret.startswith("sk_test_") and publishable.startswith("pk_test_") and webhook:
         return "stripe_test"
+    if (
+        config.stripe_live_allowed()
+        and secret.startswith("sk_live_")
+        and publishable.startswith("pk_live_")
+        and webhook
+    ):
+        return "stripe_live"
     return "unavailable"
 
 
@@ -90,8 +97,14 @@ def _payment_mode():
 def payment_options():
     """Public availability only; no credentials or provider secrets."""
     mode = _payment_mode()
-    return {"mode": mode, "card": mode in ("demo", "stripe_test"),
-            "fps": mode == "demo"}
+    fps_ok = mode == "demo" or (
+        mode in ("stripe_test", "stripe_live") and bool(config.STRIPE_FPS_ENABLED)
+    )
+    return {
+        "mode": mode,
+        "card": mode in ("demo", "stripe_test", "stripe_live"),
+        "fps": fps_ok,
+    }
 
 
 def _check_payment_method(method):
@@ -100,8 +113,11 @@ def _check_payment_method(method):
     mode = _payment_mode()
     if mode == "unavailable":
         raise HTTPException(503, "付款暫未開放，請稍後再試")
-    if mode == "stripe_test" and method != "card":
-        raise HTTPException(400, "目前只提供信用卡測試付款")
+    if mode in ("stripe_test", "stripe_live") and method == "fps" and not config.STRIPE_FPS_ENABLED:
+        raise HTTPException(
+            400,
+            "目前只提供信用卡測試付款" if mode == "stripe_test" else "轉數快付款暫未啟用",
+        )
 
 
 from ..timeutil import utcnow as _now

@@ -580,6 +580,7 @@ void main() {
     expect(copiedText, contains('總成交額：HK\$100.00'));
     expect(copiedText, contains('1. 測試店'));
     expect(find.text('已複製經營簡報，可直接貼到群組。'), findsOneWidget);
+    expect(find.byKey(const ValueKey('merchant-whatsapp-digest')), findsOneWidget);
   });
 }
 

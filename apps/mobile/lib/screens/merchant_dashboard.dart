@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
 import '../feature_flags.dart';
@@ -53,6 +54,7 @@ String? _unresolved(BuildContext context, Map balance) {
 }
 
 String _mode(BuildContext context, Object? mode) => switch (mode) {
+      'stripe_live' => context.tr('已開通正式收款', 'Live payments enabled'),
       'simulated' ||
       'stripe_test' =>
         context.tr('未開通正式收款', 'Live payments are not enabled'),
@@ -249,7 +251,7 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
               spacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (report != null && shops.isNotEmpty)
+                if (report != null && shops.isNotEmpty) ...[
                   TextButton.icon(
                     key: const ValueKey('merchant-copy-digest'),
                     onPressed: () async {
@@ -270,6 +272,36 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
                     icon: const Icon(Icons.content_copy_outlined, size: 16),
                     label: Text(context.tr('複製經營簡報', 'Copy digest')),
                   ),
+                  TextButton.icon(
+                    key: const ValueKey('merchant-whatsapp-digest'),
+                    onPressed: () async {
+                      final english = context.tr('zh', 'en') == 'en';
+                      final fallbackMsg = context.tr(
+                        '已複製經營簡報，請貼到 WhatsApp 傳送。',
+                        'Digest copied for WhatsApp.',
+                      );
+                      final digest = formatMerchantDigestText(
+                        report: report,
+                        days: _days,
+                        english: english,
+                      );
+                      final uri = Uri.parse(
+                        'https://wa.me/?text=${Uri.encodeComponent(digest)}',
+                      );
+                      final opened = await launchUrl(
+                        uri,
+                        mode: LaunchMode.externalApplication,
+                      ).catchError((_) => false);
+                      if (!opened) {
+                        await Clipboard.setData(ClipboardData(text: digest));
+                        if (!context.mounted) return;
+                        showCgToast(context, fallbackMsg);
+                      }
+                    },
+                    icon: const Icon(Icons.send_rounded, size: 16),
+                    label: Text(context.tr('WhatsApp 傳送', 'WhatsApp')),
+                  ),
+                ],
                 DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
                     key: const ValueKey('merchant-report-date-range'),

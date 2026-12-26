@@ -66,15 +66,16 @@ CURRENCY = "HKD"
 
 def connect_configured() -> bool:
     key = (config.STRIPE_SECRET_KEY or "").strip()
+    kind = config.stripe_key_kind(key)
     return bool(config.connect_enabled().get("enabled") and
-                (key.startswith("sk_test_") or (not key and config.APP_ENV == "dev")))
+                (kind is not None or (not key and config.APP_ENV == "dev")))
 
 
 def connect_mode() -> str:
     """Current runtime mode; this does not assert a historical entry's origin."""
     if not connect_configured():
         return "unavailable"
-    return "stripe_test" if (config.STRIPE_SECRET_KEY or "").strip() else "simulated"
+    return config.stripe_key_kind(config.STRIPE_SECRET_KEY) or "simulated"
 
 
 

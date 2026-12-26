@@ -226,6 +226,17 @@ class ApiClient extends ChangeNotifier {
     return data;
   }
 
+  /// Authenticated plain-text GET (e.g. RFC 5545 `.ics` calendar reminders).
+  Future<String> getRawText(String path, {Map<String, String>? query}) async {
+    final uri =
+        Uri.parse('$baseUrl/api/v3$path').replace(queryParameters: query);
+    final res = await _http.get(uri, headers: _headers);
+    if (res.statusCode >= 400) {
+      _decode(res);
+    }
+    return utf8.decode(res.bodyBytes);
+  }
+
   Future<Map<String, dynamic>> post(String path,
       {Map<String, dynamic>? body, Map<String, String>? query}) async {
     final uri =

@@ -148,9 +148,10 @@ def connect_mode() -> str:
     """Describe the configured ledger provider without claiming a live transfer."""
     if not config.connect_enabled().get('enabled'):
         return 'unavailable'
-    key = config.STRIPE_SECRET_KEY or ''
-    if key.startswith('sk_test_'):
-        return 'stripe_test'
+    key = (config.STRIPE_SECRET_KEY or '').strip()
+    kind = config.stripe_key_kind(key)
+    if kind is not None:
+        return kind
     if not key and config.APP_ENV == 'dev':
         return 'simulated'
     return 'unavailable'

@@ -241,3 +241,46 @@ def scheduler_status() -> dict:
             "reason": "非开发环境未配置 SCHEDULER_ENABLED，调度器未启动："
                       "过期套餐退款 / 砍价到期结算 / 超时订单关闭 / 返现 sweep / "
                       "积分过期 / 上架调度 / 迟到支付退款 / 商户转账不会自动执行。请设置 SCHEDULER_ENABLED=1 再启动"}
+
+
+# --- V30: Stripe HK dual-mode / FPS switches ---
+STRIPE_ALLOW_LIVE_KEYS = os.environ.get(
+    "STRIPE_ALLOW_LIVE_KEYS", "false"
+).strip().lower() in ("1", "true", "yes", "on")
+STRIPE_FPS_ENABLED = os.environ.get(
+    "STRIPE_FPS_ENABLED", "false"
+).strip().lower() in ("1", "true", "yes", "on")
+
+
+def stripe_live_allowed() -> bool:
+    """Live Stripe keys are accepted only outside dev when explicitly unlocked."""
+    return APP_ENV != "dev" and bool(STRIPE_ALLOW_LIVE_KEYS)
+
+
+def stripe_key_kind(key: str | None) -> str | None:
+    raw = (key or "").strip()
+    if raw.startswith("sk_test_"):
+        return "stripe_test"
+    if raw.startswith("sk_live_") and stripe_live_allowed():
+        return "stripe_live"
+    return None
+
+
+# --- V30: Apple Wallet (.pkpass) PassKit signing ---
+PKPASS_PASS_TYPE_ID = os.environ.get("PKPASS_PASS_TYPE_ID", "")
+PKPASS_TEAM_ID = os.environ.get("PKPASS_TEAM_ID", "")
+PKPASS_ORG_NAME = os.environ.get("PKPASS_ORG_NAME", "Coupon!Go HK")
+PKPASS_CERT_PATH = os.environ.get("PKPASS_CERT_PATH", "")
+PKPASS_KEY_PATH = os.environ.get("PKPASS_KEY_PATH", "")
+PKPASS_KEY_PASSWORD = os.environ.get("PKPASS_KEY_PASSWORD", "")
+PKPASS_WWDR_CERT_PATH = os.environ.get("PKPASS_WWDR_CERT_PATH", "")
+
+
+# --- V30: Merchant WhatsApp weekly digest push ---
+MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED = os.environ.get(
+    "MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED", "false"
+).strip().lower() in ("1", "true", "yes", "on")
+WHATSAPP_CLOUD_API_TOKEN = os.environ.get("WHATSAPP_CLOUD_API_TOKEN", "")
+WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v21.0")
+MERCHANT_DIGEST_WEBHOOK_URL = os.environ.get("MERCHANT_DIGEST_WEBHOOK_URL", "")
