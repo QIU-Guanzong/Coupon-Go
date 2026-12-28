@@ -581,3 +581,32 @@ def test_trial_review_helpful_limited_alert_and_vendor_members_are_isolated(gate
         other_reviews = b.get('/api/v3/shops/1/reviews', headers=customer_b).json().get('reviews', [])
         other_row = next(r for r in other_reviews if r['id'] == rid)
         assert other_row.get('helpful_count', 0) == before
+
+
+def test_trial_session_one_rtt_bootstrap_mints_isolated_token_without_breaking_plain_session(gateway):
+    plain = trial_browser(gateway)
+    plain_resp = plain.post('/api/v3/trial/session')
+    assert plain_resp.status_code == 200
+    assert set(plain_resp.json().keys()) == {'mode', 'reset', 'expires_after_minutes'}
+
+    fast = trial_browser(gateway)
+    boot = fast.post('/api/v3/trial/session?bootstrap=customer')
+    assert boot.status_code == 200, boot.text
+    payload = boot.json()
+    assert payload['mode'] == 'simulated'
+    assert payload['reset'] is False
+    token = payload['bootstrap_token']
+    profile = payload['bootstrap_profile']
+    assert isinstance(token, str) and len(token) > 20
+    assert profile['role'] == 'customer'
+    assert isinstance(profile['id'], int) and profile['id'] > 0
+
+    # Bootstrapped token immediately authenticates in the same browser session without a second /trial/role RTT.
+    me = fast.get('/api/v3/me', headers={'Authorization': f'Bearer {token}'})
+    assert me.status_code == 200, me.text
+    assert me.json()['id'] == profile['id']
+    assert me.json()['role'] == 'customer'
+
+    # Token remains strictly bound to its own trial session cookie and cannot cross into plain browser.
+    cross = plain.get('/api/v3/me', headers={'Authorization': f'Bearer {token}'})
+    assert cross.status_code in (401, 403)

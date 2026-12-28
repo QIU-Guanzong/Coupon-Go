@@ -83,6 +83,7 @@ def test_wallet_pass_meta_pkpass_and_calendar_ics(client):
     assert meta["calendar_ics_ready"] is True
     assert meta["pkpass_signed_ready"] is False
     preview = meta["pass_preview"]
+    assert preview["logoText"] == "Coupon!Go HK"
     assert preview["barcode"]["message"] == f"coupongo://wallet/item/{wid}"
     assert live_code not in str(preview)
     assert meta["locations_count"] == len(preview["locations"])
@@ -101,7 +102,7 @@ def test_wallet_pass_meta_pkpass_and_calendar_ics(client):
         )
     assert signed is False
     with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
-        assert {"pass.json", "manifest.json", "icon.png", "icon@2x.png"}.issubset(
+        assert {"pass.json", "manifest.json", "icon.png", "icon@2x.png", "icon@3x.png"}.issubset(
             set(zf.namelist())
         )
 
@@ -115,7 +116,9 @@ def test_wallet_pass_meta_pkpass_and_calendar_ics(client):
     assert "END:VCALENDAR" in ics_res.text
 
 
-def test_whatsapp_weekly_digest_api_and_idempotent_job(client):
+def test_whatsapp_weekly_digest_api_and_idempotent_job(client, monkeypatch):
+    from app import whatsapp_digest
+
     assert "merchant-weekly-digest" in scheduler.JOB_NAMES
     assert len(set(scheduler.ADVISORY_LOCK_KEYS.values())) == len(scheduler.ADVISORY_LOCK_KEYS)
 
@@ -127,13 +130,26 @@ def test_whatsapp_weekly_digest_api_and_idempotent_job(client):
     assert res.headers.get("Cache-Control") == "no-store"
     body = res.json()
     assert body["count"] >= 1
+    assert body["total_shops"] >= body["count"]
     assert body["digests"][0]["whatsapp_url"].startswith("https://wa.me/")
     assert "Coupon!Go" in body["digests"][0]["text"]
 
     # Customer cannot view another merchant's shop digest
     assert client.get("/api/v3/merchant/weekly-digest", params={"shop_id": 1}, headers=customer).status_code == 403
 
+    # If external push is enabled and fails transiently, no premature Notification is committed so retry succeeds!
     fixed_now = datetime(2026, 12, 28, 1, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(config, "MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED", True)
+
+    def _boom(_shop, _payload):
+        raise RuntimeError("transient webhook timeout")
+
+    monkeypatch.setattr(whatsapp_digest, "deliver_digest_external", _boom)
+    with TestingSession() as db:
+        failed_run = run_merchant_weekly_digests(db, now=fixed_now)
+    assert failed_run["notified"] == 0 and failed_run["failed"] == failed_run["processed"]
+
+    monkeypatch.setattr(config, "MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED", False)
     with TestingSession() as db:
         first = run_merchant_weekly_digests(db, now=fixed_now)
         second = run_merchant_weekly_digests(db, now=fixed_now)

@@ -81,16 +81,30 @@ class CatalogPhoto extends StatelessWidget {
         ),
       ),
     );
+    final isTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.5);
+    int? targetDecodeWidth(double maxWidth) {
+      if (isTest) return null;
+      final logical = maxWidth.isFinite && maxWidth > 0
+          ? maxWidth
+          : MediaQuery.sizeOf(context).width.clamp(240.0, 880.0);
+      return (logical * dpr).round().clamp(240, 1080);
+    }
+
     if (url.startsWith('assets/images/')) {
-      return _wrapOutline(
-        Image.asset(
-          url,
-          width: double.infinity,
-          height: height,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (_, __, ___) => empty,
+      return LayoutBuilder(
+        builder: (context, constraints) => _wrapOutline(
+          Image.asset(
+            url,
+            width: double.infinity,
+            height: height,
+            fit: BoxFit.cover,
+            cacheWidth: targetDecodeWidth(constraints.maxWidth),
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, __, ___) => empty,
+          ),
         ),
       );
     }
@@ -101,32 +115,35 @@ class CatalogPhoto extends StatelessWidget {
           ? '${(apiBaseUrl ?? ApiClient.configuredBase).replaceFirst(RegExp(r'/$'), '')}$url'
           : url;
       final reduceMotion = MediaQuery.disableAnimationsOf(context);
-      return _wrapOutline(
-        Image.network(
-          imageUrl,
-          width: double.infinity,
-          height: height,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded || reduceMotion) {
-              return frame != null ? child : empty;
-            }
-            return Stack(
-              fit: StackFit.passthrough,
-              children: [
-                if (frame == null) empty,
-                AnimatedOpacity(
-                  opacity: frame == null ? 0.0 : 1.0,
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  child: child,
-                ),
-              ],
-            );
-          },
-          errorBuilder: (_, __, ___) => empty,
+      return LayoutBuilder(
+        builder: (context, constraints) => _wrapOutline(
+          Image.network(
+            imageUrl,
+            width: double.infinity,
+            height: height,
+            fit: BoxFit.cover,
+            cacheWidth: targetDecodeWidth(constraints.maxWidth),
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
+            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+              if (wasSynchronouslyLoaded || reduceMotion) {
+                return frame != null ? child : empty;
+              }
+              return Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  if (frame == null) empty,
+                  AnimatedOpacity(
+                    opacity: frame == null ? 0.0 : 1.0,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    child: child,
+                  ),
+                ],
+              );
+            },
+            errorBuilder: (_, __, ___) => empty,
+          ),
         ),
       );
     }

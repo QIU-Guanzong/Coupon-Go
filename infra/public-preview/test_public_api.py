@@ -322,6 +322,26 @@ class PublicPreviewTest(unittest.TestCase):
         self.assertEqual(rows['day:2026-11-21'], 200)
         self.assertEqual(rows['minute:2026-11-21T00:00'], 20)
 
+    def test_bargain_campaigns_etag_304_and_public_shop_projection(self):
+        import time
+        r1 = self.client.get("/api/v3/bargain-campaigns", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(r1.status_code, 200)
+        etag = r1.headers.get("etag")
+        self.assertTrue(etag and etag.startswith('W/"'))
+        vary_tokens = [v.strip().lower() for v in (r1.headers.get("vary") or "").split(",") if v.strip()]
+        self.assertLessEqual(vary_tokens.count("accept-encoding"), 1)
+        time.sleep(1.1)
+        r304 = self.client.get("/api/v3/bargain-campaigns", headers={"If-None-Match": etag})
+        self.assertEqual(r304.status_code, 304)
+        self.assertEqual(r304.content, b"")
+
+        shop_res = self.client.get("/api/v3/public-shops/1")
+        self.assertEqual(shop_res.status_code, 200)
+        shop_payload = shop_res.json()
+        self.assertIn("shop", shop_payload)
+        self.assertNotIn("vendor_id", shop_payload["shop"])
+        self.assertNotIn("vendor_name", shop_payload["shop"])
+
 
 if __name__ == "__main__":
     unittest.main()

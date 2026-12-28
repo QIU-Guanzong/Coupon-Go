@@ -179,6 +179,10 @@ def run_merchant_weekly_digests(db: Session, *, now: datetime | None = None) -> 
                 continue
             report = mf.shop_weekly_report(db, shop)
             digest = format_shop_whatsapp_digest(shop, report)
+            if config.MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED:
+                push = deliver_digest_external(shop, digest)
+                if push.get("delivered"):
+                    external_sent += 1
             db.add(
                 models.Notification(
                     user_id=shop.vendor_id,
@@ -190,10 +194,6 @@ def run_merchant_weekly_digests(db: Session, *, now: datetime | None = None) -> 
             )
             db.commit()
             notified += 1
-            if config.MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED:
-                push = deliver_digest_external(shop, digest)
-                if push.get("delivered"):
-                    external_sent += 1
         except Exception:
             db.rollback()
             failed += 1

@@ -242,6 +242,23 @@ with receipt_path.open("w", encoding="utf-8") as out:
 print(json.dumps(summary_record, indent=2, ensure_ascii=False))
 PY
 
+# 本机滑动窗口保留最近 3 套完整 READY 构建产物，更早目录瘦身为 RECEIPT_ONLY（仅保留 package-receipt.jsonl）
+"${PYTHON_EXE}" - "${WORK_DIR}" <<'PY'
+import pathlib, shutil, sys
+
+work = pathlib.Path(sys.argv[1])
+releases = sorted(
+    [d for d in work.glob("release-*") if d.is_dir() and (d / "package-receipt.jsonl").is_file()],
+    key=lambda d: d.stat().st_mtime,
+    reverse=True,
+)
+for old_dir in releases[3:]:
+    for sub in ("preview-web", "trial-web", "package"):
+        target = old_dir / sub
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+PY
+
 echo ""
 echo "=== 双端发布产物已生成完毕 ==="
 echo "目录：${RELEASE_DIR}"

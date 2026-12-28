@@ -9,7 +9,7 @@ import 'widgets/widgets.dart';
 
 final _couponRoute = RegExp(r'^/coupon/([1-9][0-9]{0,9})(?:-([a-f0-9]{24}))?$');
 final _packageRoute = RegExp(r'^/package/([1-9][0-9]{0,9})(?:-([a-f0-9]{24}))?$');
-final _shopRoute = RegExp(r'^/shop/([1-9][0-9]{0,9})$');
+final _shopRoute = RegExp(r'^/shop/([1-9][0-9]{0,9})(?:-([a-f0-9]{24}))?$');
 final _giftRoute = RegExp(r'^/gift/([A-Za-z0-9_-]{32}\.[a-f0-9]{64})$');
 
 ({int id, String? key})? sharedCouponRoute(String route) {
@@ -24,11 +24,13 @@ final _giftRoute = RegExp(r'^/gift/([A-Za-z0-9_-]{32}\.[a-f0-9]{64})$');
   return id != null && id <= 2147483647 ? (id: id, key: match?.group(2)) : null;
 }
 
-int? sharedShopRoute(String route) {
+({int id, String? key})? sharedShopLinkRoute(String route) {
   final match = _shopRoute.firstMatch(route);
   final id = int.tryParse(match?.group(1) ?? '');
-  return id != null && id <= 2147483647 ? id : null;
+  return id != null && id <= 2147483647 ? (id: id, key: match?.group(2)) : null;
 }
+
+int? sharedShopRoute(String route) => sharedShopLinkRoute(route)?.id;
 
 String? couponGiftToken(String route) => _giftRoute.firstMatch(route)?.group(1);
 

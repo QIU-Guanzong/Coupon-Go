@@ -20,11 +20,13 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="香港本地餐飲、團購套餐及生活優惠通行證 — 查找優惠券、管理 Q Wallet，或進入商家工作台核銷。">
 
-  <!-- iOS meta tags & icons -->
+  <!-- iOS / Mobile H5 meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#C82832">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Coupon GO!">
+  <meta name="format-detection" content="telephone=no">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Crisp vector SVG favicon + high-contrast supersampled PNG fallback -->
@@ -32,10 +34,13 @@
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png"/>
 
   <link rel="preload" href="flutter_bootstrap.js" as="script" fetchpriority="high">
+  <link rel="preload" href="assets/FontManifest.json" as="fetch" crossorigin="anonymous">
+  <link rel="preload" href="assets/fonts/CouponUIFallback.ttf" as="font" type="font/ttf" crossorigin="anonymous">
   <script>
     try {
-      // Align strictly with Flutter 3.35 loader's skwasm engine allowlist (Blink + WasmGC)
-      // so Safari/iOS WebKit & Firefox preload main.dart.js instead of wasting multi-MB Wasm bandwidth.
+      // Align strictly with Flutter 3.35 loader's skwasm engine allowlist (Blink + WasmGC).
+      // On iOS Safari/WebKit & Firefox, preload main.dart.js + canvaskit.js + canvaskit.wasm
+      // in parallel over HTTP/2 to eliminate the 3-step sequential engine waterfall.
       const isBlink = navigator.vendor === 'Google Inc.' ||
           (typeof navigator.userAgent === 'string' && navigator.userAgent.includes('Edg/'));
       const hasWasmGc = typeof WebAssembly === 'object' &&
@@ -72,17 +77,33 @@
         j.href = 'main.dart.js';
         j.as = 'script';
         j.setAttribute('fetchpriority', 'high');
-        document.head.append(j);
+        const ckJs = document.createElement('link');
+        ckJs.rel = 'preload';
+        ckJs.href = 'canvaskit/canvaskit.js';
+        ckJs.as = 'script';
+        const ckWasm = document.createElement('link');
+        ckWasm.rel = 'preload';
+        ckWasm.href = 'canvaskit/canvaskit.wasm';
+        ckWasm.as = 'fetch';
+        ckWasm.type = 'application/wasm';
+        ckWasm.crossOrigin = 'anonymous';
+        document.head.append(j, ckJs, ckWasm);
       }
     } catch (_) {}
   </script>
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover, interactive-widget=resizes-content">
   <style>
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
       overflow-x: clip;
       overscroll-behavior-y: none;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
       background: #FAF7F2;
     }
     #launch {

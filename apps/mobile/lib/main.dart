@@ -9,7 +9,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, LicenseRegistry, LicenseEntryWithLineBreaks;
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey, rootBundle;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, LogicalKeyboardKey, rootBundle;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api_client.dart';
@@ -76,6 +76,8 @@ class _CouponGoAppState extends State<CouponGoApp> {
   bool _vendorMode = false;
   bool _startupFailed = false;
   bool _changingTrialRole = false;
+  Map<String, dynamic>? _initialProfile;
+  int? _initialProfileRevision;
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   final _trialRoleKey = GlobalKey<TrialBannerState>();
@@ -89,11 +91,13 @@ class _CouponGoAppState extends State<CouponGoApp> {
 
   Future<void> _initialise() async {
     if (mounted) setState(() { _startupFailed = false; _ready = false; });
+    _initialProfile = null;
+    _initialProfileRevision = null;
     try {
       if (publicTrial) {
         final boot = await Future.wait<Object?>([
           _language.load(),
-          _api.post('/trial/session'),
+          _api.post('/trial/session', query: const {'bootstrap': 'customer'}),
         ]);
         final session = boot[1]! as Map<String, dynamic>;
         if (session['mode'] != 'simulated' || session['reset'] is! bool) {
@@ -107,20 +111,41 @@ class _CouponGoAppState extends State<CouponGoApp> {
         String? activeRole;
         if (_api.isLoggedIn) {
           try {
-            final role = (await _api.get('/me'))['role'];
-            if (role == 'customer' || role == 'vendor') activeRole = role as String;
+            final profile = await _api.get('/me');
+            final role = profile['role'];
+            if (role == 'customer' || role == 'vendor') {
+              activeRole = role as String;
+              _initialProfile = profile;
+              _initialProfileRevision = _api.sessionRevision;
+            }
           } on ApiException catch (e) {
             if (e.status != 401 && e.status != 403) rethrow;
           }
         }
         if (!mounted) return;
         if (activeRole == null) {
+          final bootToken = session['bootstrap_token'];
+          final bootProfile = session['bootstrap_profile'];
           final attempt = _api.beginTrialRoleRequest();
-          final token = await _api.requestTrialRole('customer');
+          final String token;
+          Map<String, dynamic>? seededProfile;
+          if (bootToken is String && bootToken.isNotEmpty) {
+            token = bootToken;
+            if (bootProfile is Map<String, dynamic> &&
+                bootProfile['role'] == 'customer') {
+              seededProfile = bootProfile;
+            }
+          } else {
+            token = await _api.requestTrialRole('customer');
+          }
           final committed = await _api.commitTrialRole(token,
               attempt: attempt, isCurrent: () => mounted && !_ready);
           if (!committed || !mounted) return;
           activeRole = 'customer';
+          if (seededProfile != null) {
+            _initialProfile = seededProfile;
+            _initialProfileRevision = _api.sessionRevision;
+          }
         }
         _vendorMode = activeRole == 'vendor';
       } else {
@@ -135,7 +160,11 @@ class _CouponGoAppState extends State<CouponGoApp> {
 
   Future<void> _trialRoleChanging() async {
     if (!mounted) return;
-    setState(() => _changingTrialRole = true);
+    setState(() {
+      _changingTrialRole = true;
+      _initialProfile = null;
+      _initialProfileRevision = null;
+    });
     // Wait until the old navigation tree is disposed before using the new identity.
     await WidgetsBinding.instance.endOfFrame;
   }
@@ -148,14 +177,19 @@ class _CouponGoAppState extends State<CouponGoApp> {
     if (!mounted) return;
     setState(() {
       _changingTrialRole = false;
+      _initialProfile = null;
+      _initialProfileRevision = null;
       _authed = _api.isLoggedIn;
       _vendorMode = role == 'vendor';
     });
-
   }
 
   void _sessionChanged() {
     setState(() {
+      if (_initialProfileRevision != _api.sessionRevision) {
+        _initialProfile = null;
+        _initialProfileRevision = null;
+      }
       _authed = _api.isLoggedIn;
       if (!_authed) _vendorMode = false;
     });
@@ -203,6 +237,8 @@ class _CouponGoAppState extends State<CouponGoApp> {
               api: _api,
               authed: _authed,
               vendorMode: _vendorMode,
+              initialProfile: _initialProfile,
+              initialProfileRevision: _initialProfileRevision,
               onTrialRoleSwitch: publicTrial
                   ? (context) => _trialRoleKey.currentState?.open(context) : null,
               onTrialRoleSelected: publicTrial
@@ -232,16 +268,18 @@ class _CouponGoAppState extends State<CouponGoApp> {
             ),
           );
         }
-        final sharedShopId = !publicTrial ? sharedShopRoute(route) : null;
-        if (sharedShopId != null) {
+        final sharedShop = sharedShopLinkRoute(route);
+        if (sharedShop != null) {
           return MaterialPageRoute<void>(
             settings: settings,
             builder: (_) => ShopDetailScreen(
               api: _api,
               shop: Shop.fromJson({
-                'shop_id': sharedShopId,
+                'shop_id': sharedShop.id,
                 'shop_name': 'Coupon!Go',
               }),
+              isSharedLink: true,
+              shareKey: sharedShop.key,
               onOpenCoupon: (c) => _navigatorKey.currentState?.push(
                 MaterialPageRoute<void>(
                   builder: (_) => CouponDetailScreen(
@@ -558,6 +596,8 @@ class HomeShell extends StatefulWidget {
     required this.onAuthed,
     required this.onLogout,
     required this.onToggleMode,
+    this.initialProfile,
+    this.initialProfileRevision,
     this.onTrialRoleSwitch,
     this.onTrialRoleSelected,
   });
@@ -568,6 +608,8 @@ class HomeShell extends StatefulWidget {
   final VoidCallback onAuthed;
   final VoidCallback onLogout;
   final VoidCallback onToggleMode;
+  final Map<String, dynamic>? initialProfile;
+  final int? initialProfileRevision;
   final ValueChanged<BuildContext>? onTrialRoleSwitch;
   final Future<void> Function(String)? onTrialRoleSelected;
 
@@ -580,6 +622,7 @@ class _HomeShellState extends State<HomeShell> {
   String? _role;
   String? _browseKey;
   bool _canRedeem = false, _canAnalytics = false;
+  bool _consumedInitialProfile = false;
   final _visited = <int>{0};
   LocalHistoryEntry? _tabHistory;
   final _vendorScaffoldKey = GlobalKey<ScaffoldState>();
@@ -651,6 +694,25 @@ class _HomeShellState extends State<HomeShell> {
     final request = ++_roleRequest;
     _vendorTabRequest++;
     if (widget.vendorMode && _vendorIndex != 0) _clearTabHistory();
+    if (!_consumedInitialProfile &&
+        widget.api.isLoggedIn &&
+        widget.initialProfile != null &&
+        widget.initialProfileRevision == widget.api.sessionRevision) {
+      _consumedInitialProfile = true;
+      final profile = widget.initialProfile!;
+      final role = profile['role'];
+      setState(() {
+        _role = role is String ? role : null;
+        _browseKey = profile['consent_required'] == true
+            ? null
+            : BrowsingHistory.keyFor(profile['id']);
+        _canRedeem = false;
+        _canAnalytics = false;
+        _vendorIndex = 0;
+      });
+      return;
+    }
+    _consumedInitialProfile = true;
     setState(() { _role = null; _browseKey = null; _canRedeem = false; _canAnalytics = false; _vendorIndex = 0; });
     if (!widget.api.isLoggedIn) return;
     try {
@@ -843,6 +905,9 @@ class _HomeShellState extends State<HomeShell> {
     if (index == 2 && !_canAnalytics) {
       showCgToast(context, context.tr('目前帳戶無法查看此數據。', 'This account cannot view these figures.'));
       return;
+    }
+    if (index != _vendorIndex) {
+      unawaited(HapticFeedback.selectionClick());
     }
     setState(() => _vendorIndex = index);
     _syncTabHistory();
@@ -1139,11 +1204,16 @@ class _HomeShellState extends State<HomeShell> {
         2 => _discoveryScrollController,
         _ => null,
       };
-      if (controller != null && controller.hasClients && controller.offset > 0) {
+      final primary = PrimaryScrollController.maybeOf(context);
+      final target = (controller != null && controller.hasClients)
+          ? controller
+          : (primary != null && primary.hasClients ? primary : null);
+      if (target != null && target.offset > 0) {
+        unawaited(HapticFeedback.lightImpact());
         if (MediaQuery.disableAnimationsOf(context)) {
-          controller.jumpTo(0);
+          target.jumpTo(0);
         } else {
-          controller.animateTo(
+          target.animateTo(
             0,
             duration: const Duration(milliseconds: 360),
             curve: Curves.easeOutCubic,
@@ -1152,6 +1222,7 @@ class _HomeShellState extends State<HomeShell> {
       }
       return;
     }
+    unawaited(HapticFeedback.selectionClick());
     setState(() { _visited.add(index); _index = index; });
     _syncTabHistory();
   }

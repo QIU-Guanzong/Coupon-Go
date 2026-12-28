@@ -290,6 +290,7 @@ def wallet_item_pkpass(
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    import subprocess
     from .. import pkpass_service
 
     item, coupon, shop = _owned_wallet_item_bundle(db, item_id, user.id)
@@ -299,7 +300,13 @@ def wallet_item_pkpass(
             status_code=503,
             detail="Apple Wallet 簽名證書尚未配置，請使用到期日曆提醒",
         )
-    data, _signed = pkpass_service.build_pkpass_bytes(db, item, coupon, shop)
+    try:
+        data, _signed = pkpass_service.build_pkpass_bytes(db, item, coupon, shop)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Apple Wallet 票證簽名暫時不可用，請使用到期日曆提醒",
+        ) from exc
     return Response(
         content=data,
         media_type="application/vnd.apple.pkpass",

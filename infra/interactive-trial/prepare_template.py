@@ -57,6 +57,12 @@ with SessionLocal() as db:
     db.connection().exec_driver_sql(
         'INSERT INTO trial_template_metadata (created_at) VALUES (?)', (int(time.time()),))
     db.commit()
+from app.database import engine
+import sqlite3
+engine.dispose()
+with sqlite3.connect(template) as raw_conn:
+    raw_conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    raw_conn.execute('PRAGMA journal_mode=DELETE')
 os.chmod(template, 0o600)
 (root / '.coupon-interactive-trial').write_text('coupon-go-interactive-trial-v1\n')
 os.chmod(root / '.coupon-interactive-trial', 0o600)

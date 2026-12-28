@@ -51,7 +51,7 @@ class RecentVisit {
 class BrowsingHistory {
   static const _trialPrefix = 'coupon_trial_recent_v1_';
   static const _accountPrefix = 'coupon_account_recent_v1_';
-  static Future<void> _writes = Future<void>.value();
+  static Future<void>? _writes;
 
   static String? keyFor(Object? id) {
     if (id is! int || id <= 0) return null;
@@ -75,12 +75,14 @@ class BrowsingHistory {
   }
 
   static Future<List<RecentVisit>> read(String key) async {
-    await _writes;
+    final pending = _writes;
+    if (pending != null) await pending;
     return _load(await SharedPreferences.getInstance(), key);
   }
 
   static Future<void> remember(String key, RecentVisit visit) {
-    final operation = _writes.then((_) async {
+    final prev = _writes;
+    final operation = (prev ?? Future<void>.value()).then((_) async {
       final prefs = await SharedPreferences.getInstance();
       final old = _load(prefs, key);
       final retained = <RecentVisit>[
@@ -90,12 +92,17 @@ class BrowsingHistory {
       await prefs.setString(
           key, jsonEncode(retained.map((row) => row.toJson()).toList()));
     });
-    _writes = operation.then<void>((_) {}, onError: (Object _) {});
+    final tail = operation.then<void>((_) {}, onError: (Object _) {});
+    _writes = tail;
+    tail.whenComplete(() {
+      if (identical(_writes, tail)) _writes = null;
+    });
     return operation;
   }
 
   static Future<void> clearTrial() async {
-    await _writes;
+    final pending = _writes;
+    if (pending != null) await pending;
     final prefs = await SharedPreferences.getInstance();
     for (final key
         in prefs.getKeys().where((k) => k.startsWith(_trialPrefix)).toList()) {

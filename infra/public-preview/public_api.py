@@ -66,6 +66,7 @@ PUBLIC_GET = frozenset({
     "/api/v3/announcements",
 })
 PUBLIC_SHOP = re.compile(r"^/api/v3/shops/[1-9][0-9]{0,9}/(?:map|reviews|rating)$")
+PUBLIC_SHOP_DETAIL = re.compile(r"^/api/v3/public-shops/[1-9][0-9]{0,9}$")
 PUBLIC_COUPON = re.compile(r"^/api/v3/public-coupons/[1-9][0-9]{0,9}$")
 PUBLIC_PACKAGE = re.compile(r"^/api/v3/public-packages/[1-9][0-9]{0,9}$")
 PUBLIC_STAMP = re.compile(r"^/api/v3/stamps/cards/[1-9][0-9]{0,9}$")
@@ -182,13 +183,17 @@ def _campaigns(status):
         return {"campaigns": rows}
 
 
-def _etag_json(scope, payload, *, cache_control: str = "private, no-cache"):
+def _etag_json(scope, payload, *, cache_control: str = "private, no-cache", etag_payload=None):
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    etag = f'W/"{hashlib.blake2b(body, digest_size=10).hexdigest()}"'
+    digest_bytes = (
+        body
+        if etag_payload is None
+        else json.dumps(etag_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+    etag = f'W/"{hashlib.blake2b(digest_bytes, digest_size=10).hexdigest()}"'
     headers = {
         "ETag": etag,
         "Cache-Control": cache_control,
-        "Vary": "Accept-Encoding",
     }
     inm = ""
     for k, v in scope.get("headers", ()):
@@ -229,12 +234,19 @@ class PreviewGateway:
         request = Request(scope, receive)
         if method == "GET" and path == CAMPAIGNS:
             result = await run_in_threadpool(_campaigns, request.query_params.get("status"))
-            resp = _etag_json(scope, result, cache_control="private, no-cache")
+            stable = {
+                "campaigns": [
+                    {k: v for k, v in row.items() if k != "seconds_left"}
+                    for row in result.get("campaigns", ())
+                ]
+            }
+            resp = _etag_json(scope, result, cache_control="private, no-cache", etag_payload=stable)
             await resp(scope, receive, send)
             return
         allowed = (method == "GET" and
                    (path in PUBLIC_GET or PUBLIC_SHOP.fullmatch(path) is not None
                     or PUBLIC_STAMP.fullmatch(path) is not None
+                    or (PUBLIC_SHOP_DETAIL.fullmatch(path) is not None and not request.query_params)
                     or (PUBLIC_COUPON.fullmatch(path) is not None and not request.query_params)
                     or (PUBLIC_PACKAGE.fullmatch(path) is not None and not request.query_params)))
         if method == "POST" and path == SEARCH:

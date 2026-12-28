@@ -31,8 +31,11 @@ TestingSession = sessionmaker(bind=engine)
 
 @pytest.fixture(scope="module")
 def client():
-    if os.path.exists(TEST_DB):
-        os.remove(TEST_DB)
+    engine.dispose()
+    for suffix in ("", "-wal", "-shm"):
+        p = f"{TEST_DB}{suffix}"
+        if os.path.exists(p):
+            os.remove(p)
     Base.metadata.create_all(bind=engine)
     db = TestingSession()
     seed(db)
@@ -45,10 +48,15 @@ def client():
         finally:
             db.close()
 
+    prev_overrides = dict(app.dependency_overrides)
     app.dependency_overrides[get_db] = _get_db
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(prev_overrides)
+        engine.dispose()
 
 
 def _register_and_login(client, email):

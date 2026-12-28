@@ -25,4 +25,11 @@ with SessionLocal() as db:
     for user in db.query(models.User):
         user.password_hash = security.hash_password(secrets.token_urlsafe(32))
     db.commit()
+from app.database import engine
+import sqlite3
+engine.dispose()
+if path.exists():
+    with sqlite3.connect(path) as raw_conn:
+        raw_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        raw_conn.execute("PRAGMA journal_mode=DELETE")
 print("Fresh isolated demo catalogue created")

@@ -187,8 +187,8 @@ void main() {
       (tester) async {
     await _phone(tester, '/p/$_slug');
     SharedPreferences.setMockInitialValues({'english': true});
-    final api = _AppApi();
     await http.runWithClient(() async {
+      final api = _AppApi();
       await _boot(tester, api);
       expect(find.text('麻辣火鍋四人特價套餐'), findsOneWidget);
       expect(find.text('Sold out'), findsOneWidget);
@@ -206,13 +206,13 @@ void main() {
         (tester) async {
       await _phone(tester, route);
       SharedPreferences.setMockInitialValues({'english': true});
-      final api = _AppApi();
       var requests = 0;
       final mock = MockClient((_) async {
         requests++;
         return _response({'detail': '此連結已失效'}, 404);
       });
       await http.runWithClient(() async {
+        final api = _AppApi();
         await _boot(tester, api);
         expect(find.text('This package link is unavailable'), findsOneWidget);
         expect(find.text('Buy now'), findsNothing);

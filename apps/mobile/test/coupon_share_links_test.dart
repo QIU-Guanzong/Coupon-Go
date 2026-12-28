@@ -58,6 +58,10 @@ void main() {
         customerShareUriFrom(base, 'package', '12-$trialShareKey').toString(),
         'https://example.com/coupongo/#/package/12-$trialShareKey');
     expect(sharedShopRoute('/shop/8'), 8);
+    expect(sharedShopRoute('/shop/8-$trialShareKey'), 8);
+    expect(sharedShopLinkRoute('/shop/8'), (id: 8, key: null));
+    expect(sharedShopLinkRoute('/shop/8-$trialShareKey'),
+        (id: 8, key: trialShareKey));
     expect(sharedShopRoute('/shop/0'), isNull);
     expect(customerShareUriFrom(base, 'shop', '8').toString(),
         'https://example.com/coupongo/#/shop/8');

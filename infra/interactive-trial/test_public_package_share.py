@@ -106,3 +106,33 @@ def test_public_package_items_by_id_binds_share_key_without_session(gateway):
     assert recipient.get(f'{item_path}?key={"0" * 24}').status_code == 404
     assert recipient.post(item_path).status_code == 405
     assert sender.get('/api/v3/public-packages/1').status_code == 403
+
+
+def test_public_shop_by_id_binds_share_key_without_session(gateway):
+    sender, recipient = TestClient(gateway.app), TestClient(gateway.app)
+    sessions = len(list(gateway.SESSIONS.glob('*.db')))
+    shop_path = '/api/v3/trial/public-shops/1'
+
+    res = recipient.get(shop_path, headers={'Authorization': 'Bearer ignored'})
+    assert res.status_code == 200, res.text
+    assert res.headers['cache-control'] == 'no-store'
+    assert 'set-cookie' not in res.headers
+    assert len(list(gateway.SESSIONS.glob('*.db'))) == sessions
+    payload = res.json()
+    assert set(payload) == {'shop', 'branches', 'coupons', 'packages', 'share_key'}
+    assert 'vendor_id' not in payload['shop']
+    assert 'vendor_name' not in payload['shop']
+    key = payload['share_key']
+    assert len(key) == 24
+
+    # Private edits in sender browser session never leak into public shop share projection
+    assert sender.post('/api/v3/trial/session').status_code == 200
+    s_path = gateway._session_file(sender.cookies.get(gateway.COOKIE))[1]
+    with sqlite3.connect(s_path) as db:
+        db.execute("UPDATE shops SET name='Private Edited Shop' WHERE id=1")
+    bound = f'{shop_path}?key={key}'
+    assert sender.get(bound).json() == recipient.get(bound).json() == payload
+
+    assert recipient.get(f'{shop_path}?key={"0" * 24}').status_code == 404
+    assert recipient.post(shop_path).status_code == 405
+    assert sender.get('/api/v3/public-shops/1').status_code == 403

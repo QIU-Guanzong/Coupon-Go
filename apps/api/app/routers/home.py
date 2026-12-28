@@ -545,6 +545,87 @@ def get_public_package(package_id: int, response: Response, db: Session = Depend
     return payload
 
 
+def public_shop_summary(db: Session, shop_id: int) -> dict | None:
+    """Read only customer-facing fields of an approved public shop (no vendor/account IDs)."""
+    from ..models_packages import Package
+    from ..serializers_packages import packages_out_batch
+
+    shop = (
+        db.query(models.Shop)
+        .filter(models.Shop.id == shop_id, models.Shop.is_approved.is_(True))
+        .first()
+    )
+    if shop is None:
+        return None
+    raw_shop = shop_out(db, shop, None)
+    clean_shop = {
+        k: v
+        for k, v in raw_shop.items()
+        if k not in ("vendor_id", "vendor_name", "user_id", "is_shop_favorite")
+    }
+    branches = (
+        db.query(models.Branch)
+        .filter(models.Branch.shop_id == shop_id)
+        .order_by(models.Branch.id)
+        .all()
+    )
+    now = _now()
+    coupons = (
+        _active_coupons(db)
+        .filter(models.Coupon.shop_id == shop_id)
+        .order_by(models.Coupon.id)
+        .all()
+    )
+    pkgs = (
+        db.query(Package)
+        .filter(
+            Package.shop_id == shop_id,
+            Package.status == "active",
+            Package.valid_from <= now,
+            Package.valid_to > now,
+        )
+        .order_by(Package.id.desc())
+        .all()
+    )
+    clean_coupons = [
+        {
+            k: v
+            for k, v in c.items()
+            if k not in ("vendor_id", "vendor_name", "user_id", "is_coupon_favorite")
+        }
+        for c in coupons_out_batch(db, coupons, user_id=None)
+    ]
+    clean_packages = [
+        {k: v for k, v in p.items() if k not in ("vendor_id", "user_id")}
+        for p in packages_out_batch(db, pkgs, user_id=None)
+    ]
+    return {
+        "shop": clean_shop,
+        "branches": [
+            {
+                "id": b.id,
+                "branch_id": b.id,
+                "shop_id": b.shop_id,
+                "branch_name": b.name,
+                "address": b.address or "",
+                "phone": b.phone or "",
+            }
+            for b in branches
+        ],
+        "coupons": clean_coupons,
+        "packages": clean_packages,
+    }
+
+
+@router.get("/public-shops/{shop_id}")
+def get_public_shop(shop_id: int, response: Response, db: Session = Depends(get_db)):
+    payload = public_shop_summary(db, shop_id) if 0 < shop_id <= 2_147_483_647 else None
+    if payload is None:
+        raise HTTPException(404, "此商舖連結暫不可用", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return payload
+
+
 @router.get("/get-collection-shops")
 def get_collection_shops(user: models.User = Depends(get_current_user),
                          db: Session = Depends(get_db)):

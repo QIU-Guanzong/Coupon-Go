@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -57,6 +58,14 @@ def _icon_bytes() -> bytes:
     return _solid_png(58, 58, (200, 40, 50))
 
 
+def _openssl_executable() -> str | None:
+    found = shutil.which("openssl")
+    if found:
+        return found
+    fallback = Path("/usr/bin/openssl")
+    return str(fallback) if fallback.is_file() else None
+
+
 def pkpass_signing_ready() -> tuple[bool, list[str]]:
     missing: list[str] = []
     if not (config.PKPASS_PASS_TYPE_ID or "").strip():
@@ -71,6 +80,8 @@ def pkpass_signing_ready() -> tuple[bool, list[str]]:
         path = (raw_path or "").strip()
         if not path or not Path(path).is_file():
             missing.append(env_name)
+    if _openssl_executable() is None:
+        missing.append("OPENSSL_BIN")
     return (len(missing) == 0, missing)
 
 
@@ -174,6 +185,7 @@ def build_pass_payload(
         "teamIdentifier": team_id,
         "serialNumber": f"cg-wallet-{item.id}",
         "organizationName": (config.PKPASS_ORG_NAME or "Coupon!Go HK").strip(),
+        "logoText": (config.PKPASS_ORG_NAME or "Coupon!Go").strip(),
         "description": coupon.coupon_name,
         "backgroundColor": "rgb(200, 40, 50)",
         "foregroundColor": "rgb(250, 247, 242)",
@@ -242,6 +254,7 @@ def build_pkpass_bytes(
         "pass.json": pass_bytes,
         "icon.png": icon,
         "icon@2x.png": icon,
+        "icon@3x.png": icon,
     }
     manifest = {name: hashlib.sha1(data).hexdigest() for name, data in files.items()}
     manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -249,12 +262,15 @@ def build_pkpass_bytes(
 
     signed = False
     if ready:
+        openssl_bin = _openssl_executable()
+        if openssl_bin is None:
+            raise ValueError("pkpass_openssl_missing")
         with tempfile.TemporaryDirectory() as tmp:
             manifest_path = Path(tmp) / "manifest.json"
             sig_path = Path(tmp) / "signature"
             manifest_path.write_bytes(manifest_bytes)
             cmd = [
-                "/usr/bin/openssl",
+                openssl_bin,
                 "smime",
                 "-binary",
                 "-sign",

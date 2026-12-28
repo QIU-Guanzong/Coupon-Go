@@ -8,9 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FixtureApi extends ApiClient {
-  FixtureApi({this.reset = false});
+  FixtureApi({this.reset = false, this.oneRttBootstrap = false});
 
   final bool reset;
+  final bool oneRttBootstrap;
   final roles = <String>[];
   final reads = <String>[];
   final writes = <String>[];
@@ -21,6 +22,18 @@ class FixtureApi extends ApiClient {
     writes.add(path);
     switch (path) {
       case '/trial/session':
+        if (oneRttBootstrap && query?['bootstrap'] == 'customer') {
+          return {
+            'mode': 'simulated',
+            'reset': reset,
+            'bootstrap_token': 'customer-fast-token',
+            'bootstrap_profile': {
+              'id': 1,
+              'role': 'customer',
+              'name': 'Harbour guest',
+            },
+          };
+        }
         return {'mode': 'simulated', 'reset': reset};
       case '/trial/role':
         final role = body!['role'] as String;
@@ -168,6 +181,20 @@ void main() {
     expect(api.roles, isEmpty);
     expect(tester.widget<HomeShell>(find.byType(HomeShell)).vendorMode, isTrue);
     expect(api.paymentAccessToken, 'vendor-token');
+    await tester.pumpWidget(const SizedBox());
+  }, skip: !publicTrial);
+
+  testWidgets('one-RTT session bootstrap skips /trial/role and startup /me',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = FixtureApi(reset: true, oneRttBootstrap: true);
+    await fixtureScreen(tester, api);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('coupon_trial_access_token'), 'customer-fast-token');
+    expect(api.writes, ['/trial/session']);
+    expect(api.roles, isEmpty);
+    expect(api.reads.where((path) => path == '/me'), isEmpty);
+    expect(tester.widget<HomeShell>(find.byType(HomeShell)).vendorMode, isFalse);
     await tester.pumpWidget(const SizedBox());
   }, skip: !publicTrial);
 

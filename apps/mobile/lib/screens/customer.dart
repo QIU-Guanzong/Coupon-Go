@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -2734,6 +2734,10 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _useSearchText(String text) {
+    if (text.isNotEmpty) {
+      HapticFeedback.selectionClick();
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     _ctrl.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -2943,6 +2947,8 @@ class _SearchScreenState extends State<SearchScreen> {
             child: TextField(
               controller: _ctrl,
               autofocus: true,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => FocusScope.of(context).unfocus(),
               style: const TextStyle(
                 fontSize: 14,
                 color: CgColors.textPrimary,
@@ -2982,7 +2988,11 @@ class _SearchScreenState extends State<SearchScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
           child: _query.isEmpty
-              ? ListView(padding: const EdgeInsets.all(16), children: [
+              ? ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(16),
+                  children: [
                   ListenableBuilder(
                       listenable: widget.api,
                       builder: (context, _) {
@@ -3344,8 +3354,12 @@ class _SearchScreenState extends State<SearchScreen> {
                                     padding: const EdgeInsets.only(right: 8),
                                     child: InkWell(
                                       borderRadius: BorderRadius.circular(18),
-                                      onTap: () =>
-                                          setState(() => _resultKind = id),
+                                      onTap: () {
+                                        if (activeKind != id) {
+                                          HapticFeedback.selectionClick();
+                                        }
+                                        setState(() => _resultKind = id);
+                                      },
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 12, vertical: 6),
@@ -3382,6 +3396,8 @@ class _SearchScreenState extends State<SearchScreen> {
                         if (relax != null) RelaxMealFilter(relax, _toggleMeal),
                         Expanded(
                           child: ListView.separated(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: const EdgeInsets.all(12),
                             itemCount: visibleRows.length,
                             separatorBuilder: (_, __) =>
@@ -5068,7 +5084,7 @@ class _SharedCouponScreenState extends State<SharedCouponScreen> {
   late Future<_SharedCoupon> _coupon = _load();
 
   Future<_SharedCoupon> _load() async {
-    if (publicTrial != (widget.shareKey != null)) {
+    if (!publicTrial && widget.shareKey != null) {
       throw ApiException(404, 'Invalid share address');
     }
     return _loadSharedCoupon(widget.api, widget.couponId, key: widget.shareKey);
@@ -5112,20 +5128,43 @@ class _SharedCouponScreenState extends State<SharedCouponScreen> {
 
 /// Shop detail: photos, info, branches, coupons from this shop.
 class ShopDetailScreen extends StatefulWidget {
-  const ShopDetailScreen({super.key, required this.api, required this.shop,
-    required this.onOpenCoupon, this.launchExternal});
+  const ShopDetailScreen({
+    super.key,
+    required this.api,
+    required this.shop,
+    required this.onOpenCoupon,
+    this.launchExternal,
+    this.isSharedLink = false,
+    this.shareKey,
+  });
 
   final ApiClient api;
   final Shop shop;
   final void Function(Coupon) onOpenCoupon;
   final Future<bool> Function(Uri)? launchExternal;
+  final bool isSharedLink;
+  final String? shareKey;
 
   @override
   State<ShopDetailScreen> createState() => _ShopDetailScreenState();
 }
 
 class _ShopDetailScreenState extends State<ShopDetailScreen> {
-  late Future<Map<String, dynamic>> _detail = widget.api.shopDetails(widget.shop.id);
+  bool _sharingShop = false;
+  late Future<Map<String, dynamic>> _detail = _fetchDetail();
+
+  Future<Map<String, dynamic>> _fetchDetail() {
+    if (widget.isSharedLink) {
+      final path = publicTrial
+          ? '/trial/public-shops/${widget.shop.id}'
+          : '/public-shops/${widget.shop.id}';
+      return widget.api.get(
+        path,
+        query: widget.shareKey == null ? null : {'key': widget.shareKey!},
+      );
+    }
+    return widget.api.shopDetails(widget.shop.id);
+  }
 
   @override
   void initState() {
@@ -5144,7 +5183,7 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
   }
 
   void _reload() {
-    final result = widget.api.shopDetails(widget.shop.id);
+    final result = _fetchDetail();
     setState(() { _detail = result; });
   }
 
@@ -5173,25 +5212,89 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
             key: const ValueKey('shop-share-btn'),
             tooltip: context.tr('分享商舖', 'Share shop'),
             icon: const Icon(Icons.share_outlined),
-            onPressed: () {
-              final link = (!publicTrial
-                      ? customerShareUri('shop', '${initialShop.id}')
-                      : null) ??
-                  Uri.parse(publicPortalLink());
-              final english = context.tr('zh', 'en') == 'en';
-              showCustomerShare(
-                context,
-                title: context.tr('分享商舖', 'Share shop'),
-                uri: link,
-                badgeLabel: context.tr('好店推薦', 'Recommended'),
-                sharePitch: english
-                    ? '[Coupon!Go] Check out ${initialShop.name}'
-                    : '【Coupon!Go 好店推薦】${initialShop.name}',
-                message: context.tr(
-                  '把這間心水好店分享給朋友。',
-                  'Share this shop with friends.',
-                ),
-              );
+            onPressed: () async {
+              if (_sharingShop || initialShop.id <= 0) return;
+              setState(() => _sharingShop = true);
+              try {
+                Uri? link;
+                var displayShopName = initialShop.name;
+                if (publicTrial) {
+                  final res = await api.get(
+                    '/trial/public-shops/${initialShop.id}',
+                    query: widget.shareKey == null
+                        ? null
+                        : {'key': widget.shareKey!},
+                  );
+                  final rawShop = res['shop'];
+                  if (rawShop is! Map<String, dynamic>) {
+                    if (context.mounted) {
+                      showCgToast(
+                        context,
+                        context.tr(
+                          '只有試用目錄內的公開商舖可分享。',
+                          'Only public shops in the trial catalog can be shared.',
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  final pubName = (rawShop['shop_name'] as String? ?? '').trim();
+                  if (!widget.isSharedLink &&
+                      initialShop.name != 'Coupon!Go' &&
+                      pubName != initialShop.name) {
+                    if (context.mounted) {
+                      showCgToast(
+                        context,
+                        context.tr(
+                          '只有試用目錄內的公開商舖可分享。',
+                          'Only public shops in the trial catalog can be shared.',
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  if (pubName.isNotEmpty) displayShopName = pubName;
+                  final key = res['share_key'] as String?;
+                  link = customerShareUri(
+                    'shop',
+                    key != null && key.isNotEmpty
+                        ? '${initialShop.id}-$key'
+                        : '${initialShop.id}',
+                  );
+                } else {
+                  link = customerShareUri('shop', '${initialShop.id}');
+                }
+                link ??= Uri.parse(publicPortalLink());
+                if (!context.mounted) return;
+                final english = context.tr('zh', 'en') == 'en';
+                await showCustomerShare(
+                  context,
+                  title: context.tr('分享商舖', 'Share shop'),
+                  uri: link,
+                  badgeLabel: context.tr('好店推薦', 'Recommended'),
+                  sharePitch: english
+                      ? '[Coupon!Go] Check out $displayShopName'
+                      : '【Coupon!Go 好店推薦】$displayShopName',
+                  message: context.tr(
+                    '把這間心水好店分享給朋友。',
+                    'Share this shop with friends.',
+                  ),
+                );
+              } catch (_) {
+                if (context.mounted) {
+                  showCgToast(
+                    context,
+                    publicTrial
+                        ? context.tr(
+                            '只有試用目錄內的公開商舖可分享。',
+                            'Only public shops in the trial catalog can be shared.',
+                          )
+                        : context.tr('此商舖暫不能分享。', 'This shop is unavailable for sharing.'),
+                  );
+                }
+              } finally {
+                if (mounted) setState(() => _sharingShop = false);
+              }
             },
           ),
           FavoriteControl(api: api, id: initialShop.id, shop: true, initial: initialShop.isFavorite),

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 
 import '../api_client.dart';
 import '../discovery_location.dart';
@@ -982,6 +982,9 @@ class _QBotScreenState extends State<QBotScreen> {
       return;
     }
     if (!mounted || _sending) return;
+    if (!retry) {
+      HapticFeedback.lightImpact();
+    }
     final id = _conversation;
     final history = _messages.take(_messages.length - (retry ? 1 : 0)).toList();
     final previous = history.skip(history.length > 6 ? history.length - 6 : 0);
@@ -1389,6 +1392,7 @@ class _QBotScreenState extends State<QBotScreen> {
         ],
       ),
       body: SafeArea(
+          bottom: false,
           child: Center(
               child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 880),
@@ -1397,6 +1401,8 @@ class _QBotScreenState extends State<QBotScreen> {
                     Expanded(
                         child: ListView(
                             controller: _scroll,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                             children: [
                           if (_messages.isEmpty) ...[
@@ -1980,56 +1986,59 @@ class _QBotScreenState extends State<QBotScreen> {
                         ],
                       ),
                       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                      child: Row(children: [
-                        Expanded(
-                            child: TextField(
-                                controller: _ctrl,
-                                maxLength: 1000,
-                                textInputAction: TextInputAction.send,
-                                decoration: InputDecoration(
-                                  hintText: t('問 Q仔…', 'Ask Q仔…'),
-                                  counterText: '',
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: const Color(0xFFF8F4F3),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 11),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(24),
-                                    borderSide: const BorderSide(
-                                        color: Color(0xFFE8DAD7)),
+                      child: SafeArea(
+                        top: false,
+                        child: Row(children: [
+                          Expanded(
+                              child: TextField(
+                                  controller: _ctrl,
+                                  maxLength: 1000,
+                                  textInputAction: TextInputAction.send,
+                                  decoration: InputDecoration(
+                                    hintText: t('問 Q仔…', 'Ask Q仔…'),
+                                    counterText: '',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: const Color(0xFFF8F4F3),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 11),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE8DAD7)),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE8DAD7)),
+                                    ),
                                   ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(24),
-                                    borderSide: const BorderSide(
-                                        color: Color(0xFFE8DAD7)),
+                                  onSubmitted: _ask)),
+                          const SizedBox(width: 8),
+                          ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: _ctrl,
+                              builder: (context, value, _) {
+                                final canSend =
+                                    !_sending && value.text.trim().isNotEmpty;
+                                return IconButton(
+                                  key: const ValueKey('qbot-send'),
+                                  tooltip: t('送出', 'Send'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: canSend
+                                        ? CgColors.primary
+                                        : const Color(0xFFEDE5E3),
+                                    foregroundColor: canSend
+                                        ? Colors.white
+                                        : CgColors.textSecondary,
+                                    minimumSize: const Size(42, 42),
                                   ),
-                                ),
-                                onSubmitted: _ask)),
-                        const SizedBox(width: 8),
-                        ValueListenableBuilder<TextEditingValue>(
-                            valueListenable: _ctrl,
-                            builder: (context, value, _) {
-                              final canSend =
-                                  !_sending && value.text.trim().isNotEmpty;
-                              return IconButton(
-                                key: const ValueKey('qbot-send'),
-                                tooltip: t('送出', 'Send'),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: canSend
-                                      ? CgColors.primary
-                                      : const Color(0xFFEDE5E3),
-                                  foregroundColor: canSend
-                                      ? Colors.white
-                                      : CgColors.textSecondary,
-                                  minimumSize: const Size(42, 42),
-                                ),
-                                onPressed:
-                                    canSend ? () => _ask(value.text) : null,
-                                icon: const Icon(Icons.send_rounded, size: 19),
-                              );
-                            }),
-                      ]),
+                                  onPressed:
+                                      canSend ? () => _ask(value.text) : null,
+                                  icon: const Icon(Icons.send_rounded, size: 19),
+                                );
+                              }),
+                        ]),
+                      ),
                     ),
                   ])))),
     );

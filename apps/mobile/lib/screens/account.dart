@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -3628,8 +3628,11 @@ class _QrShowScreenState extends State<QrShowScreen> {
                                 key: const ValueKey(
                                     'qr-high-contrast-toggle'),
                                 borderRadius: BorderRadius.circular(999),
-                                onTap: () => setState(
-                                    () => _highContrast = !_highContrast),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(
+                                      () => _highContrast = !_highContrast);
+                                },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 2),
@@ -3700,6 +3703,7 @@ class _QrShowScreenState extends State<QrShowScreen> {
                               key: const ValueKey('qr-copy-live-code'),
                               onTap: () {
                                 if (_codeSession != widget.api.sessionRevision || _code != code || !(_codeDeadline?.isAfter(DateTime.now()) ?? false)) return;
+                                HapticFeedback.lightImpact();
                                 Clipboard.setData(ClipboardData(text: code));
                                 showCgToast(
                                     context,

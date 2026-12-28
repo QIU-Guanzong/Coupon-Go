@@ -164,6 +164,7 @@ def merchant_weekly_digest_endpoint(
     response: Response,
     shop_id: int | None = Query(None),
     lang: str = Query("zh-Hant"),
+    limit: int = Query(12, ge=1, le=60),
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -175,12 +176,15 @@ def merchant_weekly_digest_endpoint(
         if not can_view_settlement_shop(db, user, shop):
             raise HTTPException(status_code=403, detail="沒有權限查看此商戶")
         shops = [shop]
+        total_shops = 1
     else:
         ids = _merchant_shop_ids(db, user)
+        total_shops = len(ids)
         shops = (
             db.query(models.Shop)
             .filter(models.Shop.id.in_(ids))
             .order_by(models.Shop.id)
+            .limit(limit)
             .all()
             if ids
             else []
@@ -193,6 +197,7 @@ def merchant_weekly_digest_endpoint(
     return {
         "auto_push_enabled": bool(config.MERCHANT_WEEKLY_DIGEST_PUSH_ENABLED),
         "count": len(digests),
+        "total_shops": total_shops,
         "digests": digests,
     }
 
