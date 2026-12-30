@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:share_plus/share_plus.dart';
 
 import '../api_client.dart';
 import '../feature_flags.dart';
@@ -12,6 +14,39 @@ import '../widgets/widgets.dart';
 
 const _requestTimeout = Duration(seconds: 15);
 const couponGiftAvailable = !publicTrial && !publicDemo;
+
+typedef GiftGreetingPreset = ({String id, String zh, String en});
+
+const List<GiftGreetingPreset> kGiftGreetingPresets = [
+  (id: 'meal', zh: '請你嘆返餐好嘢', en: 'Treat you to a meal'),
+  (id: 'birthday', zh: '生日快樂請食好西', en: 'Happy birthday treat'),
+  (id: 'thanks', zh: '多謝晒你幫手', en: 'Thank you so much'),
+  (id: 'drink', zh: '請你飲杯靚嘢', en: 'Drinks are on me'),
+];
+
+String buildGiftShareMessage({
+  required String greeting,
+  required String offerTitle,
+  required String claimUrl,
+  required bool english,
+}) {
+  final safeGreeting = greeting.trim();
+  final safeOffer = offerTitle.trim().isNotEmpty
+      ? offerTitle.trim()
+      : (english ? 'Coupon GO! Voucher' : 'Coupon GO! 優惠券');
+  final safeUrl = claimUrl.trim();
+  final lines = <String>[
+    if (safeGreeting.isNotEmpty) safeGreeting,
+    english
+        ? 'I sent you a Coupon GO! voucher: $safeOffer'
+        : '我送咗張 Coupon GO! 禮券俾你：$safeOffer',
+    if (safeUrl.isNotEmpty)
+      english
+          ? 'Claim within 24 hours into Q Wallet: $safeUrl'
+          : '24 小時內撳連結領入 Q Wallet 即用得：$safeUrl',
+  ];
+  return lines.join('\n');
+}
 
 String? _giftDeadline(BuildContext context, Object? raw) {
   final date = raw is String ? DateTime.tryParse(raw) : null;
@@ -51,6 +86,12 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
   Uri? _link;
   Object? _expiry;
   String? _error;
+  String _greetingId = 'meal';
+
+  GiftGreetingPreset get _activePreset => kGiftGreetingPresets.firstWhere(
+        (p) => p.id == _greetingId,
+        orElse: () => kGiftGreetingPresets.first,
+      );
 
   bool get _current => mounted && widget.api.sessionRevision == widget.session;
   bool get _pending =>
@@ -256,6 +297,55 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                         const SizedBox(height: 8),
                         Text(deadline),
                       ],
+                      if (_link != null && !_cancelled) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          context.tr('揀句港味心意祝賀語：', 'Pick a warm greeting:'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: CgColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          key: const ValueKey('gift-greeting-presets'),
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final preset in kGiftGreetingPresets)
+                              InkWell(
+                                key: ValueKey('gift-greeting-pill-${preset.id}'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => setState(() => _greetingId = preset.id),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: _greetingId == preset.id
+                                        ? CgColors.primary
+                                        : const Color(0xFFFAF7F2),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: _greetingId == preset.id
+                                          ? CgColors.primary
+                                          : const Color(0xFFE5DDD0),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    context.tr(preset.zh, preset.en),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _greetingId == preset.id
+                                          ? Colors.white
+                                          : CgColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                       if (_cancelled || notice != null) ...[
                         const SizedBox(height: 8),
                         Semantics(
@@ -285,6 +375,43 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                   onPressed: _busy ? null : _cancel,
                   child: Text(context.tr('取消轉贈', 'Cancel gift')),
                 ),
+              if (available && canShare && !_cancelled && _link != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('gift-native-share-btn'),
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          final isEn = Localizations.localeOf(context).languageCode == 'en';
+                          final greeting = isEn ? _activePreset.en : _activePreset.zh;
+                          final msg = buildGiftShareMessage(
+                            greeting: greeting,
+                            offerTitle: widget.item.couponName,
+                            claimUrl: _link.toString(),
+                            english: isEn,
+                          );
+                          try {
+                            final res = await SharePlus.instance.share(
+                              ShareParams(
+                                text: msg,
+                                subject: context.tr('Coupon GO! 好友心意禮券', 'Coupon GO! Friend Gift'),
+                              ),
+                            );
+                            if (res.status == ShareResultStatus.unavailable && context.mounted) {
+                              await Clipboard.setData(ClipboardData(text: msg));
+                              if (context.mounted) {
+                                showCgToast(context, context.tr('已複製完整祝賀與領券連結', 'Gift message copied!'));
+                              }
+                            }
+                          } catch (_) {
+                            await Clipboard.setData(ClipboardData(text: msg));
+                            if (context.mounted) {
+                              showCgToast(context, context.tr('已複製完整祝賀與領券連結', 'Gift message copied!'));
+                            }
+                          }
+                        },
+                  icon: const Icon(Icons.ios_share_rounded, size: 16),
+                  label: Text(context.tr('一鍵祝賀分享', 'Direct share')),
+                ),
               if (available && canShare && !_cancelled)
                 FilledButton(
                   style: FilledButton.styleFrom(
@@ -300,13 +427,15 @@ class _CouponGiftDialogState extends State<CouponGiftDialog> {
                             await _create();
                             return;
                           }
+                          final isEn = Localizations.localeOf(context).languageCode == 'en';
+                          final greeting = isEn ? _activePreset.en : _activePreset.zh;
                           await showCustomerShare(
                             context,
                             title: widget.item.isPackage
                                 ? context.tr('轉贈套餐券', 'Gift a package voucher')
                                 : context.tr('轉贈優惠券', 'Gift a coupon'),
                             uri: link,
-                            message: widget.item.couponName,
+                            message: '$greeting · ${widget.item.couponName}',
                           );
                         },
                   child: Text(

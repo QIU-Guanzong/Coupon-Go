@@ -294,6 +294,16 @@ def _require_redemption_merchant(db, user):
     raise HTTPException(403, '沒有核銷權限')
 
 
+def normalize_hk_phone_digits(raw: str | None) -> str:
+    """Canonicalize HK mobile/landline digits (+852 / 00852 + 8 digits -> 8 digits)."""
+    d = ''.join(c for c in (raw or '') if c.isdigit())
+    if len(d) == 13 and d.startswith('00852') and d[5] in '23456789':
+        return d[5:]
+    if len(d) == 11 and d.startswith('852') and d[3] in '23456789':
+        return d[3:]
+    return d
+
+
 @router.get("/merchant/redemptions/lookup")
 def lookup_redemption(phone: str | None = None, code_suffix: str | None = None,
                       order_id: int | None = None,
@@ -305,7 +315,7 @@ def lookup_redemption(phone: str | None = None, code_suffix: str | None = None,
     suffix = ''.join(c for c in (code_suffix or '') if c.isdigit())
     if code_suffix and (not suffix or len(suffix) > 6):
         raise HTTPException(400, "code_suffix 須為 1–6 位數字")
-    digits = ''.join(c for c in (phone or '') if c.isdigit())
+    digits = normalize_hk_phone_digits(phone)
     if phone and not digits:
         raise HTTPException(400, "電話號碼不正確")
     query = (db.query(models.WalletItem).join(models.Coupon)
@@ -332,7 +342,7 @@ def lookup_redemption(phone: str | None = None, code_suffix: str | None = None,
     eligible: list[tuple[models.WalletItem, models.User | None, models.Coupon]] = []
     for item in candidates:
         owner, coupon = owners_by_id.get(item.user_id), item.coupon
-        if phone and (owner is None or ''.join(c for c in (owner.phone or '') if c.isdigit()) != digits):
+        if phone and (owner is None or normalize_hk_phone_digits(owner.phone) != digits):
             continue
         try:
             from .coupons import has_purchased_order

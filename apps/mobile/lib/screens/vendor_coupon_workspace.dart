@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api_client.dart';
 import '../language.dart';
@@ -57,6 +58,154 @@ String _shortDate(DateTime d, {bool time = false}) {
   return time
       ? '$date ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'
       : date;
+}
+
+int _asCouponInt(Object? raw) => switch (raw) {
+      final int v => v,
+      final num v => v.toInt(),
+      final String s => int.tryParse(s.trim()) ?? 0,
+      _ => 0,
+    };
+
+bool isUrgentCoupon(Map<String, dynamic> raw, {DateTime? nowUtc}) {
+  final status = (raw['status'] is String ? raw['status'] as String : '').trim();
+  final remaining = _asCouponInt(raw['remaining']);
+  if (status == 'sold_out') return true;
+  if (status != 'active') return false;
+  if (remaining <= 5) return true;
+  final validToHk = _hkDate(raw['valid_to']);
+  if (validToHk == null) return false;
+  final nowHk = (nowUtc ?? DateTime.now().toUtc()).add(const Duration(hours: 8));
+  final hoursLeft = validToHk.difference(nowHk).inMinutes / 60.0;
+  return hoursLeft > 0 && hoursLeft <= 72;
+}
+
+class VendorCouponDiagnostics {
+  const VendorCouponDiagnostics({
+    required this.activeCount,
+    required this.lowStockActiveCount,
+    required this.soldOutCount,
+    required this.expiring72hCount,
+    required this.pendingOrDraftCount,
+    required this.urgentCount,
+    required this.totalDownloads,
+    required this.totalRedeemed,
+    required this.redemptionRatePct,
+    required this.stalledClaimCount,
+    required this.adviceText,
+    required this.summaryReport,
+  });
+
+  final int activeCount;
+  final int lowStockActiveCount;
+  final int soldOutCount;
+  final int expiring72hCount;
+  final int pendingOrDraftCount;
+  final int urgentCount;
+  final int totalDownloads;
+  final int totalRedeemed;
+  final int? redemptionRatePct;
+  final int stalledClaimCount;
+  final String adviceText;
+  final String summaryReport;
+}
+
+VendorCouponDiagnostics? buildVendorCouponDiagnostics(
+  List<Map<String, dynamic>> rawRows, {
+  required bool english,
+  DateTime? nowUtc,
+}) {
+  if (rawRows.isEmpty) return null;
+  final nowHk = (nowUtc ?? DateTime.now().toUtc()).add(const Duration(hours: 8));
+  var activeCount = 0;
+  var lowStockActiveCount = 0;
+  var soldOutCount = 0;
+  var expiring72hCount = 0;
+  var pendingOrDraftCount = 0;
+  var urgentCount = 0;
+  var totalDownloads = 0;
+  var totalRedeemed = 0;
+  var stalledClaimCount = 0;
+
+  for (final row in rawRows) {
+    final status = (row['status'] is String ? row['status'] as String : '').trim();
+    final remaining = _asCouponInt(row['remaining']);
+    final downloads = _asCouponInt(row['downloads']);
+    final redeemed = _asCouponInt(row['used_count']);
+    totalDownloads += downloads;
+    totalRedeemed += redeemed;
+    if (isUrgentCoupon(row, nowUtc: nowUtc)) {
+      urgentCount++;
+    }
+    if (status == 'sold_out' || (status == 'active' && remaining <= 0)) {
+      soldOutCount++;
+    }
+    if (status == 'active') {
+      activeCount++;
+      if (remaining > 0 && remaining <= 5) {
+        lowStockActiveCount++;
+      }
+      final validToHk = _hkDate(row['valid_to']);
+      if (validToHk != null) {
+        final hoursLeft = validToHk.difference(nowHk).inMinutes / 60.0;
+        if (hoursLeft > 0 && hoursLeft <= 72) {
+          expiring72hCount++;
+        }
+      }
+      if (downloads >= 10 && redeemed == 0) {
+        stalledClaimCount++;
+      }
+    } else if (status == 'pending_review' || status == 'draft') {
+      pendingOrDraftCount++;
+    }
+  }
+
+  final ratePct = totalDownloads > 0
+      ? ((totalRedeemed / totalDownloads) * 100).clamp(0, 100).round()
+      : null;
+
+  final String adviceText;
+  if (soldOutCount > 0 || lowStockActiveCount > 0) {
+    final stockAlerts = soldOutCount + lowStockActiveCount;
+    adviceText = english
+        ? '$stockAlerts coupon(s) need restocking so peak diners are not turned away.'
+        : '本頁有 $stockAlerts 款券缺貨或餘額 ≤5，建議優先補貨以免錯失午晚市客流。';
+  } else if (expiring72hCount > 0) {
+    adviceText = english
+        ? '$expiring72hCount live coupon(s) expire within 72h — consider extending validity.'
+        : '本頁有 $expiring72hCount 款在架券將於 72 小時內到期，建議順延有效期延續曝光。';
+  } else if (stalledClaimCount > 0 || (ratePct != null && totalDownloads >= 10 && ratePct < 25)) {
+    adviceText = english
+        ? 'High claims with low store visits — check minimum spend or add walk-in availability.'
+        : '部分券領取高但到店核銷偏低，建議檢視最低消費門檻或開放堂食免預約。';
+  } else if (pendingOrDraftCount > 0) {
+    adviceText = english
+        ? '$pendingOrDraftCount item(s) not yet live — complete terms to boost store traffic.'
+        : '尚有 $pendingOrDraftCount 款未正式開賣，完善條款即可提升門店曝光。';
+  } else {
+    adviceText = english
+        ? 'Coupon stock and store redemption conversion look healthy across this page.'
+        : '本頁在架券庫存充足、核銷轉化穩健，可配合午晚市套餐交叉引流。';
+  }
+
+  final summaryReport = english
+      ? '[Q仔 Coupon Diagnostics] Live: $activeCount · Low/Out: ${lowStockActiveCount + soldOutCount} · Expiring <=72h: $expiring72hCount${ratePct == null ? '' : ' · Redemption: $ratePct%'}\n$adviceText'
+      : '【Q仔優惠券庫存與核銷診斷】在架 $activeCount 款 · 缺貨/低庫存 ${lowStockActiveCount + soldOutCount} 款 · 72h內到期 $expiring72hCount 款${ratePct == null ? '' : ' · 核銷率 $ratePct%'}\n建議：$adviceText';
+
+  return VendorCouponDiagnostics(
+    activeCount: activeCount,
+    lowStockActiveCount: lowStockActiveCount,
+    soldOutCount: soldOutCount,
+    expiring72hCount: expiring72hCount,
+    pendingOrDraftCount: pendingOrDraftCount,
+    urgentCount: urgentCount,
+    totalDownloads: totalDownloads,
+    totalRedeemed: totalRedeemed,
+    redemptionRatePct: ratePct,
+    stalledClaimCount: stalledClaimCount,
+    adviceText: adviceText,
+    summaryReport: summaryReport,
+  );
 }
 
 class _CouponRowData {
@@ -371,6 +520,7 @@ class _VendorCouponWorkspaceState extends State<VendorCouponWorkspace> {
   bool _loading = true;
   bool _error = false;
   bool _denied = false;
+  bool _urgentOnly = false;
   List<_CouponRowData> _coupons = [];
   final _busy = <int>{};
   final _confirming = <int>{};
@@ -400,6 +550,7 @@ class _VendorCouponWorkspaceState extends State<VendorCouponWorkspace> {
       _coupons = [];
       _loading = false;
       _denied = true;
+      _urgentOnly = false;
       _busy.clear();
       _confirming.clear();
       _verify.clear();
@@ -463,12 +614,16 @@ class _VendorCouponWorkspaceState extends State<VendorCouponWorkspace> {
       _status = status;
       _query = query;
       _page = 1;
+      _urgentOnly = false;
     });
     _load();
   }
 
   void _goPage(int page) {
-    setState(() => _page = page);
+    setState(() {
+      _page = page;
+      _urgentOnly = false;
+    });
     _load();
   }
 
@@ -675,7 +830,9 @@ class _VendorCouponWorkspaceState extends State<VendorCouponWorkspace> {
                         ),
                       ),
                     ),
-                    for (final row in _coupons)
+                    for (final row in (_urgentOnly
+                        ? _coupons.where((r) => isUrgentCoupon(r.json))
+                        : _coupons))
                       _CouponCard(
                         key: ValueKey('managed-coupon-${row.coupon.id}'),
                         row: row,
@@ -708,6 +865,153 @@ class _VendorCouponWorkspaceState extends State<VendorCouponWorkspace> {
                               tooltip: t('下一頁', 'Next page'),
                             ),
                           ]),
+                    if (_coupons.isNotEmpty)
+                      Builder(builder: (context) {
+                        final en = context.tr('zh', 'en') == 'en';
+                        final diag = buildVendorCouponDiagnostics(
+                          _coupons.map((r) => r.json).toList(),
+                          english: en,
+                        );
+                        if (diag == null) return const SizedBox.shrink();
+                        return Container(
+                          key: const ValueKey('vendor-coupons-ai-advisor'),
+                          margin: const EdgeInsets.only(top: CgTheme.space12),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFAF7F2),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFC8922A)
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.insights_rounded,
+                                      size: 16, color: Color(0xFF8A5300)),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      t('Q仔優惠券庫存與核銷診斷',
+                                          'Q仔 Coupon Stock & Redemption Advisor'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF5C3D0E),
+                                      ),
+                                    ),
+                                  ),
+                                  if (diag.urgentCount > 0 || _urgentOnly) ...[
+                                    InkWell(
+                                      key: const ValueKey(
+                                          'vendor-coupons-urgent-filter'),
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () => setState(
+                                          () => _urgentOnly = !_urgentOnly),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: _urgentOnly
+                                              ? const Color(0xFFC82832)
+                                              : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: _urgentOnly
+                                                ? const Color(0xFFC82832)
+                                                : const Color(0xFFD9BC7E),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          t('急需處理 (${diag.urgentCount})',
+                                              'Urgent (${diag.urgentCount})'),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: _urgentOnly
+                                                ? Colors.white
+                                                : const Color(0xFF8A5300),
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  InkWell(
+                                    key: const ValueKey(
+                                        'vendor-coupons-copy-advice'),
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () {
+                                      Clipboard.setData(ClipboardData(
+                                          text: diag.summaryReport));
+                                      showCgToast(
+                                        context,
+                                        t('已複製優惠券診斷建議',
+                                            'Coupon diagnostics copied'),
+                                      );
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                            color: const Color(0xFFD9BC7E)),
+                                      ),
+                                      child: Text(
+                                        t('複製診斷', 'Copy'),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF704200),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                '${[
+                                  t('在架 ${diag.activeCount}',
+                                      'Live ${diag.activeCount}'),
+                                  if (diag.lowStockActiveCount +
+                                          diag.soldOutCount >
+                                      0)
+                                    t('缺貨/低庫存 ${diag.lowStockActiveCount + diag.soldOutCount}',
+                                        'Low/Out ${diag.lowStockActiveCount + diag.soldOutCount}'),
+                                  if (diag.expiring72hCount > 0)
+                                    t('72h到期 ${diag.expiring72hCount}',
+                                        '<=72h ${diag.expiring72hCount}'),
+                                  if (diag.redemptionRatePct != null)
+                                    t('核銷率 ${diag.redemptionRatePct}%',
+                                        'Conv ${diag.redemptionRatePct}%'),
+                                ].join(' · ')} — ${diag.adviceText}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.32,
+                                  color: Color(0xFF5C3D0E),
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                   ],
                 ],
               ],

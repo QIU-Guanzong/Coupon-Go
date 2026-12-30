@@ -109,3 +109,69 @@ class MerchantUsageData {
     return '${lines.join('\r\n')}\r\n';
   }
 }
+
+/// Computes zero-HTTP conversion funnel & top-branch advisor metrics strictly
+/// from [MerchantUsageData] (never reading raw JSON or duplicating row strings).
+({
+  double conversionPct,
+  String topShopName,
+  int topShopRedemptions,
+  int zeroRedemptionShops,
+  String headline,
+  String copySlip,
+}) buildMerchantUsageFunnelSummary(
+  MerchantUsageData data, {
+  required int days,
+  required bool english,
+}) {
+  final claims = data.totals.claims;
+  final redemptions = data.totals.redemptions;
+  final conversionPct = claims > 0
+      ? (redemptions / claims * 100.0)
+      : (redemptions > 0 ? 100.0 : 0.0);
+
+  var topShopName = '';
+  var topShopRedemptions = -1;
+  var zeroRedemptionShops = 0;
+
+  for (final shop in data.shops) {
+    if (shop.counts.claims > 0 && shop.counts.redemptions == 0) {
+      zeroRedemptionShops++;
+    }
+    if (shop.counts.redemptions > topShopRedemptions) {
+      topShopRedemptions = shop.counts.redemptions;
+      topShopName = shop.name;
+    }
+  }
+  if (topShopRedemptions < 0) topShopRedemptions = 0;
+
+  final pctLabel = conversionPct.toStringAsFixed(1);
+  final headline = english
+      ? '${days}d conversion $pctLabel% · Top: $topShopName ($topShopRedemptions)'
+      : '近 $days 日核銷轉化率 $pctLabel% · 最佳門店：$topShopName（$topShopRedemptions 單）';
+
+  final copySlip = english
+      ? [
+          '[Coupon!Go Ops · ${days}d Usage Summary]',
+          'Period: ${data.from} to ${data.to} (UTC)',
+          'Claimed: $claims | Redeemed: $redemptions | Conversion: $pctLabel%',
+          'Top branch: $topShopName ($topShopRedemptions redeemed)',
+          'Branches with claims but 0 redemptions: $zeroRedemptionShops',
+        ].join('\n')
+      : [
+          '【Coupon!Go 近 $days 日門店使用摘要】',
+          '統計週期：${data.from} 至 ${data.to} (UTC)',
+          '已領總計：$claims｜已核總計：$redemptions｜轉化率：$pctLabel%',
+          '表現最佳：$topShopName（$topShopRedemptions 單）',
+          '有領未核門店：$zeroRedemptionShops 間',
+        ].join('\n');
+
+  return (
+    conversionPct: conversionPct,
+    topShopName: topShopName,
+    topShopRedemptions: topShopRedemptions,
+    zeroRedemptionShops: zeroRedemptionShops,
+    headline: headline,
+    copySlip: copySlip,
+  );
+}

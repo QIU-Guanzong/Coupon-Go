@@ -15,6 +15,7 @@ import 'guest_auth.dart' show guestLoginPrompt;
 export 'discovery.dart' show DiscoveryScreen;
 import '../models.dart';
 import '../offer_decision.dart';
+import '../qbot_offers.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../widgets/shop_discovery_card.dart';
@@ -2795,6 +2796,10 @@ class _SearchScreenState extends State<SearchScreen> {
         final coupon = Coupon.fromJson(data['coupon']);
         api.rememberSearch(keyword);
         widget.onOpenCoupon(coupon);
+      } else if (row['kind'] == 'package') {
+        if (!isCurrent()) return;
+        api.rememberSearch(keyword);
+        await Navigator.of(context).pushNamed('/package-details', arguments: id);
       } else if (row['kind'] == 'branch' || row['has_branch'] == 1) {
         if (!isCurrent()) return;
         api.rememberSearch(keyword);
@@ -3287,15 +3292,29 @@ class _SearchScreenState extends State<SearchScreen> {
                               ),
                               const SizedBox(height: 14),
                               OutlinedButton.icon(
+                                key: const ValueKey('search-empty-ask-qbot-btn'),
                                 style: OutlinedButton.styleFrom(
                                   minimumSize: const Size(150, 42),
                                   shape: const StadiumBorder(),
                                 ),
-                                onPressed: () =>
-                                    Navigator.of(context).pushNamed('/qbot'),
-                                icon: const Icon(Icons.auto_awesome_outlined,
+                                onPressed: () {
+                                  HapticFeedback.selectionClick();
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  Navigator.of(context).pushNamed(
+                                    '/qbot',
+                                    arguments: {
+                                      'prompt': t(
+                                        '$_query 有咩精選優惠？',
+                                        'Any deals for $_query?',
+                                      ),
+                                      'local': true,
+                                      'contextLabel': _query,
+                                    },
+                                  );
+                                },
+                                icon: const Icon(Icons.smart_toy_outlined,
                                     size: 17),
-                                label: Text(t('問 Q 仔幫手搵', 'Ask QBot')),
+                                label: Text(t('問 Q仔搵「$_query」替代優惠', 'Ask Q仔 for "$_query"')),
                               ),
                             ],
                           ),
@@ -3305,6 +3324,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     String rowKind(Map row) {
                       final k = row['kind'];
                       if (k == 'coupon') return 'coupon';
+                      if (k == 'package') return 'package';
                       if (k == 'branch' || row['has_branch'] == 1) {
                         return 'branch';
                       }
@@ -3312,11 +3332,15 @@ class _SearchScreenState extends State<SearchScreen> {
                     }
                     final couponCount =
                         rows.where((r) => rowKind(r as Map) == 'coupon').length;
+                    final packageCount =
+                        rows.where((r) => rowKind(r as Map) == 'package').length;
                     final branchCount =
                         rows.where((r) => rowKind(r as Map) == 'branch').length;
-                    final shopCount = rows.length - couponCount - branchCount;
+                    final shopCount =
+                        rows.length - couponCount - packageCount - branchCount;
                     final activeKind = switch (_resultKind) {
                       'coupon' when couponCount > 0 => 'coupon',
+                      'package' when packageCount > 0 => 'package',
                       'shop' when shopCount > 0 => 'shop',
                       'branch' when branchCount > 0 => 'branch',
                       _ => 'all',
@@ -3345,6 +3369,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                   ('all', t('全部 (${rows.length})', 'All (${rows.length})')),
                                   if (couponCount > 0)
                                     ('coupon', t('優惠券 ($couponCount)', 'Coupons ($couponCount)')),
+                                  if (packageCount > 0)
+                                    ('package', t('套餐 ($packageCount)', 'Packages ($packageCount)')),
                                   if (shopCount > 0)
                                     ('shop', t('商戶 ($shopCount)', 'Stores ($shopCount)')),
                                   if (branchCount > 0)
@@ -3406,28 +3432,37 @@ class _SearchScreenState extends State<SearchScreen> {
                               final row = visibleRows[idx];
                               final kind = row['kind'];
                               final isCoupon = kind == 'coupon';
+                              final isPackage = kind == 'package';
                               final isBranch =
                                   kind == 'branch' || row['has_branch'] == 1;
                               final icon = isCoupon
                                   ? Icons.confirmation_number_outlined
-                                  : isBranch
-                                      ? Icons.place_outlined
-                                      : Icons.storefront_outlined;
+                                  : isPackage
+                                      ? Icons.restaurant_menu_rounded
+                                      : isBranch
+                                          ? Icons.place_outlined
+                                          : Icons.storefront_outlined;
                               final badgeLabel = isCoupon
                                   ? t('優惠券', 'Coupon')
-                                  : isBranch
-                                      ? t('分店', 'Branch')
-                                      : t('商戶', 'Shop');
+                                  : isPackage
+                                      ? t('套餐', 'Package')
+                                      : isBranch
+                                          ? t('分店', 'Branch')
+                                          : t('商戶', 'Shop');
                               final badgeBg = isCoupon
                                   ? const Color(0xFFFFF0EE)
-                                  : isBranch
-                                      ? const Color(0xFFFFF7E6)
-                                      : const Color(0xFFF3F5F8);
+                                  : isPackage
+                                      ? const Color(0xFFFFF4DC)
+                                      : isBranch
+                                          ? const Color(0xFFFFF7E6)
+                                          : const Color(0xFFF3F5F8);
                               final badgeFg = isCoupon
                                   ? CgColors.primary
-                                  : isBranch
-                                      ? const Color(0xFF9A5B00)
-                                      : CgColors.textSecondary;
+                                  : isPackage
+                                      ? const Color(0xFF8C5300)
+                                      : isBranch
+                                          ? const Color(0xFF9A5B00)
+                                          : CgColors.textSecondary;
                               final subtitle = [
                                 if ((row['subtitle'] ?? '').toString().isNotEmpty) row['subtitle'],
                                 if (isCoupon) ...[if (OfferDecision.fromJson(row).priceLabel(t) case final price?) price],
@@ -4122,6 +4157,34 @@ class _CouponDetailScreenState extends State<CouponDetailScreen> {
       appBar: AppBar(
         title: Text(context.tr('優惠券詳情', 'Coupon details')),
         actions: [
+          if (!widget.readOnly && c.id > 0)
+            IconButton(
+              key: const ValueKey('coupon-ask-qbot-btn'),
+              tooltip: context.tr('問 Q仔同類優惠', 'Ask Q仔 for similar deals'),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+              onPressed: () {
+                final english = LanguageScope.of(context).english;
+                final prompt = buildCouponDetailQBotPrompt(
+                  couponName: c.name,
+                  areaName: _shop?.areaName ?? c.areaName,
+                  categoryName: _shop?.categoryName ?? '',
+                  address: _shop?.address ?? '',
+                  isLimitedTime: c.name.contains('限時') ||
+                      (c.daysLeft >= 0 && c.daysLeft <= 2),
+                  english: english,
+                );
+                Navigator.of(context).pushNamed(
+                  '/qbot',
+                  arguments: {
+                    'prompt': prompt,
+                    'local': true,
+                    'contextLabel': c.shopName.isNotEmpty
+                        ? '${c.shopName} · ${c.name}'
+                        : c.name,
+                  },
+                );
+              },
+            ),
           if (customerShareUri('coupon', '${c.id}') != null)
             IconButton(
               onPressed: _checkingShare ? null : _shareCoupon,
@@ -5208,6 +5271,42 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
       appBar: AppBar(
         title: Text(initialShop.name),
         actions: [
+          if (!widget.isSharedLink && initialShop.id > 0)
+            IconButton(
+              key: const ValueKey('shop-ask-qbot-btn'),
+              tooltip: context.tr('問 Q仔同區推介', 'Ask Q仔 for nearby deals'),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+              onPressed: () {
+                final english = LanguageScope.of(context).english;
+                final normArea = normalizeHkAreaForQBot(
+                  initialShop.areaName,
+                  address: initialShop.address,
+                  english: english,
+                );
+                final hasCoords = initialShop.latitude != null &&
+                    initialShop.longitude != null;
+                final prompt = normArea.isNotEmpty
+                    ? (english
+                        ? 'Offers in $normArea?'
+                        : '$normArea有咩精選優惠？')
+                    : hasCoords
+                        ? context.tr('附近有咩精選優惠？', 'What offers are nearby?')
+                        : context.tr('比較2人套餐', 'Compare packages for 2');
+                Navigator.of(context).pushNamed(
+                  '/qbot',
+                  arguments: {
+                    'prompt': prompt,
+                    'local': true,
+                    'contextLabel': initialShop.name,
+                    if (normArea.isEmpty && hasCoords)
+                      'position': {
+                        'lat': initialShop.latitude!,
+                        'lng': initialShop.longitude!,
+                      },
+                  },
+                );
+              },
+            ),
           IconButton(
             key: const ValueKey('shop-share-btn'),
             tooltip: context.tr('分享商舖', 'Share shop'),
@@ -6134,6 +6233,35 @@ class _CategoryScreenState extends State<CategoryScreen> {
             t(name, titleEn),
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
+          actions: [
+            IconButton(
+              key: const ValueKey('category-ask-qbot-btn'),
+              tooltip: t('問 Q仔同類優惠', 'Ask Q仔 for similar deals'),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+              onPressed: () {
+                final english = LanguageScope.of(context).english;
+                final firstShop = _shops.isNotEmpty ? _shops.first : null;
+                final pos = lastDiscoveryPosition;
+                final prompt = buildCategoryQBotPrompt(
+                  name,
+                  titleEn,
+                  sampleArea: firstShop?.areaName ?? '',
+                  sampleAddress: firstShop?.address ?? '',
+                  english: english,
+                );
+                Navigator.of(context).pushNamed(
+                  '/qbot',
+                  arguments: {
+                    'prompt': prompt,
+                    'local': true,
+                    'contextLabel': t(name, titleEn),
+                    if (firstShop == null && pos != null)
+                      'position': {'lat': pos.lat, 'lng': pos.lng},
+                  },
+                );
+              },
+            ),
+          ],
           bottom: TabBar(
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
@@ -6319,6 +6447,27 @@ class _LimitedTimeScreenState extends State<LimitedTimeScreen> {
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('limited-ask-qbot-btn'),
+            tooltip: context.tr('問 Q仔限時優惠', 'Ask Q仔 about flash deals'),
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+            onPressed: () {
+              final english = LanguageScope.of(context).english;
+              Navigator.of(context).pushNamed(
+                '/qbot',
+                arguments: {
+                  'prompt': buildLimitedTimeQBotPrompt(
+                    _waveTab,
+                    english: english,
+                  ),
+                  'local': true,
+                  'contextLabel': context.tr('限時秒殺', 'Flash deals'),
+                },
+              );
+            },
+          ),
+        ],
       ),
       body: Center(
         child: ConstrainedBox(

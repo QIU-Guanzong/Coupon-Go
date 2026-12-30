@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,6 +19,170 @@ import 'vendor_coupon_workspace.dart'
         MerchantOfferMetrics,
         MerchantOfferSearch,
         couponListingStatuses;
+
+class VendorPackageDiagnostics {
+  const VendorPackageDiagnostics({
+    required this.totalCount,
+    required this.activeCount,
+    required this.lowStockActiveCount,
+    required this.soldOutCount,
+    required this.draftCount,
+    required this.avgDiscountPct,
+    required this.hasLowAvgDiscount,
+    required this.bestSellerName,
+    required this.bestSellerSoldCount,
+    required this.recommendations,
+  });
+
+  final int totalCount;
+  final int activeCount;
+  final int lowStockActiveCount;
+  final int soldOutCount;
+  final int draftCount;
+  final double? avgDiscountPct;
+  final bool hasLowAvgDiscount;
+  final String? bestSellerName;
+  final int bestSellerSoldCount;
+  final List<String> recommendations;
+
+  int get restockAlertCount => lowStockActiveCount + soldOutCount;
+
+  String toCopyableSummary({required bool english}) {
+    final buf = StringBuffer()
+      ..writeln(english
+          ? 'Q仔 Package Stock & Conversion Check'
+          : 'Q仔套餐庫存與轉化診斷')
+      ..writeln(english
+          ? 'Live: $activeCount · Low stock: $lowStockActiveCount · Sold out: $soldOutCount · Unsubmitted: $draftCount'
+          : '在售 $activeCount 款 · 低庫存 $lowStockActiveCount 款 · 缺貨 $soldOutCount 款 · 未送審 $draftCount 款');
+    if (avgDiscountPct != null) {
+      buf.writeln(english
+          ? 'Avg discount: ${avgDiscountPct!.toStringAsFixed(0)}%'
+          : '平均折扣力度：${avgDiscountPct!.toStringAsFixed(0)}%');
+    }
+    if (bestSellerName != null) {
+      buf.writeln(english
+          ? 'Top seller: "$bestSellerName" ($bestSellerSoldCount sold)'
+          : '熱賣領跑：「$bestSellerName」（已售 $bestSellerSoldCount 份）');
+    }
+    for (final rec in recommendations) {
+      buf.writeln('• $rec');
+    }
+    return buf.toString().trimRight();
+  }
+}
+
+double? _asPkgDouble(Object? raw) {
+  if (raw is num) {
+    final d = raw.toDouble();
+    return d.isFinite ? d : null;
+  }
+  if (raw is String) {
+    final cleaned = raw.trim().replaceAll(',', '');
+    if (cleaned.isEmpty) return null;
+    final d = double.tryParse(cleaned);
+    return (d != null && d.isFinite) ? d : null;
+  }
+  return null;
+}
+
+bool isVendorPackageLowStockOrSoldOut(Map<String, dynamic> pkg) {
+  final status = '${pkg['status'] ?? ''}'.trim().toLowerCase();
+  final stockLeft = _asPkgDouble(pkg['stock_left']) ?? 0;
+  if (status == 'sold_out') return true;
+  if (status == 'active' && stockLeft <= 3) return true;
+  return false;
+}
+
+VendorPackageDiagnostics? buildVendorPackageDiagnostics(
+  List<Map<String, dynamic>> packages, {
+  required bool english,
+}) {
+  if (packages.isEmpty) return null;
+  int activeCount = 0, lowStockCount = 0, soldOutCount = 0, draftCount = 0, nonAnytime = 0;
+  double discSum = 0;
+  int discCount = 0;
+  String? bestName;
+  int bestSold = -1;
+  int bestId = 1 << 30;
+
+  for (final pkg in packages) {
+    final status = '${pkg['status'] ?? ''}'.trim().toLowerCase();
+    final stockLeft = _asPkgDouble(pkg['stock_left']) ?? 0;
+    if (status == 'draft') draftCount++;
+    if (status == 'sold_out' || (status == 'active' && stockLeft <= 0)) {
+      soldOutCount++;
+    }
+    if (status == 'active') {
+      activeCount++;
+      if (stockLeft > 0 && stockLeft <= 3) lowStockCount++;
+      final policy = '${pkg['refund_policy'] ?? ''}'.trim().toLowerCase();
+      if (policy != 'anytime') nonAnytime++;
+      final orig = _asPkgDouble(pkg['original_price']);
+      final sale = _asPkgDouble(pkg['package_price']);
+      if (orig != null && orig > 0 && sale != null && sale >= 0) {
+        discSum += (((orig - sale) / orig) * 100.0).clamp(0.0, 100.0);
+        discCount++;
+      }
+      final explicitSold = _asPkgDouble(pkg['sold_count']);
+      final totalStock = _asPkgDouble(pkg['stock_total']) ?? 0;
+      final sold = explicitSold != null && explicitSold >= 0
+          ? explicitSold.round()
+          : math.max(0, (totalStock - stockLeft).round());
+      final id = (_asPkgDouble(pkg['id']) ?? 0).round();
+      final rawName = '${pkg['name'] ?? ''}'.trim();
+      final title = rawName.isNotEmpty ? rawName : (english ? 'Package' : '套餐');
+      if (sold > bestSold || (sold == bestSold && id < bestId)) {
+        bestSold = sold;
+        bestId = id;
+        bestName = title;
+      }
+    }
+  }
+
+  final avgDisc = discCount > 0 ? discSum / discCount : null;
+  final lowDisc = avgDisc != null && avgDisc < 15.0;
+  final recs = <String>[];
+  if (soldOutCount > 0 || lowStockCount > 0) {
+    final urgent = soldOutCount + lowStockCount;
+    recs.add(english
+        ? 'Restock $urgent low-stock / sold-out package(s) before dinner peak to prevent lost orders.'
+        : '晚市高峰前建議先補貨 $urgent 款缺貨或低庫存套餐，避免流失即買客源。');
+  }
+  if (recs.length < 2 && draftCount > 0) {
+    recs.add(english
+        ? 'Submit $draftCount unsubmitted package(s) for approval to unlock Q仔 recommendations.'
+        : '尚有 $draftCount 款未送審套餐，提交審核上架後即可接入 Q仔同區比價推薦。');
+  }
+  if (recs.length < 2 && lowDisc) {
+    recs.add(english
+        ? 'Avg discount is ${avgDisc.toStringAsFixed(0)}% (<15%); >=20% savings rank higher in Q仔 comparisons.'
+        : '目前平均折扣為 ${avgDisc.toStringAsFixed(0)}%（低於 15%），提升至 20% 以上更易獲 Q仔優先推薦。');
+  }
+  if (recs.length < 2 && activeCount > 0 && nonAnytime == activeCount) {
+    recs.add(english
+        ? 'Enabling Anytime Refund on at least 1 flagship set lifts diner checkout confidence.'
+        : '建議為至少 1 款主打套餐開啟「未使用隨時退」，顯著提升新客下單轉化率。');
+  }
+  if (recs.isEmpty) {
+    recs.add(english
+        ? 'Inventory and discount structure look healthy across active packages.'
+        : '目前在售套餐庫存與折扣結構健康，可持續觀察晚市核銷表現。');
+  }
+
+  return VendorPackageDiagnostics(
+    totalCount: packages.length,
+    activeCount: activeCount,
+    lowStockActiveCount: lowStockCount,
+    soldOutCount: soldOutCount,
+    draftCount: draftCount,
+    avgDiscountPct: avgDisc,
+    hasLowAvgDiscount: lowDisc,
+    bestSellerName: bestSold > 0 ? bestName : null,
+    bestSellerSoldCount: math.max(0, bestSold),
+    recommendations: recs.take(2).toList(growable: false),
+  );
+}
 
 /// Merchant package workspace. Server status is always the source of truth.
 class VendorPackagesScreen extends StatefulWidget {
@@ -40,6 +206,7 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
   String _query = '';
   String _statusFilter = '';
   int? _shopFilter;
+  bool _onlyLowStock = false;
 
   bool get _current => mounted && widget.api.sessionRevision == _session;
 
@@ -187,6 +354,7 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
     final query = _query.trim().toLowerCase();
     return _packages.where((item) {
       return (widget.packageId == null || item['id'] == widget.packageId) &&
+          (!_onlyLowStock || isVendorPackageLowStockOrSoldOut(item)) &&
           (_statusFilter.isEmpty || item['status'] == _statusFilter) &&
           (_shopFilter == null || item['shop_id'] == _shopFilter) &&
           (query.isEmpty ||
@@ -201,6 +369,7 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
       _query = '';
       _statusFilter = '';
       _shopFilter = null;
+      _onlyLowStock = false;
     });
   }
 
@@ -307,6 +476,167 @@ class _VendorPackagesScreenState extends State<VendorPackagesScreen> {
                             child: Text(t('清除篩選', 'Clear filters'))),
                       ),
                     for (final item in rows) _packageTile(item),
+                    if (buildVendorPackageDiagnostics(
+                      _packages,
+                      english: Localizations.localeOf(context).languageCode == 'en',
+                    ) case final diag?) ...[
+                      Container(
+                        key: const ValueKey('vendor-packages-ai-advisor'),
+                        margin: const EdgeInsets.only(top: CgTheme.space12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFAF7F2),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color(0xFFC8922A).withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.inventory_2_outlined, size: 18, color: Color(0xFF9A640A)),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    t('Q仔套餐庫存與轉化診斷', 'Q仔 Stock & Conversion Check'),
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: CgColors.vendorInk,
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  key: const ValueKey('vendor-packages-copy-advice'),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () async {
+                                    final isEn = Localizations.localeOf(context).languageCode == 'en';
+                                    await Clipboard.setData(
+                                      ClipboardData(text: diag.toCopyableSummary(english: isEn)),
+                                    );
+                                    if (!context.mounted) return;
+                                    showCgToast(
+                                      context,
+                                      t('已複製套餐經營診斷建議', 'Package diagnostics copied'),
+                                    );
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.copy_rounded, size: 13, color: CgColors.textSecondary),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          t('複製', 'Copy'),
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: CgColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                Text(
+                                  t(
+                                    '在售 ${diag.activeCount} 款 · 低庫存 ${diag.lowStockActiveCount} 款 · 缺貨 ${diag.soldOutCount} 款',
+                                    'Live ${diag.activeCount} · Low ${diag.lowStockActiveCount} · Sold out ${diag.soldOutCount}',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: CgColors.textSecondary,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                if (diag.avgDiscountPct != null)
+                                  Text(
+                                    t(
+                                      '· 平均慳 ${diag.avgDiscountPct!.toStringAsFixed(0)}%',
+                                      '· Avg ${diag.avgDiscountPct!.toStringAsFixed(0)}% off',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: diag.hasLowAvgDiscount
+                                          ? const Color(0xFF9A640A)
+                                          : const Color(0xFF1F6E4A),
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (diag.bestSellerName != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                t(
+                                  '熱賣領跑：「${diag.bestSellerName}」（已售 ${diag.bestSellerSoldCount} 份）',
+                                  'Top seller: "${diag.bestSellerName}" (${diag.bestSellerSoldCount} sold)',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1F6E4A),
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 6),
+                            for (final rec in diag.recommendations)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Text(
+                                  '• $rec',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: CgColors.vendorInk,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
+                            if (diag.restockAlertCount > 0 || _onlyLowStock) ...[
+                              const SizedBox(height: 6),
+                              InkWell(
+                                key: const ValueKey('vendor-packages-lowstock-filter'),
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => setState(() => _onlyLowStock = !_onlyLowStock),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: _onlyLowStock ? CgColors.primary : const Color(0xFFFFECEA),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: CgColors.primary.withValues(alpha: 0.45)),
+                                  ),
+                                  child: Text(
+                                    _onlyLowStock
+                                        ? t('已篩選缺貨／低庫存 (${diag.restockAlertCount}) ✕', 'Low / sold out (${diag.restockAlertCount}) ✕')
+                                        : t('只看缺貨／低庫存 (${diag.restockAlertCount})', 'Filter low / sold out (${diag.restockAlertCount})'),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: _onlyLowStock ? Colors.white : CgColors.primary,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ],
               ],

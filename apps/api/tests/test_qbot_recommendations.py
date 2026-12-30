@@ -393,3 +393,682 @@ def test_qbot_cantonese_hotpot_and_budget_dining_filters_non_dining(offers):
     assert tst["places"] and tst_cats == {"飲食"}
     assert tst["offers"] and any(o["id"] == 402 for o in tst["offers"])
     assert len(tst.get("follow_ups", [])) >= 2
+
+
+def test_v34_meal_slot_promotion_gift_guide_bargain_discovery_and_rich_offer_badges(offers):
+    from app.models_bargain import BargainCampaign
+
+    now = datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc).replace(tzinfo=None)
+    offers.add_all([
+        Package(
+            id=501,
+            shop_id=1,
+            name="商務午市和牛定食",
+            original_price=240,
+            package_price=148,
+            person_count=2,
+            stock_left=3,
+            refund_policy="anytime",
+            usage_rules='{"need_booking": false}',
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=502,
+            shop_id=1,
+            name="晚市限定龍蝦二人盛宴",
+            original_price=360,
+            package_price=118,
+            person_count=2,
+            stock_left=4,
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        ),
+        BargainCampaign(
+            id=601,
+            shop_id=1,
+            name="港式奶茶雙人砍價套票",
+            original_price=120,
+            floor_price=39,
+            stock_total=10,
+            stock_left=4,
+            status="active",
+            expires_at=now + timedelta(days=3),
+        ),
+    ])
+    offers.commit()
+
+    # 1) Slot-only Mixer query routes deterministically without a district, promotes lunch deal, excludes dinner-only deal, and carries rich decision metadata
+    lunch_reply = ask(offers, "午市 有咩精選優惠？", shopping_context={"slot": "午市", "package": True})
+    assert lunch_reply["shopping_context"]["slot"] == "lunch"
+    assert "時段：午市" in lunch_reply["answer"]
+    lunch_ids = [o["id"] for o in lunch_reply["offers"]]
+    assert lunch_ids[0] == 501
+    assert 502 not in lunch_ids
+    top_card = lunch_reply["offers"][0]
+    assert top_card["original_hkd"] == "240.00"
+    assert top_card["saving_pct"] == "38.3"
+    assert top_card["need_booking"] is False
+    assert top_card["refund_policy"] == "anytime"
+    assert top_card["stock_left"] == 3
+
+    # 2) Gifting & Apple Wallet zero-latency Cantonese/English skill
+    gift_zh = ask(offers, "套餐點樣轉贈俾朋友？")
+    assert "轉贈好友" in gift_zh["answer"]
+    assert "24 小時" in gift_zh["answer"]
+    assert ".pkpass" in gift_zh["answer"]
+    assert gift_zh["offers"] == [] and len(gift_zh["follow_ups"]) >= 2
+
+    gift_en = ask(offers, "How do I gift a package voucher?", language="en")
+    assert "Gift to Friend" in gift_en["answer"]
+    assert "24-hour" in gift_en["answer"]
+
+    # 3) Active bargain catalogue discovery returns typed bargain cards with floor price & saving %
+    bargains = ask(offers, "有咩砍價優惠？")
+    assert bargains["offers"]
+    b_card = next(o for o in bargains["offers"] if o["id"] == 601)
+    assert b_card["type"] == "bargain"
+    assert b_card["price_hkd"] == "39.00"
+    assert b_card["original_hkd"] == "120.00"
+    assert b_card["saving_pct"] == "67.5"
+    assert b_card["stock_left"] == 4
+
+
+def test_v35_v39_landmarks_odd_party_relax_refundable_and_stamp_mall_skills(offers):
+    from app.models_engagement import MallItem, StampCampaign
+    from app.qbot_places import named_place
+
+    # Round 1: HK 35+ Landmark & MTR Mall Geo-Mapping
+    assert named_place("時代廣場有咩下午茶")[0] == "銅鑼灣"
+    assert named_place("海港城晚餐")[0] == "尖沙咀"
+    assert named_place("朗豪坊打邊爐")[0] == "旺角"
+    assert named_place("IFC 商務午市")[0] == "中環"
+    assert named_place("又一城二人餐")[0] == "九龍塘"
+    assert named_place("APM 餐廳")[0] == "觀塘"
+    assert named_place("太古城有咩食")[0] == "太古"
+
+    now = datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc).replace(tzinfo=None)
+    offers.add_all([
+        Package(
+            id=701,
+            shop_id=1,
+            name="隨時退安心雙人餐",
+            original_price=260,
+            package_price=158,
+            person_count=2,
+            stock_left=5,
+            refund_policy="anytime",
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=702,
+            shop_id=1,
+            name="特價不退雙人餐",
+            original_price=260,
+            package_price=108,
+            person_count=2,
+            stock_left=5,
+            refund_policy="non_refundable",
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        ),
+        StampCampaign(
+            id=801,
+            shop_id=1,
+            title="旺角茶記集印卡",
+            rule_text="每次消費滿 HK$50 獲 1 枚印花",
+            target_stamps=5,
+            reward_title="免費港式奶茶券",
+            valid_to=now + timedelta(days=14),
+            status="active",
+        ),
+        MallItem(
+            id=901,
+            title="絲襪奶茶電子禮券",
+            title_en="Milk Tea e-Voucher",
+            points_cost=80,
+            stock_total=50,
+            stock_left=12,
+            is_featured=True,
+            status="active",
+        ),
+    ])
+    offers.commit()
+
+    # Round 1: Refundable filter keeps only anytime-refundable deals
+    ref_only = ask(offers, "比較旺角2人隨時退套餐")
+    ref_ids = [o["id"] for o in ref_only["offers"]]
+    assert 701 in ref_ids and 702 not in ref_ids
+    assert ref_only["shopping_context"]["refundable"] is True
+
+    # Round 1: Odd party-size (3 diners) exposes relax_one='people' instead of a dead end
+    odd_party = ask(offers, "比較旺角3人套餐")
+    assert odd_party["offers"] == []
+    assert odd_party["relax_one"] == "people"
+    assert "3 人" in odd_party["answer"]
+
+    # Round 2: Live Stamp Card & Q Point Mall discovery skills + action_route
+    stamps = ask(offers, "有咩印花卡活動？")
+    assert "旺角茶記集印卡" in stamps["answer"]
+    assert "免費港式奶茶券" in stamps["answer"]
+    assert stamps["action_route"] == "/stamps"
+
+    mall = ask(offers, "Q Point 商城有咩換？")
+    assert "絲襪奶茶電子禮券" in mall["answer"]
+    assert "80 分" in mall["answer"]
+    assert mall["action_route"] == "/points-mall"
+
+
+def test_v40_v44_walk_in_reset_wallet_cashback_concierge_and_unified_search_v2(offers, monkeypatch):
+    from app import config, models_cashback
+    from app.models_packages import Order
+    from app.routers import search as search_router
+
+    now = datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc).replace(tzinfo=None)
+
+    # 1) Round 6 (V40): walk_in bidirectional turn-on ('唔使book') & natural-language reset ('可預約')
+    offers.add_all([
+        Package(
+            id=1001,
+            shop_id=1,
+            name="免訂座即食雙人鍋",
+            original_price=280,
+            package_price=188,
+            person_count=2,
+            stock_left=5,
+            usage_rules='{"need_booking": false}',
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=1002,
+            shop_id=1,
+            name="私房預約極上雙人鍋",
+            original_price=280,
+            package_price=138,
+            person_count=2,
+            stock_left=5,
+            usage_rules='{"need_booking": true}',
+            valid_from=now - timedelta(days=1),
+            valid_to=now + timedelta(days=5),
+        ),
+    ])
+    offers.commit()
+
+    walk_in_reply = ask(offers, "比較旺角2人套餐，唔使book")
+    assert walk_in_reply["shopping_context"]["walk_in"] is True
+    assert "免預約" in walk_in_reply["answer"]
+    wi_ids = [o["id"] for o in walk_in_reply["offers"]]
+    assert 1001 in wi_ids and 1002 not in wi_ids
+
+    booking_ok = ask(offers, "可預約", shopping_context=walk_in_reply["shopping_context"])
+    assert booking_ok["shopping_context"]["walk_in"] is False
+    assert 1002 in [o["id"] for o in booking_ok["offers"]]
+
+    # 2) Round 6 (V40): Personal AI Wallet & Expiry Concierge (guest vs authenticated + <72h alert)
+    assert qbot.local_request(qbot.Question(message="店員話兌換碼過期，張券仲用得嗎？")) == "voucher_expiry"
+    assert qbot.local_request(qbot.Question(message="我有幾多積分？")) is None
+
+    guest_wallet_q = qbot.Question(message="我有咩券快到期？")
+    assert qbot.local_request(guest_wallet_q) == "wallet_concierge"
+    guest_wallet_res = qbot.local_answer(offers, guest_wallet_q, "wallet_concierge", preview=False, user=None)
+    assert guest_wallet_res["action_route"] == "/login"
+
+    diner = models.User(id=99, email="diner99@example.test", password_hash="inert")
+    pkg_cpn = models.Coupon(
+        id=1101,
+        shop_id=1,
+        vendor_id=1,
+        coupon_name="雙人火鍋套餐券",
+        kind="package",
+        package_id=1001,
+        valid_from=now - timedelta(days=2),
+        valid_to=now + timedelta(days=10),
+        remaining=1,
+        status="active",
+        sale_price=Decimal("188.00"),
+    )
+    urgent_cpn = models.Coupon(
+        id=1102,
+        shop_id=1,
+        vendor_id=1,
+        coupon_name="限時凍檸茶免費券",
+        kind="discount",
+        valid_from=now - timedelta(days=1),
+        valid_to=now + timedelta(hours=18),
+        remaining=5,
+        status="active",
+        sale_price=Decimal("0.00"),
+    )
+    paid_order = Order(
+        id=1201,
+        user_id=99,
+        order_type="package",
+        package_id=1001,
+        package_coupon_id=1101,
+        quantity=1,
+        amount=Decimal("188.00"),
+        paid_amount=Decimal("188.00"),
+        payment_status="paid",
+        refund_status="none",
+    )
+    offers.add_all([diner, pkg_cpn, urgent_cpn, paid_order])
+    offers.flush()
+    offers.add_all([
+        models.WalletItem(id=1301, user_id=99, coupon_id=1101, status=1, source="purchase", order_id=1201),
+        models.WalletItem(id=1302, user_id=99, coupon_id=1102, status=1, source="claim"),
+    ])
+    offers.commit()
+
+    auth_wallet_res = qbot.local_answer(offers, guest_wallet_q, "wallet_concierge", preview=False, user=diner)
+    assert auth_wallet_res["action_route"] == "/wallet"
+    assert "2 張未使用卡券" in auth_wallet_res["answer"]
+    assert "72 小時內到期" in auth_wallet_res["answer"]
+    assert "【臨期優先】" in auth_wallet_res["answer"]
+    assert auth_wallet_res["offers"][0] == {
+        "type": "coupon",
+        "id": 1102,
+        "shop": "旺角商戶",
+        "name": "限時凍檸茶免費券",
+        "price_hkd": "0.00",
+    }
+    assert any(o["type"] == "package" and o["id"] == 1001 for o in auth_wallet_res["offers"])
+
+    # 3) Round 6 (V40): Live Cashback Status Concierge with HK$50 threshold gap & M10 flag awareness
+    monkeypatch.setattr(config, "CASHBACK_ENABLED", True)
+    monkeypatch.setattr(config, "CASHBACK_MIN_WITHDRAW_HKD", 50)
+    offers.add_all([
+        models.Redemption(id=1401, wallet_item_id=1301, coupon_id=1101, shop_id=1, scanned_by_vendor_id=1),
+        models.Redemption(id=1402, wallet_item_id=1302, coupon_id=1102, shop_id=1, scanned_by_vendor_id=1),
+    ])
+    offers.flush()
+    offers.add_all([
+        models_cashback.CashbackTransaction(
+            user_id=99, merchant_id=1, redemption_id=1401, channel="online",
+            rate=Decimal("0.1600"), amount=Decimal("32.50"), status="confirmed",
+        ),
+        models_cashback.CashbackTransaction(
+            user_id=99, merchant_id=1, redemption_id=1402, channel="online",
+            rate=Decimal("0.1200"), amount=Decimal("12.00"), status="pending",
+        ),
+    ])
+    offers.commit()
+
+    cb_q = qbot.Question(message="我有幾多現金回贈？")
+    assert qbot.local_request(cb_q) == "cashback_status"
+    cb_res = qbot.local_answer(offers, cb_q, "cashback_status", preview=False, user=diner)
+    assert cb_res["action_route"] == "/cashback"
+    assert "HK$32.50" in cb_res["answer"]
+    assert "HK$12.00" in cb_res["answer"]
+    assert "HK$17.50" in cb_res["answer"]
+
+    # 4) Round 7 (V41): Unified Search 2.0 — HK Landmark -> District Geo-Expansion & Active Package Search
+    real_now = search_router._now()
+    tst_area = models.Area(id=77, name="尖沙咀", name_en="Tsim Sha Tsui")
+    tst_shop = models.Shop(
+        id=77, vendor_id=1, area_id=77, name="廣東道海景燒肉",
+        address="尖沙咀廣東道88號", latitude=22.2976, longitude=114.1722, is_approved=True,
+    )
+    offers.add_all([tst_area, tst_shop])
+    offers.flush()
+    offers.add(
+        Package(
+            id=1077,
+            shop_id=77,
+            name="極上和牛二人燒肉套餐",
+            original_price=588,
+            package_price=368,
+            person_count=2,
+            stock_left=6,
+            valid_from=real_now - timedelta(days=1),
+            valid_to=real_now + timedelta(days=5),
+        )
+    )
+    offers.commit()
+
+    harbour_search = search_router.auto_suggestion("海港城", db=offers)
+    sugg = harbour_search["suggestions"]
+    assert any(r["kind"] in ("shop", "branch") and r["id"] == 77 for r in sugg)
+    assert any(r["kind"] == "package" and r["id"] == 1077 and "HK$368" in r["subtitle"] for r in sugg)
+
+    compound_search = search_router.auto_suggestion("海港城 燒肉", db=offers)
+    assert any(r["kind"] == "package" and r["id"] == 1077 for r in compound_search["suggestions"])
+
+
+def test_v45_v49_hk_15_cuisines_longest_span_and_orders_concierge(offers):
+    from app.models_packages import Order
+
+    now = datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc).replace(tzinfo=None)
+    offers.add_all([
+        Package(
+            id=1501, shop_id=1, name="A5 和牛日式燒肉二人餐", original_price=488,
+            package_price=298, person_count=2, stock_left=5,
+            valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=1502, shop_id=1, name="炭烤安格斯牛扒二人西餐", original_price=420,
+            package_price=258, person_count=2, stock_left=5,
+            valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=1503, shop_id=1, name="極尚刺身任食放題二人餐", original_price=560,
+            package_price=388, person_count=2, stock_left=5,
+            valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        ),
+        Package(
+            id=1504, shop_id=1, name="楊枝甘露甜品糖水雙人組", original_price=128,
+            package_price=78, person_count=2, stock_left=5,
+            valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        ),
+    ])
+    offers.commit()
+
+    # 1) Round 11 (V45): Longest-span disambiguation ('日式燒肉' -> ['bbq'], NOT ['japanese', 'bbq'])
+    bbq_res = ask(offers, "比較旺角2人日式燒肉套餐")
+    assert bbq_res["shopping_context"]["likes"] == ["bbq"]
+    assert [o["id"] for o in bbq_res["offers"]] == [1501]
+
+    steak_res = ask(offers, "改食鋸扒", shopping_context=bbq_res["shopping_context"])
+    assert steak_res["shopping_context"]["likes"] == ["western"]
+    assert [o["id"] for o in steak_res["offers"]] == [1502]
+
+    buffet_res = ask(offers, "改食放題", shopping_context=steak_res["shopping_context"])
+    assert buffet_res["shopping_context"]["likes"] == ["buffet"]
+    assert [o["id"] for o in buffet_res["offers"]] == [1503]
+
+    dessert_res = ask(offers, "改食糖水", shopping_context=buffet_res["shopping_context"])
+    assert dessert_res["shopping_context"]["likes"] == ["dessert"]
+    assert [o["id"] for o in dessert_res["offers"]] == [1504]
+
+    # 2) Round 11 (V45): Personal AI Orders & Refund Concierge (zero collision with policy redlines)
+    assert qbot.local_request(qbot.Question(message="店員已撤銷核銷，但券仲未過期。我喺邊度撳退款？")) is None
+    assert qbot.local_request(qbot.Question(message="套餐券過期後可以退款嗎？")) is None
+
+    ord_q = qbot.Question(message="我有咩訂單？")
+    assert qbot.local_request(ord_q) == "orders_concierge"
+    guest_ord = qbot.local_answer(offers, ord_q, "orders_concierge", preview=False, user=None)
+    assert guest_ord["action_route"] == "/login"
+
+    buyer = models.User(id=108, email="buyer108@example.test", password_hash="inert")
+    offers.add(buyer)
+    offers.flush()
+    offers.add_all([
+        Order(
+            id=2101, user_id=108, order_type="package", package_id=1501,
+            quantity=1, amount=Decimal("298.00"), paid_amount=Decimal("298.00"),
+            payment_status="paid", refund_status="none",
+        ),
+        Order(
+            id=2102, user_id=108, order_type="package", package_id=1502,
+            quantity=2, amount=Decimal("516.00"), paid_amount=Decimal("516.00"),
+            payment_status="paid", refund_status="requested",
+        ),
+        Order(
+            id=2103, user_id=108, order_type="package", package_id=1504,
+            quantity=1, amount=Decimal("78.00"), paid_amount=Decimal("0.00"),
+            payment_status="pending", refund_status="none",
+        ),
+    ])
+    offers.commit()
+
+    auth_ord = qbot.local_answer(offers, ord_q, "orders_concierge", preview=False, user=buyer)
+    assert auth_ord["action_route"] == "/orders/refunds"
+    assert "3 張訂單" in auth_ord["answer"]
+    assert "待付款 1 張" in auth_ord["answer"]
+    assert "退款處理中 1 張" in auth_ord["answer"]
+    assert "HK$516.00" in auth_ord["answer"]
+
+
+def test_v50_hk_cantonese_colloquial_budgets_and_gifts_bargains_concierge(offers):
+    from app.models_bargain import BargainCampaign, BargainSession
+    from app.qbot_recommendations import normalize_hk_money
+
+    # 1) Round 16 (V50): HK Cantonese colloquial currency & ceiling pre-normalizer
+    assert normalize_hk_money("人均兩舊水樓下") == "人均HK$200以下"
+    assert normalize_hk_money("總預算五舊水封頂") == "總預算HK$500以下"
+    assert normalize_hk_money("唔過四舊水") == "不超過HK$400"
+    assert normalize_hk_money("US$200") == "US$200"
+    assert normalize_hk_money("預算100至200") == "預算100至200"
+
+    slang_pp = ask(offers, "比較旺角2人火鍋套餐，人均兩舊水樓下")
+    assert slang_pp["shopping_context"]["per_person"] == "200"
+    assert [o["id"] for o in slang_pp["offers"]] == [2, 1]
+
+    slang_tot = ask(offers, "比較旺角2人套餐，總預算唔過兩舊水")
+    assert slang_tot["shopping_context"]["total"] == "200"
+    assert [o["id"] for o in slang_tot["offers"]] == [2, 3]
+
+    # 2) Round 16 (V50): gifts_concierge vs gift_guide disambiguation
+    assert qbot.local_request(qbot.Question(message="套餐點樣轉贈俾朋友？")) == "gift_guide"
+    assert qbot.local_request(qbot.Question(message="How do I gift a package voucher?")) == "gift_guide"
+
+    gift_q = qbot.Question(message="我送出嘅券領咗未？")
+    assert qbot.local_request(gift_q) == "gifts_concierge"
+    guest_gift = qbot.local_answer(offers, gift_q, "gifts_concierge", preview=False, user=None)
+    assert guest_gift["action_route"] == "/login"
+
+    now = datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc).replace(tzinfo=None)
+    sender = models.User(id=205, email="sender205@example.test", password_hash="inert")
+    gift_cpn = models.Coupon(
+        id=2201, shop_id=1, vendor_id=1, coupon_name="手打檸檬茶買一送一券",
+        valid_from=now - timedelta(days=1), valid_to=now + timedelta(days=5),
+        remaining=5, status="active",
+    )
+    offers.add_all([sender, gift_cpn])
+    offers.flush()
+    w1 = models.WalletItem(id=2301, user_id=205, coupon_id=2201, status=1, source="claim")
+    w2 = models.WalletItem(id=2302, user_id=205, coupon_id=2201, status=3, source="claim")
+    w_recv = models.WalletItem(id=2303, user_id=1, coupon_id=2201, status=1, source="gift")
+    offers.add_all([w1, w2, w_recv])
+    offers.flush()
+    offers.add_all([
+        models.CouponGift(
+            sender_wallet_item_id=2301, nonce="nonce_pending_2301",
+            expires_at=now + timedelta(hours=14),
+        ),
+        models.CouponGift(
+            sender_wallet_item_id=2302, nonce="nonce_claimed_2302",
+            expires_at=now + timedelta(hours=10), recipient_wallet_item_id=2303,
+        ),
+    ])
+    offers.commit()
+
+    auth_gift = qbot.local_answer(offers, gift_q, "gifts_concierge", preview=False, user=sender)
+    assert auth_gift["action_route"] == "/wallet"
+    assert "待領取 1 筆" in auth_gift["answer"]
+    assert "好友已領取 1 筆" in auth_gift["answer"]
+    assert "手打檸檬茶買一送一券" in auth_gift["answer"]
+
+    # 3) Round 16 (V50): my_bargains_concierge vs bargain_guide / bargain_offers disambiguation
+    assert qbot.local_request(qbot.Question(message="砍價點玩？")) == "bargain_guide"
+    assert qbot.local_request(qbot.Question(message="有咩砍價優惠？")) == "bargain_offers"
+
+    my_bg_q = qbot.Question(message="我發起嘅砍價進度如何？我砍到幾多錢？")
+    assert qbot.local_request(my_bg_q) == "my_bargains_concierge"
+    guest_bg = qbot.local_answer(offers, my_bg_q, "my_bargains_concierge", preview=False, user=None)
+    assert guest_bg["action_route"] == "/login"
+
+    bg_camp = BargainCampaign(
+        id=2401, shop_id=1, name="招牌烤魚雙人砍價餐",
+        original_price=Decimal("268.00"), floor_price=Decimal("128.00"),
+        stock_total=20, stock_left=15, helper_limit=5, status="active",
+        expires_at=now + timedelta(days=3),
+    )
+    offers.add(bg_camp)
+    offers.flush()
+    offers.add(
+        BargainSession(
+            id=2501, campaign_id=2401, user_id=205,
+            current_price=Decimal("168.00"), target_price=Decimal("128.00"),
+            paid_amount=Decimal("268.00"), status="active", helper_count=3,
+            stock_locked=True, expires_at=now + timedelta(hours=9),
+        )
+    )
+    offers.commit()
+
+    auth_bg = qbot.local_answer(offers, my_bg_q, "my_bargains_concierge", preview=False, user=sender)
+    assert auth_bg["action_route"] == "/bargain"
+    assert "進行中 1 場" in auth_bg["answer"]
+    assert "HK$168.00" in auth_bg["answer"]
+    assert "差 HK$40.00 到底價 HK$128.00" in auth_bg["answer"]
+    assert "3/5 人助力" in auth_bg["answer"]
+
+
+def test_v55_v56_party_idioms_notifications_etag_and_pos_hk_phone(offers):
+    """Rounds 21–22 (V55–V56): HK Cantonese party idioms, <15ms notifications_concierge,
+    home.py broadcast unread alignment, Core API 7-endpoint RFC 9110 ETag 304, and POS +852 phone normalization."""
+    from fastapi.testclient import TestClient
+    from app.http_etag import compute_etag, etag_matches
+    from app.main import app
+    from app.database import get_db
+    from app.qbot_recommendations import normalize_hk_party_idioms
+    from app.routers import home as home_router, notifications as notif_router
+    from app.routers.redemption import lookup_redemption, normalize_hk_phone_digits
+
+    # 1) Round 21 (V55): HK Cantonese dining party idioms & anti-false-positive on '一個人均'
+    assert normalize_hk_party_idioms("銅鑼灣拍拖晚市兩舊水樓下套餐").endswith(" 2人")
+    assert normalize_hk_party_idioms("一家三口飲茶套餐").endswith(" 3人")
+    assert normalize_hk_party_idioms("一家四口打邊爐套餐").endswith(" 4人")
+    assert normalize_hk_party_idioms("獨食燒肉套餐").endswith(" 1人")
+    assert qbot.local_request(qbot.Question(message="一人前燒肉套餐")).context.people == 1
+    assert normalize_hk_party_idioms("一個人均 HK$150 套餐") == "一個人均 HK$150 套餐"
+    assert normalize_hk_party_idioms("3個人拍拖慶祝套餐") == "3個人拍拖慶祝套餐"
+
+    assert qbot.comparison_request("比較拍拖套餐，總預算兩舊半") == (2, Decimal("250"))
+    assert qbot.comparison_request("比較一家四口套餐，總預算五舊水") == (4, Decimal("500"))
+
+    couple_req = qbot.local_request(qbot.Question(message="銅鑼灣拍拖晚市总预算兩舊水樓下套餐"))
+    assert couple_req is not None and couple_req.kind == "package"
+    assert couple_req.context.people == 2
+    assert couple_req.context.slot == "dinner"
+    assert couple_req.context.district == "銅鑼灣"
+    assert couple_req.context.total == Decimal("200")
+
+    avg_req = qbot.local_request(qbot.Question(message="推薦一個人均 HK$150 套餐"))
+    assert avg_req is not None and avg_req.kind == "package"
+    assert avg_req.context.people is None
+    assert avg_req.context.per_person == Decimal("150")
+
+    # 2) Round 21 (V55): <15ms notifications_concierge + home.py unread alignment
+    assert qbot.local_request(qbot.Question(message="點樣關閉限時通知？")) != "notifications_concierge"
+    assert qbot.local_request(qbot.Question(message="How to turn off notifications?")) != "notifications_concierge"
+
+    notif_q = qbot.Question(message="我有咩未讀通知？")
+    assert qbot.local_request(notif_q) == "notifications_concierge"
+    assert qbot.local_request(qbot.Question(message="Check my unread notifications")) == "notifications_concierge"
+
+    guest_notif = qbot.local_answer(offers, notif_q, "notifications_concierge", preview=False, user=None)
+    assert guest_notif["action_route"] == "/login"
+    preview_notif = qbot.local_answer(offers, notif_q, "notifications_concierge", preview=True, user=None)
+    assert preview_notif["action_route"] == "/notifications"
+
+    diner = models.User(id=305, name="May", email="may@example.com", password_hash="inert", phone="+852 9123-4567", role="customer")
+    vendor = models.User(id=306, name="Boss", email="boss@example.com", password_hash="inert", phone="61112222", role="vendor")
+    offers.add_all([diner, vendor])
+    offers.flush()
+    shop1 = offers.query(models.Shop).filter_by(id=1).first()
+    if shop1 is not None:
+        shop1.vendor_id = vendor.id
+    offers.add_all([
+        models.Notification(id=3101, user_id=None, title="全港夏日美食節公告", body="系統廣播", is_read=False),
+        models.Notification(id=3102, user_id=diner.id, title="套餐訂單已出券", body="已存入卡包", is_read=False),
+        models.Notification(id=3103, user_id=diner.id, title="印花獎賞已領取", body="謝謝支持", is_read=True),
+    ])
+    offers.commit()
+
+    auth_notif = qbot.local_answer(offers, notif_q, "notifications_concierge", preview=False, user=diner)
+    assert auth_notif["action_route"] == "/notifications"
+    assert "個人未讀 1 則" in auth_notif["answer"]
+    assert "【未讀】套餐訂單已出券" in auth_notif["answer"]
+    assert "• 全港夏日美食節公告" in auth_notif["answer"]
+
+    home_before = home_router.get_home(lat=None, lng=None, user=diner, db=offers)
+    notif_before = notif_router.get_notifications(user=diner, db=offers)
+    assert home_before["unread_notifications"] == 1
+    assert notif_before["notification_count"] == 1
+
+    notif_router.mark_all_read(user=diner, db=offers)
+    home_after = home_router.get_home(lat=None, lng=None, user=diner, db=offers)
+    notif_after = notif_router.get_notifications(user=diner, db=offers)
+    assert home_after["unread_notifications"] == 0
+    assert notif_after["notification_count"] == 0
+
+    # 3) Round 22 (V56): Core Production API 7-endpoint conditional ETag (304 Not Modified)
+    sample_tag = compute_etag({"a": 1, "b": 2})
+    assert sample_tag.startswith('"cg-') and len(sample_tag) == 25
+    assert etag_matches(sample_tag, sample_tag)
+    assert etag_matches(f"W/{sample_tag}", sample_tag)
+    assert etag_matches(f'"cg-00000000000000000000", {sample_tag}', sample_tag)
+    assert etag_matches("*", sample_tag)
+    assert not etag_matches('"cg-ffffffffffffffffffff"', sample_tag)
+
+    from sqlalchemy.pool import StaticPool
+    http_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(http_engine)
+
+    def _override_db():
+        with Session(http_engine) as s:
+            yield s
+
+    app.dependency_overrides[get_db] = _override_db
+    try:
+        client = TestClient(app)
+        for path in (
+            "/api/v3/advertisement-banners",
+            "/api/v3/get-area-list",
+            "/api/v3/get-category-list",
+            "/api/v3/get-subscription-categories-list",
+            "/api/v3/get-subscription-plan-list",
+            "/api/v3/app-config",
+            "/api/v3/new-filter-details",
+        ):
+            r1 = client.get(path)
+            assert r1.status_code == 200, path
+            etag = r1.headers.get("etag")
+            assert etag and etag.startswith('"cg-'), path
+            assert r1.headers.get("cache-control") == "public, max-age=60", path
+
+            r304 = client.get(path, headers={"If-None-Match": etag})
+            assert r304.status_code == 304, path
+            assert r304.content == b"", path
+            assert r304.headers.get("etag") == etag, path
+
+            r_weak = client.get(path, headers={"If-None-Match": f"W/{etag}"})
+            assert r_weak.status_code == 304, path
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        http_engine.dispose()
+
+    # 4) Round 22 (V56): POS HK +852 <-> 8-digit supplementary redemption lookup
+    assert normalize_hk_phone_digits("+852 9123-4567") == "91234567"
+    assert normalize_hk_phone_digits("00852 6123 4567") == "61234567"
+    assert normalize_hk_phone_digits("91234567") == "91234567"
+    assert normalize_hk_phone_digits("+86 13800138000") == "8613800138000"
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    cpn = models.Coupon(
+        id=3201, shop_id=1, vendor_id=vendor.id, coupon_name="招牌叉燒飯立減券",
+        kind="coupon", sale_price=Decimal("0.00"), min_spend=Decimal("60.00"),
+        total=50, remaining=45, status="active",
+        valid_from=now_utc - timedelta(days=1), valid_to=now_utc + timedelta(days=7),
+    )
+    offers.add(cpn)
+    offers.flush()
+    wi = models.WalletItem(
+        id=3301, user_id=diner.id, coupon_id=cpn.id,
+        status=1, source="claim", code="889911",
+        qr_expires_at=now_utc + timedelta(minutes=10),
+    )
+    offers.add(wi)
+    offers.commit()
+
+    # Owner phone in DB is '+852 9123-4567'; cashier queries bare 8-digit '91234567' AND '00852 9123 4567'
+    found_8 = lookup_redemption(phone="91234567", vendor=vendor, db=offers)
+    assert any(it["wallet_item_id"] == 3301 for it in found_8["items"])
+    found_00852 = lookup_redemption(phone="00852 9123 4567", vendor=vendor, db=offers)
+    assert any(it["wallet_item_id"] == 3301 for it in found_00852["items"])

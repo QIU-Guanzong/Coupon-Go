@@ -9,6 +9,30 @@ import '../theme.dart';
 import '../widgets/merchant_layout.dart';
 import '../widgets/redemption_layout.dart';
 
+final RegExp _batchStripRe = RegExp(r'[\s\-]');
+final RegExp _batchExactSixRe = RegExp(r'^\d{6}$');
+final RegExp _batchMultiSixRe = RegExp(r'(?<!\d)(\d{3}[\s\-]?\d{3})(?!\d)');
+
+String sanitizeBatchCode(String raw) => raw.replaceAll(_batchStripRe, '');
+
+List<String> extractDistinctBatchCodes(
+  String raw, {
+  required Set<String> existingCodes,
+  required int maxCount,
+}) {
+  if (maxCount <= 0 || raw.trim().isEmpty) return const [];
+  final seen = <String>{...existingCodes};
+  final out = <String>[];
+  for (final m in _batchMultiSixRe.allMatches(raw)) {
+    final norm = sanitizeBatchCode(m.group(1)!);
+    if (_batchExactSixRe.hasMatch(norm) && seen.add(norm)) {
+      out.add(norm);
+      if (out.length >= maxCount) break;
+    }
+  }
+  return out;
+}
+
 /// Batch redemption uses the same read-only check as single scans.
 class ScanBatchScreen extends StatefulWidget {
   const ScanBatchScreen({super.key, required this.api});
@@ -74,16 +98,123 @@ class _ScanBatchScreenState extends State<ScanBatchScreen> {
     super.dispose();
   }
 
+  Future<void> _pasteBatchFromClipboard() async {
+    if (!_canEdit) return;
+    final remaining = 20 - _items.length;
+    if (remaining <= 0) {
+      HapticFeedback.heavyImpact();
+      setState(() => _error = context.tr('每批最多 20 張券', 'Up to 20 vouchers per batch'));
+      return;
+    }
+    final revision = widget.api.sessionRevision;
+    final fallbackVoucherLabel = context.tr('優惠券', 'Voucher');
+    String rawText = '';
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      rawText = clip?.text ?? '';
+    } on PlatformException {
+      rawText = '';
+    }
+    if (!_current(revision)) return;
+    if (rawText.trim().isEmpty) {
+      HapticFeedback.heavyImpact();
+      setState(() => _error = context.tr(
+          '剪貼簿無內容，請先複製六位兌換碼', 'Clipboard is empty. Copy 6-digit codes first.'));
+      return;
+    }
+    final codes = extractDistinctBatchCodes(
+      rawText,
+      existingCodes: _items.map((e) => e.code).toSet(),
+      maxCount: remaining,
+    );
+    if (codes.isEmpty) {
+      HapticFeedback.heavyImpact();
+      setState(() => _error = context.tr(
+          '未搵到可加入嘅新六位兌換碼', 'No new 6-digit redemption codes found in clipboard'));
+      return;
+    }
+    HapticFeedback.lightImpact();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+      _success = null;
+    });
+    int addedCount = 0;
+    int failedCount = 0;
+    final needsBranch = <String>[];
+    try {
+      for (final code in codes) {
+        if (!_current(revision)) return;
+        try {
+          final res = await widget.api.prepareScan(code);
+          if (!_current(revision)) return;
+          if (res['branch_selection_required'] == true) {
+            needsBranch.add(code);
+            continue;
+          }
+          final token = res['prepare_token'];
+          if (res['can_redeem'] == true && token is String && token.isNotEmpty) {
+            if (!_items.any((it) => it.code == code) && _items.length < 20) {
+              _items.add(_BatchItem(
+                code,
+                res['coupon_name'] as String? ?? fallbackVoucherLabel,
+                token,
+                null,
+                null,
+              ));
+              addedCount++;
+            }
+          } else {
+            failedCount++;
+          }
+        } catch (_) {
+          failedCount++;
+        }
+      }
+      if (!_current(revision)) return;
+      setState(() {
+        if (needsBranch.isNotEmpty) {
+          _code.value = TextEditingValue(
+            text: needsBranch.first,
+            selection: TextSelection.collapsed(offset: needsBranch.first.length),
+          );
+        }
+        final summaryParts = <String>[
+          context.tr('批量貼上已加入 $addedCount 張', 'Added $addedCount voucher(s)'),
+          if (needsBranch.isNotEmpty)
+            context.tr('${needsBranch.length} 張需揀分店（已填入首張）',
+                '${needsBranch.length} need branch selection (prefilled)'),
+          if (failedCount > 0)
+            context.tr('$failedCount 張未通過預檢', '$failedCount failed precheck'),
+        ];
+        if (addedCount > 0) {
+          HapticFeedback.mediumImpact();
+          _success = summaryParts.join(' · ');
+        } else {
+          HapticFeedback.heavyImpact();
+          _error = summaryParts.join(' · ');
+        }
+      });
+    } finally {
+      if (mounted && _sessionRevision == revision) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _add({bool keepFocus = false}) async {
-    final code = _code.text.trim();
+    final code = sanitizeBatchCode(_code.text);
     final revision = widget.api.sessionRevision;
     if (!_canEdit) return;
-    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+    if (!_batchExactSixRe.hasMatch(code)) {
+      HapticFeedback.heavyImpact();
       setState(() =>
           _error = context.tr('請輸入六位兌換碼', 'Enter a six-digit redemption code'));
       return;
     }
     if (_items.any((item) => item.code == code) || _items.length >= 20) {
+      HapticFeedback.heavyImpact();
       setState(() => _error = context.tr('不能加入重複兌換碼，每批最多 20 張券',
           'Each code can be added once, up to 20 vouchers per batch'));
       return;
@@ -152,6 +283,7 @@ class _ScanBatchScreenState extends State<ScanBatchScreen> {
         if (!_current(revision)) return;
       }
       if (result['can_redeem'] != true) {
+        HapticFeedback.heavyImpact();
         setState(() => _error = result['reason'] as String? ??
             context.tr('此券無法核銷', 'This voucher cannot be redeemed'));
         return;
@@ -160,6 +292,7 @@ class _ScanBatchScreenState extends State<ScanBatchScreen> {
       if (token is! String || token.isEmpty) {
         throw const FormatException('預核銷資料不完整');
       }
+      HapticFeedback.mediumImpact();
       setState(() {
         _items.add(_BatchItem(
             code,
@@ -382,12 +515,24 @@ class _ScanBatchScreenState extends State<ScanBatchScreen> {
                 onSubmitted: (_) => _add(keepFocus: true),
               ),
               const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _canEdit ? _add : null,
-                icon: const Icon(Icons.add_task_outlined),
-                label: Text(checking
-                    ? context.tr('預檢中…', 'Checking…')
-                    : context.tr('預檢加入', 'Check and add')),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _canEdit ? _add : null,
+                    icon: const Icon(Icons.add_task_outlined),
+                    label: Text(checking
+                        ? context.tr('預檢中…', 'Checking…')
+                        : context.tr('預檢加入', 'Check and add')),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('scan-batch-paste-btn'),
+                    onPressed: _canEdit ? _pasteBatchFromClipboard : null,
+                    icon: const Icon(Icons.content_paste_go_rounded, size: 18),
+                    label: Text(context.tr('貼上多組兌換碼', 'Paste codes')),
+                  ),
+                ],
               ),
               if (checking) ...[
                 const SizedBox(height: 10),

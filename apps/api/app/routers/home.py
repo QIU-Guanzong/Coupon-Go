@@ -6,7 +6,9 @@ the original misspellings: `recomandation-coupons`, `get-used-merchents-shop`,
 """
 import math
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+
+from ..http_etag import json_with_etag
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -56,7 +58,7 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
     unread_notifications = (
         db.query(models.Notification.id)
         .filter(
-            (models.Notification.user_id == user.id) | (models.Notification.user_id.is_(None)),
+            models.Notification.user_id == user.id,
             models.Notification.is_read.is_(False),
         )
         .count()
@@ -88,12 +90,12 @@ def get_home(lat: float = Query(None), lng: float = Query(None),
 
 
 @router.get("/advertisement-banners")
-def get_banners(db: Session = Depends(get_db)):
+def get_banners(db: Session = Depends(get_db), request: Request = None):
     # The only endpoint confirmed guest-callable in the original app.
-    return {"banners": [
+    return json_with_etag(request, {"banners": [
         {"image": "assets/images/v4_hero_dimsum.jpg", "title": "全新優惠券平台"},
         {"image": "assets/images/v4_hero_hotpot.jpg", "title": "新客戶首月免費"},
-    ]}
+    ]})
 
 
 @router.get("/get-classification-coupons")
@@ -163,9 +165,11 @@ def _haversine(lat1, lng1, lat2, lng2):
 
 
 @router.get("/get-area-list")
-def get_areas(db: Session = Depends(get_db)):
-    return {"areas": [{"id": a.id, "name": a.name, "name_en": a.name_en}
-                      for a in db.query(models.Area).all()]}
+def get_areas(db: Session = Depends(get_db), request: Request = None):
+    return json_with_etag(request, {"areas": [
+        {"id": a.id, "name": a.name, "name_en": a.name_en}
+        for a in db.query(models.Area).all()
+    ]})
 
 
 @router.get("/get-hong-kong-list")
@@ -192,10 +196,11 @@ def _area_shops(db: Session, name: str):
 
 
 @router.get("/get-category-list")
-def get_categories(db: Session = Depends(get_db)):
-    return {"categories": [
+def get_categories(db: Session = Depends(get_db), request: Request = None):
+    return json_with_etag(request, {"categories": [
         {"id": c.id, "name": c.name, "name_en": c.name_en, "icon": c.icon}
-        for c in db.query(models.Category).all()]}
+        for c in db.query(models.Category).all()
+    ]})
 
 
 @router.get("/shop-details")
@@ -685,25 +690,25 @@ def favorite_coupon(coupon_id: int, user: models.User = Depends(get_current_user
 
 
 @router.get("/get-subscription-categories-list")
-def get_sub_categories(db: Session = Depends(get_db)):
-    return {"categories": [
-        {"id": c.id, "name": c.name} for c in db.query(models.Category).all()]}
+def get_sub_categories(db: Session = Depends(get_db), request: Request = None):
+    return json_with_etag(request, {"categories": [
+        {"id": c.id, "name": c.name} for c in db.query(models.Category).all()]})
 
 
 @router.get("/get-subscription-plan-list")
-def get_plans(db: Session = Depends(get_db)):
+def get_plans(db: Session = Depends(get_db), request: Request = None):
     plans = db.query(models.SubscriptionPlan).filter(
         models.SubscriptionPlan.is_active.is_(True)).all()
-    return {"plans": [
+    return json_with_etag(request, {"plans": [
         {"id": p.id, "name": p.name, "monthly_fee": float(p.monthly_fee),
          "coupon_limit": p.coupon_limit, "description": p.description or ""}
-        for p in plans]}
+        for p in plans]})
 
 
 @router.get("/app-config")
-def app_config():
+def app_config(request: Request = None):
     """Public display rules only; never serialize the config module or env."""
-    return {
+    return json_with_etag(request, {
         "points_claim": config.POINTS_CLAIM,
         "points_redeem": config.POINTS_REDEEM,
         "points_review": config.POINTS_REVIEW,
@@ -718,4 +723,4 @@ def app_config():
         "cashback_enabled": config.CASHBACK_ENABLED,
         "points_exchange_cost": config.POINTS_EXCHANGE_COST,
         "open_login": config.OPEN_LOGIN,
-    }
+    })

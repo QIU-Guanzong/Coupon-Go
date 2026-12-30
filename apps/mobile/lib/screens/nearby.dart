@@ -370,7 +370,30 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
     return Scaffold(
       backgroundColor: CgColors.pageBg,
-      appBar: AppBar(title: Text(t('附近商戶', 'Nearby shops'))),
+      appBar: AppBar(
+        title: Text(t('附近商戶', 'Nearby shops')),
+        actions: [
+          IconButton(
+            key: const ValueKey('nearby-ask-qbot-btn'),
+            tooltip: t('問 Q仔附近抵食', 'Ask Q仔 for nearby deals'),
+            onPressed: () {
+              final region = _anchorRegion?.trim();
+              Navigator.of(context).pushNamed(
+                '/qbot',
+                arguments: {
+                  'prompt': (region != null && region.isNotEmpty)
+                      ? t('$region附近有咩抵食優惠？', 'Best dining deals near $region?')
+                      : t('我附近有咩抵食餐廳同優惠？', 'What dining deals are near me?'),
+                  'local': true,
+                  if (region != null && region.isNotEmpty) 'contextLabel': region,
+                  'position': {'lat': _lat, 'lng': _lng},
+                },
+              );
+            },
+            icon: const Icon(Icons.smart_toy_outlined, size: 21),
+          ),
+        ],
+      ),
       body: Center(
           child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 880),

@@ -349,6 +349,7 @@ class _CouponGoAppState extends State<CouponGoApp> {
             return MaterialPageRoute(
                 builder: (_) => NearbyScreen(api: _api));
           case '/bargain':
+          case '/bargains':
             return MaterialPageRoute(
                 builder: (_) => BargainListScreen(api: _api));
           case '/bargain/session':
@@ -358,6 +359,20 @@ class _CouponGoAppState extends State<CouponGoApp> {
           case '/packages':
             return MaterialPageRoute(
                 builder: (_) => PackageListScreen(api: _api));
+          case '/wallet':
+            return MaterialPageRoute(
+                builder: (routeContext) => Scaffold(
+                      appBar: AppBar(
+                          title: Text(routeContext.tr('Q Wallet 卡包', 'Q Wallet'))),
+                      body: WalletScreen(
+                        api: _api,
+                        guest: !_authed,
+                        showPoints: false,
+                        showForUse: true,
+                        onShowQr: (item) =>
+                            openWalletCouponQr(routeContext, _api, item),
+                      ),
+                    ));
           case '/orders':
           case '/orders/refunds':
             return MaterialPageRoute(
@@ -368,7 +383,28 @@ class _CouponGoAppState extends State<CouponGoApp> {
                     api: _api,
                     packageId: settings.arguments as int? ?? 0));
           case '/qbot':
-            return MaterialPageRoute(builder: (_) => QBotScreen(api: _api));
+            final qArgs = settings.arguments;
+            final qMap = qArgs is Map ? qArgs : null;
+            final rawPos = qMap?['position'];
+            final ({double lat, double lng})? initPos = rawPos is Map &&
+                    rawPos['lat'] is num &&
+                    rawPos['lng'] is num
+                ? (
+                    lat: (rawPos['lat'] as num).toDouble(),
+                    lng: (rawPos['lng'] as num).toDouble(),
+                  )
+                : null;
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => QBotScreen(
+                api: _api,
+                persistSession: true,
+                initialPrompt: qMap?['prompt'] as String?,
+                initialLocalLookup: qMap?['local'] == true,
+                initialContextLabel: qMap?['contextLabel'] as String?,
+                initialPosition: initPos,
+              ),
+            );
           case '/points-mall':
             return MaterialPageRoute(
                 builder: (_) => PointsMallScreen(api: _api));
@@ -1587,6 +1623,44 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
+String buildFavoritesAiPrompt({
+  required List<String> shopNames,
+  required List<String> couponNames,
+  required bool english,
+}) {
+  final shops = shopNames
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toSet()
+      .take(3)
+      .toList();
+  final coupons = couponNames
+      .map((c) => c.trim())
+      .where((c) => c.isNotEmpty)
+      .toSet()
+      .take(2)
+      .toList();
+  if (shops.isEmpty && coupons.isEmpty) {
+    return english
+        ? 'Compare packages for 2'
+        : '比較二人套餐';
+  }
+  final parts = <String>[];
+  if (shops.isNotEmpty) {
+    parts.add(english
+        ? shops.map((s) => '"$s"').join(', ')
+        : shops.map((s) => '「$s」').join('、'));
+  }
+  if (coupons.isNotEmpty) {
+    parts.add(english
+        ? coupons.map((c) => '"$c"').join(', ')
+        : coupons.map((c) => '「$c」').join('、'));
+  }
+  return english
+      ? 'Compare best-value dining packages and deals related to ${parts.join(" / ")}'
+      : '我收藏咗${parts.join("、")}，幫我比較附近同類最抵套餐優惠';
+}
+
 /// Favorites tab: favorite coupons + shops.
 class FavoritesScreen extends StatefulWidget {
   const FavoritesScreen({
@@ -2040,6 +2114,55 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
                                         color: Color(0xFF704200),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            InkWell(
+                              key: const ValueKey('favorites-ask-qbot-btn'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () {
+                                final en = LanguageScope.of(context).english;
+                                Navigator.of(context).pushNamed(
+                                  '/qbot',
+                                  arguments: <String, Object?>{
+                                    'prompt': buildFavoritesAiPrompt(
+                                      shopNames:
+                                          _shops.map((s) => s.name).toList(),
+                                      couponNames:
+                                          _coupons.map((c) => c.name).toList(),
+                                      english: en,
+                                    ),
+                                    'local': true,
+                                    'contextLabel':
+                                        context.tr('我的收藏清單', 'My Favorites'),
+                                  },
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: CgColors.primary,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                        Icons.chat_bubble_outline_rounded,
+                                        size: 11.5,
+                                        color: Colors.white),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      context.tr('問 Q仔揀店', 'Ask Q仔'),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
                                       ),
                                     ),
                                   ],

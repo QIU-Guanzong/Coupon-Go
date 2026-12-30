@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_client.dart';
@@ -55,6 +56,42 @@ Future<bool> requirePackageLogin(BuildContext context, ApiClient api) async {
     ),
   );
   return result == true && api.isLoggedIn;
+}
+
+String buildPackageFilterPrompt({
+  String areaFilter = '',
+  int partyFilter = 0,
+  bool refundableOnly = false,
+  Set<MealFilter> mealFilters = const {},
+  required bool english,
+}) {
+  final area = areaFilter.trim();
+  if (english) {
+    final parts = <String>[
+      if (area.isNotEmpty) area,
+      if (partyFilter > 0) 'for $partyFilter',
+      if (mealFilters.contains(MealFilter.walkIn)) 'walk-in',
+      if (mealFilters.contains(MealFilter.noService)) 'no service fee',
+      if (mealFilters.contains(MealFilter.today)) 'available today',
+      if (refundableOnly) 'refundable',
+    ];
+    return parts.isEmpty
+        ? 'Compare packages for 2'
+        : 'Compare packages ${parts.join(', ')}';
+  }
+  final buf = StringBuffer('比較');
+  if (area.isNotEmpty) buf.write(area);
+  if (partyFilter > 0) {
+    buf.write('$partyFilter人');
+  } else if (area.isEmpty && !refundableOnly && mealFilters.isEmpty) {
+    buf.write('2人');
+  }
+  if (mealFilters.contains(MealFilter.walkIn)) buf.write('免預約');
+  if (mealFilters.contains(MealFilter.noService)) buf.write('免加一');
+  if (mealFilters.contains(MealFilter.today)) buf.write('今日可用');
+  if (refundableOnly) buf.write('隨時退');
+  buf.write('套餐');
+  return buf.toString();
 }
 
 class PackageListScreen extends StatefulWidget {
@@ -610,6 +647,31 @@ class _PackageListScreenState extends State<PackageListScreen> {
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('packages-list-ask-qbot-btn'),
+            tooltip: context.tr('問 Q仔比較套餐', 'Ask Q仔 to compare packages'),
+            onPressed: () {
+              final prompt = buildPackageFilterPrompt(
+                areaFilter: _areaFilter,
+                partyFilter: _partyFilter,
+                refundableOnly: _refundableOnly,
+                mealFilters: _mealFilters,
+                english: Localizations.localeOf(context).languageCode == 'en',
+              );
+              Navigator.of(context).pushNamed(
+                '/qbot',
+                arguments: {
+                  'prompt': prompt,
+                  'local': true,
+                  if (_areaFilter.trim().isNotEmpty)
+                    'contextLabel': _areaFilter.trim(),
+                },
+              );
+            },
+            icon: const Icon(Icons.smart_toy_outlined, color: Colors.white, size: 21),
+          ),
+        ],
       ),
       bottomNavigationBar: selectedCount > 0
           ? SafeArea(
@@ -1014,7 +1076,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
   bool _isServiceFree(Package p) => p.decision.noService;
   double _allInPp(Package p) => p.payablePerPerson;
 
-  Future<void> _copyComparison(BuildContext context, {bool pollMode = false}) async {
+  String _buildComparisonShareText(BuildContext context, {bool pollMode = false}) {
     final t = context.tr;
     final buffer = StringBuffer()
       ..writeln(pollMode
@@ -1038,7 +1100,13 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
           '👉 Reply 1 / 2${widget.packages.length > 2 ? ' / 3' : ''} to vote!'));
     }
     buffer.write(publicPortalLink());
-    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    return buffer.toString();
+  }
+
+  Future<void> _copyComparison(BuildContext context, {bool pollMode = false}) async {
+    final t = context.tr;
+    final text = _buildComparisonShareText(context, pollMode: pollMode);
+    await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
     showCgToast(
       context,
@@ -1048,6 +1116,25 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
           : t('已複製套餐比價清單，貼到群組一齊揀！',
               'Comparison copied! Share it with friends.'),
     );
+  }
+
+  Future<void> _shareComparisonNative(BuildContext context) async {
+    final text = _buildComparisonShareText(context, pollMode: true);
+    try {
+      final res = await SharePlus.instance.share(
+        ShareParams(
+          text: text,
+          subject: context.tr('Coupon GO! 套餐並排比價 PK', 'Coupon GO! Package Comparison'),
+        ),
+      );
+      if (res.status == ShareResultStatus.unavailable && context.mounted) {
+        await _copyComparison(context, pollMode: true);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        await _copyComparison(context, pollMode: true);
+      }
+    }
   }
 
   @override
@@ -1144,6 +1231,13 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('package-compare-share-btn'),
+                      tooltip: context.tr('一鍵分享比價給飯友', 'Share comparison'),
+                      onPressed: () => _shareComparisonNative(context),
+                      icon: const Icon(Icons.ios_share_rounded,
+                          color: Colors.white, size: 20),
                     ),
                     IconButton(
                       key: const ValueKey('package-compare-copy'),
@@ -2200,6 +2294,31 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
       appBar: _detailAppBar(
         _shared ? context.tr('套餐詳情', 'Package details') : '套餐詳情',
         actions: [
+          if (!_shared && p.id > 0)
+            IconButton(
+              key: const ValueKey('package-ask-qbot-btn'),
+              tooltip: context.tr('問 Q仔同類比價', 'Compare similar deals with Q仔'),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+              onPressed: () {
+                final people = p.personCount > 0 ? p.personCount : 2;
+                final ceiling = p.packagePrice > 0
+                    ? (p.packagePrice * 1.15).ceil()
+                    : 300;
+                Navigator.of(context).pushNamed(
+                  '/qbot',
+                  arguments: {
+                    'prompt': context.tr(
+                      '比較$people人套餐，總預算HK\$$ceiling',
+                      'Compare packages for $people, total budget HK\$$ceiling',
+                    ),
+                    'local': true,
+                    'contextLabel': p.shopName.isNotEmpty
+                        ? '${p.shopName} · ${p.name}'
+                        : p.name,
+                  },
+                );
+              },
+            ),
           if (widget.publicSlug != null && kIsWeb)
             IconButton(
               onPressed: _copyPublicLink,
@@ -4275,6 +4394,21 @@ class _OrdersScreenState extends State<OrdersScreen> with WalletUpdates<OrdersSc
           ),
           title: Text(context.tr('我的訂單', 'My orders'),
               style: const TextStyle(fontWeight: FontWeight.w800)),
+          actions: [
+            IconButton(
+              key: const ValueKey('orders-ask-qbot-btn'),
+              tooltip: context.tr('問 Q仔查訂單與退款進度', 'Ask Q仔 about orders & refunds'),
+              onPressed: () => Navigator.of(context).pushNamed(
+                '/qbot',
+                arguments: {
+                  'prompt': context.tr('我有咩訂單？', 'Check my orders'),
+                  'local': true,
+                  'contextLabel': context.tr('我的訂單', 'My Orders'),
+                },
+              ),
+              icon: const Icon(Icons.smart_toy_outlined, color: Colors.white, size: 21),
+            ),
+          ],
           bottom: TabBar(
             indicatorColor: const Color(0xFFFFE082),
             indicatorWeight: 3,

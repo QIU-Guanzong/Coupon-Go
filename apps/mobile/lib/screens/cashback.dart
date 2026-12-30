@@ -353,6 +353,19 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
       appBar: AppBar(
         title: Text(context.tr('返現', 'Cashback')),
         actions: [
+          IconButton(
+            key: const ValueKey('cashback-ask-qbot-btn'),
+            tooltip: context.tr('問 Q仔返現進度', 'Ask Q仔 about Cashback'),
+            onPressed: () => Navigator.of(context).pushNamed(
+              '/qbot',
+              arguments: {
+                'prompt': context.tr('我有幾多現金回贈？', 'What is my cashback balance?'),
+                'local': true,
+                'contextLabel': context.tr('堂食返現', 'Cashback'),
+              },
+            ),
+            icon: const Icon(Icons.smart_toy_outlined, size: 20),
+          ),
           TextButton(
             onPressed: _openMissing,
             style: TextButton.styleFrom(
@@ -604,6 +617,7 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: CgColors.textSecondary,
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],

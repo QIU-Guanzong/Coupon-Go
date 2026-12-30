@@ -1367,8 +1367,9 @@ class _ScanScreenState extends State<ScanScreen> {
         _successCouponName != null) {
       return;
     }
-    code = code.trim();
+    code = code.replaceAll(RegExp(r'[\s\-]'), '');
     if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+      HapticFeedback.heavyImpact();
       setState(() => _errorReason = context.tr(
           '請輸入券上的六位兌換碼', 'Enter the six-digit code shown on the coupon.'));
       return;
@@ -1381,6 +1382,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (!_current(session)) return;
       setState(() {
         if (res['can_redeem'] == true) {
+          HapticFeedback.lightImpact();
           _prepared = res;
           _pendingCode = code;
           final random = Random.secure();
@@ -1477,6 +1479,7 @@ class _ScanScreenState extends State<ScanScreen> {
           branchId: _selectedBranchId,
           idempotencyKey: _attemptKey!);
       if (!_current(session)) return;
+      HapticFeedback.mediumImpact();
       setState(() {
         _successCouponName = res['coupon_name'] as String? ??
             _prepared?['coupon_name'] as String? ??
@@ -1704,6 +1707,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
   void _tapKey(String key) {
     if (_handled) return;
+    HapticFeedback.selectionClick();
     final current = _code.text;
     if (key == 'clear') {
       _code.clear();
@@ -1728,6 +1732,27 @@ class _ScanScreenState extends State<ScanScreen> {
     if (next.length == 6) {
       _prepare(next);
     }
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    if (_handled) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final digits = (data?.text ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 6) {
+      if (!mounted) return;
+      showCgToast(
+        context,
+        context.tr('剪貼簿未找到六位數字驗證碼', 'No 6-digit code found in clipboard'),
+      );
+      return;
+    }
+    final clean = digits.substring(0, 6);
+    HapticFeedback.selectionClick();
+    _code.value = TextEditingValue(
+      text: clean,
+      selection: const TextSelection.collapsed(offset: 6),
+    );
+    await _prepare(clean);
   }
 
   Widget _posKeypadButton(String label, String value, {bool muted = false}) {
@@ -1886,14 +1911,25 @@ class _ScanScreenState extends State<ScanScreen> {
             const LinearProgressIndicator(),
           ],
           const SizedBox(height: 8),
-          TextButton.icon(
-            onPressed: _handled
-                ? null
-                : () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => ScanBatchScreen(api: widget.api))),
-            icon: const Icon(Icons.playlist_add_check_rounded),
-            label: Text(context.tr('批量核銷', 'Batch redemption')),
-            style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton.icon(
+                key: const ValueKey('scan-paste-code-btn'),
+                onPressed: _handled ? null : _pasteFromClipboard,
+                icon: const Icon(Icons.content_paste_go_rounded, size: 18),
+                label: Text(context.tr('貼上驗證碼', 'Paste code')),
+              ),
+              TextButton.icon(
+                onPressed: _handled
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => ScanBatchScreen(api: widget.api))),
+                icon: const Icon(Icons.playlist_add_check_rounded),
+                label: Text(context.tr('批量核銷', 'Batch redemption')),
+              ),
+            ],
           ),
         ]),
       );
@@ -2156,6 +2192,86 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 }
 
+class ShiftHandoverSummary {
+  const ShiftHandoverSummary({
+    required this.totalCount,
+    required this.activeCount,
+    required this.revokedCount,
+    required this.shopCount,
+    required this.topCouponName,
+    required this.topCouponCount,
+    required this.clipboardText,
+  });
+
+  final int totalCount;
+  final int activeCount;
+  final int revokedCount;
+  final int shopCount;
+  final String? topCouponName;
+  final int topCouponCount;
+  final String clipboardText;
+}
+
+ShiftHandoverSummary? buildShiftHandoverSummary(
+  List<Map<String, dynamic>> records, {
+  String? scopeLabel,
+  required bool english,
+}) {
+  if (records.isEmpty) return null;
+  var revokedCount = 0;
+  final shops = <String>{};
+  final activeByCoupon = <String, int>{};
+
+  for (final r in records) {
+    final revoked = r['revoked'] == true;
+    if (revoked) {
+      revokedCount++;
+    } else {
+      final cname = '${r['coupon_name'] ?? ''}'.trim();
+      if (cname.isNotEmpty) {
+        activeByCoupon[cname] = (activeByCoupon[cname] ?? 0) + 1;
+      }
+    }
+    final sname = '${r['shop_name'] ?? ''}'.trim();
+    if (sname.isNotEmpty) shops.add(sname);
+  }
+  final activeCount = records.length - revokedCount;
+  String? topCouponName;
+  var topCouponCount = 0;
+  for (final entry in activeByCoupon.entries) {
+    if (entry.value > topCouponCount) {
+      topCouponName = entry.key;
+      topCouponCount = entry.value;
+    }
+  }
+  final scope = (scopeLabel ?? '').trim().isEmpty
+      ? (english ? 'All dates' : '不限日期')
+      : scopeLabel!.trim();
+  final topLine = topCouponName == null
+      ? ''
+      : english
+          ? '\nTop redeemed: $topCouponName ($topCouponCount)'
+          : '\n熱門核銷券：$topCouponName（$topCouponCount 筆）';
+  final shopLine = shops.isEmpty
+      ? ''
+      : english
+          ? ' · Stores: ${shops.length}'
+          : ' · 涉及門店 ${shops.length} 間';
+  final clipboardText = english
+      ? '[Coupon!Go Shift Handover] $scope\nActive: $activeCount · Reversed: $revokedCount$shopLine$topLine'
+      : '【Coupon!Go 收銀交班核銷摘要】$scope\n有效核銷：$activeCount 筆 · 已撤銷：$revokedCount 筆$shopLine$topLine';
+
+  return ShiftHandoverSummary(
+    totalCount: records.length,
+    activeCount: activeCount,
+    revokedCount: revokedCount,
+    shopCount: shops.length,
+    topCouponName: topCouponName,
+    topCouponCount: topCouponCount,
+    clipboardText: clipboardText,
+  );
+}
+
 /// Vendor redemption records (UI_SPEC §8): date filter + CSV export.
 class RedemptionRecordsScreen extends StatefulWidget {
   const RedemptionRecordsScreen({super.key, required this.api});
@@ -2173,6 +2289,7 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
   List<Map<String, dynamic>> _records = [];
   bool _loading = false;
   bool _exporting = false;
+  bool _revokedOnly = false;
   String? _error;
   _RedemptionDateRange _range = (from: null, to: null);
   late final ApiClient _ownerApi;
@@ -2211,6 +2328,7 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
       _records = [];
       _loading = false;
       _exporting = false;
+      _revokedOnly = false;
       _error = 'session';
     });
   }
@@ -2328,6 +2446,7 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
     );
     if (picked == null || !_sameSession || _range != range) return;
     setState(() {
+      _revokedOnly = false;
       _range = isFrom
           ? (from: picked, to: range.to)
           : (from: range.from, to: picked);
@@ -2457,6 +2576,7 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                       key: const ValueKey('vendor-date-clear'),
                       onPressed: () {
                         setState(() {
+                          _revokedOnly = false;
                           _range = (from: null, to: null);
                         });
                         _load();
@@ -2506,6 +2626,7 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                                         final today = DateTime(
                                             now.year, now.month, now.day);
                                         setState(() {
+                                          _revokedOnly = false;
                                           _range = (
                                             from: today
                                                 .subtract(Duration(days: days)),
@@ -2523,10 +2644,26 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                     if (!_loading && _error == null && _records.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Builder(builder: (context) {
-                        final revokedCount = _records
-                            .where((r) => r['revoked'] == true)
-                            .length;
-                        final activeCount = _records.length - revokedCount;
+                        final en = LanguageScope.of(context).english;
+                        final scopeLabel = switch (_range) {
+                          (from: final from?, to: final to?) => context.tr(
+                              '${_dateLabel(from)} 至 ${_dateLabel(to)}',
+                              '${_dateLabel(from)} to ${_dateLabel(to)}'),
+                          (from: final from?, to: null) => context.tr(
+                              '由 ${_dateLabel(from)} 起',
+                              'From ${_dateLabel(from)}'),
+                          (from: null, to: final to?) => context.tr(
+                              '截至 ${_dateLabel(to)}',
+                              'Through ${_dateLabel(to)}'),
+                          _ => context.tr('不限日期', 'All dates'),
+                        };
+                        final handover = buildShiftHandoverSummary(
+                          _records,
+                          scopeLabel: scopeLabel,
+                          english: en,
+                        )!;
+                        final activeCount = handover.activeCount;
+                        final revokedCount = handover.revokedCount;
                         return Container(
                           key: const ValueKey('vendor-records-summary'),
                           padding: const EdgeInsets.symmetric(
@@ -2537,17 +2674,96 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                             border:
                                 Border.all(color: const Color(0xFFF0D9A7)),
                           ),
-                          child: Text(
-                            context.tr(
-                              '有效核銷 $activeCount 筆 · 已撤銷 $revokedCount 筆',
-                              '$activeCount active · $revokedCount reversed',
-                            ),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF7A4E00),
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  context.tr(
+                                    '有效核銷 $activeCount 筆 · 已撤銷 $revokedCount 筆',
+                                    '$activeCount active · $revokedCount reversed',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF7A4E00),
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (revokedCount > 0 || _revokedOnly) ...[
+                                InkWell(
+                                  key: const ValueKey(
+                                      'vendor-filter-revoked-only'),
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () => setState(
+                                      () => _revokedOnly = !_revokedOnly),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: _revokedOnly
+                                          ? const Color(0xFFC82832)
+                                          : Colors.white,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: _revokedOnly
+                                            ? const Color(0xFFC82832)
+                                            : const Color(0xFFD9BC7E),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      context.tr('只看撤銷 ($revokedCount)',
+                                          'Reversed ($revokedCount)'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: _revokedOnly
+                                            ? Colors.white
+                                            : const Color(0xFF7A4E00),
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures()
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              InkWell(
+                                key: const ValueKey(
+                                    'vendor-copy-shift-handover'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(
+                                      text: handover.clipboardText));
+                                  showCgToast(
+                                    context,
+                                    context.tr('已複製交班核銷摘要，可貼到 WhatsApp 交更',
+                                        'Shift handover summary copied'),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                        color: const Color(0xFFD9BC7E)),
+                                  ),
+                                  child: Text(
+                                    context.tr('交班摘要', 'Shift slip'),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF7A4E00),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         );
                       }),
@@ -2601,50 +2817,57 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                               )
                             : RefreshIndicator(
                                 onRefresh: _load,
-                                child: ListView.builder(
-                                  itemCount: _records.length,
-                                  itemBuilder: (_, i) {
-                                    final r = _records[i];
-                                    final revoked = r['revoked'] == true;
-                                    final deadline = DateTime.tryParse(
-                                        r['revoke_until'] as String? ?? '');
-                                    final canRevoke = !revoked &&
-                                        deadline != null &&
-                                        deadline.isAfter(DateTime.now());
-                                    return Card(
-                                      margin: const EdgeInsets.fromLTRB(
-                                          CgTheme.pageInset,
-                                          CgTheme.space8,
-                                          CgTheme.pageInset,
-                                          0),
-                                      child: ListTile(
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                                horizontal: CgTheme.pageInset),
-                                        title:
-                                            Text('${r['coupon_name'] ?? ''}'),
-                                        subtitle: Text(
-                                            '${r['shop_name'] ?? ''} · ${r['scanned_at'] ?? ''}'),
-                                        trailing: canRevoke
-                                            ? TextButton(
-                                                onPressed: _revokingId == null
-                                                    ? () => _revokeRecord(r)
-                                                    : null,
-                                                child: Text(context.tr('撤銷核銷',
-                                                    'Reverse redemption')),
-                                              )
-                                            : MerchantStatusPill(
-                                                label: revoked
-                                                    ? context.tr(
-                                                        '已撤銷', 'Reversed')
-                                                    : context.tr(
-                                                        '已核銷', 'Redeemed'),
-                                                active: !revoked,
-                                              ),
-                                      ),
-                                    );
-                                  },
-                                ),
+                                child: Builder(builder: (context) {
+                                  final visibleRecords = _revokedOnly
+                                      ? _records
+                                          .where((r) => r['revoked'] == true)
+                                          .toList()
+                                      : _records;
+                                  return ListView.builder(
+                                    itemCount: visibleRecords.length,
+                                    itemBuilder: (_, i) {
+                                      final r = visibleRecords[i];
+                                      final revoked = r['revoked'] == true;
+                                      final deadline = DateTime.tryParse(
+                                          r['revoke_until'] as String? ?? '');
+                                      final canRevoke = !revoked &&
+                                          deadline != null &&
+                                          deadline.isAfter(DateTime.now());
+                                      return Card(
+                                        margin: const EdgeInsets.fromLTRB(
+                                            CgTheme.pageInset,
+                                            CgTheme.space8,
+                                            CgTheme.pageInset,
+                                            0),
+                                        child: ListTile(
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  horizontal: CgTheme.pageInset),
+                                          title:
+                                              Text('${r['coupon_name'] ?? ''}'),
+                                          subtitle: Text(
+                                              '${r['shop_name'] ?? ''} · ${r['scanned_at'] ?? ''}'),
+                                          trailing: canRevoke
+                                              ? TextButton(
+                                                  onPressed: _revokingId == null
+                                                      ? () => _revokeRecord(r)
+                                                      : null,
+                                                  child: Text(context.tr('撤銷核銷',
+                                                      'Reverse redemption')),
+                                                )
+                                              : MerchantStatusPill(
+                                                  label: revoked
+                                                      ? context.tr(
+                                                          '已撤銷', 'Reversed')
+                                                      : context.tr(
+                                                          '已核銷', 'Redeemed'),
+                                                  active: !revoked,
+                                                ),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                }),
                               ),
               ),
             ],

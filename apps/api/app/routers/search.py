@@ -2,13 +2,14 @@
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import google_places, models
 from ..database import get_db
+from ..http_etag import json_with_etag
 from ..serializers import coupons_out_batch
 from ..deps import get_current_user
 
@@ -26,27 +27,70 @@ def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+from decimal import Decimal
+from ..models_packages import Package
+from ..qbot_places import expand_place_search_terms
+
+
+def _fmt_hkd(val) -> str:
+    d = Decimal(str(val or 0))
+    return str(int(d)) if d == d.to_integral_value() else f"{d:.2f}"
+
+
 @router.post("/auto-suggestion-new")
 def auto_suggestion(keyword: str, db: Session = Depends(get_db)):
-    """Three-branch suggestion (from REVERSE.md §2):
-    coupon -> coupon detail; non-coupon + has_branch=1 -> branch detail;
-    otherwise -> shop detail."""
+    """Unified Search 2.0 (four-branch):
+    coupon -> coupon detail; package -> package detail;
+    non-coupon + has_branch=1 -> branch detail; otherwise -> shop detail.
+    Also expands 35+ HK landmarks/MTR malls (e.g. '海港城' -> '尖沙咀') via qbot_places."""
     kw_low = keyword.strip().lower()
     if not kw_low:
         return {"suggestions": [], "keyword": keyword}
+    now = _now()
+    place_terms, residual_terms = expand_place_search_terms(keyword)
     out = []
+
+    coupon_clauses = [
+        func.lower(models.Coupon.coupon_name).contains(kw_low, autoescape=True),
+        func.lower(func.coalesce(models.Coupon.name_en, "")).contains(kw_low, autoescape=True),
+    ]
+    if place_terms:
+        place_shop_match = or_(
+            *[
+                or_(
+                    func.lower(func.coalesce(models.Shop.address, "")).contains(pt, autoescape=True),
+                    func.lower(func.coalesce(models.Area.name, "")).contains(pt, autoescape=True),
+                    func.lower(func.coalesce(models.Area.name_en, "")).contains(pt, autoescape=True),
+                )
+                for pt in place_terms
+            ]
+        )
+        if residual_terms:
+            res_match = and_(
+                *[
+                    or_(
+                        func.lower(models.Coupon.coupon_name).contains(rt, autoescape=True),
+                        func.lower(func.coalesce(models.Coupon.name_en, "")).contains(rt, autoescape=True),
+                        func.lower(models.Shop.name).contains(rt, autoescape=True),
+                        func.lower(func.coalesce(models.Shop.name_en, "")).contains(rt, autoescape=True),
+                    )
+                    for rt in residual_terms
+                ]
+            )
+            coupon_clauses.append(and_(place_shop_match, res_match))
+        else:
+            coupon_clauses.append(place_shop_match)
+
     coupons = (
         db.query(models.Coupon)
         .join(models.Shop, models.Coupon.shop_id == models.Shop.id)
+        .outerjoin(models.Area, models.Shop.area_id == models.Area.id)
         .filter(
             models.Shop.is_approved.is_(True),
             models.Coupon.status == "active",
-            models.Coupon.valid_from <= _now(),
-            models.Coupon.valid_to > _now(),
-            or_(
-                func.lower(models.Coupon.coupon_name).contains(kw_low, autoescape=True),
-                func.lower(func.coalesce(models.Coupon.name_en, "")).contains(kw_low, autoescape=True),
-            ),
+            models.Coupon.valid_from <= now,
+            models.Coupon.valid_to > now,
+            or_(*coupon_clauses),
         )
         .order_by(models.Coupon.id)
         .limit(5)
@@ -55,18 +99,105 @@ def auto_suggestion(keyword: str, db: Session = Depends(get_db)):
     for row in coupons_out_batch(db, coupons):
         out.append({"kind": "coupon", "id": row["id"], "title": row["coupon_name"],
                     "subtitle": "", "has_branch": 0, "offer_decision": row["offer_decision"]})
+
+    pkg_clauses = [
+        func.lower(Package.name).contains(kw_low, autoescape=True),
+        func.lower(func.coalesce(Package.name_en, "")).contains(kw_low, autoescape=True),
+        func.lower(models.Shop.name).contains(kw_low, autoescape=True),
+        func.lower(func.coalesce(models.Shop.name_en, "")).contains(kw_low, autoescape=True),
+    ]
+    if place_terms:
+        pkg_place_match = or_(
+            *[
+                or_(
+                    func.lower(func.coalesce(models.Shop.address, "")).contains(pt, autoescape=True),
+                    func.lower(func.coalesce(models.Area.name, "")).contains(pt, autoescape=True),
+                    func.lower(func.coalesce(models.Area.name_en, "")).contains(pt, autoescape=True),
+                )
+                for pt in place_terms
+            ]
+        )
+        if residual_terms:
+            pkg_res_match = and_(
+                *[
+                    or_(
+                        func.lower(Package.name).contains(rt, autoescape=True),
+                        func.lower(func.coalesce(Package.name_en, "")).contains(rt, autoescape=True),
+                        func.lower(func.coalesce(Package.items, "")).contains(rt, autoescape=True),
+                        func.lower(models.Shop.name).contains(rt, autoescape=True),
+                        func.lower(func.coalesce(models.Shop.name_en, "")).contains(rt, autoescape=True),
+                    )
+                    for rt in residual_terms
+                ]
+            )
+            pkg_clauses.append(and_(pkg_place_match, pkg_res_match))
+        else:
+            pkg_clauses.append(pkg_place_match)
+
+    packages = (
+        db.query(Package, models.Shop)
+        .join(models.Shop, Package.shop_id == models.Shop.id)
+        .outerjoin(models.Area, models.Shop.area_id == models.Area.id)
+        .filter(
+            models.Shop.is_approved.is_(True),
+            Package.status == "active",
+            Package.stock_left > 0,
+            Package.valid_from <= now,
+            Package.valid_to > now,
+            or_(*pkg_clauses),
+        )
+        .order_by(Package.package_price.asc(), Package.id.asc())
+        .limit(5)
+        .all()
+    )
+    for pkg, pkg_shop in packages:
+        price_str = _fmt_hkd(pkg.package_price)
+        out.append({
+            "kind": "package",
+            "id": pkg.id,
+            "title": pkg.name,
+            "title_en": pkg.name_en or "",
+            "subtitle": f"HK${price_str} · {pkg_shop.name}",
+            "sale_price": str(pkg.package_price),
+            "original_price": str(pkg.original_price),
+            "person_count": pkg.person_count,
+            "shop_name": pkg_shop.name,
+            "has_branch": 0,
+        })
+
+    shop_terms = [kw_low, *[pt for pt in place_terms if pt != kw_low]]
+    shop_clauses = [
+        or_(
+            func.lower(models.Shop.name).contains(term, autoescape=True),
+            func.lower(func.coalesce(models.Shop.name_en, "")).contains(term, autoescape=True),
+            func.lower(func.coalesce(models.Shop.address, "")).contains(term, autoescape=True),
+            func.lower(func.coalesce(models.Area.name, "")).contains(term, autoescape=True),
+            func.lower(func.coalesce(models.Area.name_en, "")).contains(term, autoescape=True),
+        )
+        for term in shop_terms
+    ]
+    if place_terms and residual_terms:
+        shop_place = or_(*shop_clauses[1:]) if len(shop_clauses) > 1 else shop_clauses[0]
+        shop_res = and_(
+            *[
+                or_(
+                    func.lower(models.Shop.name).contains(rt, autoescape=True),
+                    func.lower(func.coalesce(models.Shop.name_en, "")).contains(rt, autoescape=True),
+                    func.lower(func.coalesce(models.Shop.description, "")).contains(rt, autoescape=True),
+                )
+                for rt in residual_terms
+            ]
+        )
+        final_shop_filter = or_(shop_clauses[0], and_(shop_place, shop_res))
+    else:
+        final_shop_filter = or_(*shop_clauses)
+
     shops = (
         db.query(models.Shop)
         .outerjoin(models.Area, models.Shop.area_id == models.Area.id)
         .filter(
             models.Shop.is_approved.is_(True),
-            or_(
-                func.lower(models.Shop.name).contains(kw_low, autoescape=True),
-                func.lower(func.coalesce(models.Shop.name_en, "")).contains(kw_low, autoescape=True),
-                func.lower(func.coalesce(models.Shop.address, "")).contains(kw_low, autoescape=True),
-                func.lower(func.coalesce(models.Area.name, "")).contains(kw_low, autoescape=True),
-                func.lower(func.coalesce(models.Area.name_en, "")).contains(kw_low, autoescape=True),
-            ),
+            final_shop_filter,
         )
         .order_by(models.Shop.id)
         .limit(5)
@@ -131,13 +262,13 @@ def delete_search_history(history_id: int = None,
 
 
 @router.get("/new-filter-details")
-def get_filters(db: Session = Depends(get_db)):
-    return {
+def get_filters(db: Session = Depends(get_db), request: Request = None):
+    return json_with_etag(request, {
         "categories": [{"id": c.id, "name": c.name}
                        for c in db.query(models.Category).all()],
         "areas": [{"id": a.id, "name": a.name}
                   for a in db.query(models.Area).all()],
-    }
+    })
 
 
 # ---- Google Places proxy (key lives in local .env, see config.py) ----

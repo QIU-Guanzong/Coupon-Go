@@ -1,8 +1,12 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
+import 'package:share_plus/share_plus.dart';
 
 import '../api_client.dart';
 import '../discovery_location.dart';
+import '../feature_flags.dart';
 import '../language.dart';
 import '../models.dart';
 import '../offer_decision.dart';
@@ -46,11 +50,18 @@ const _packagePreferences = {
   'hotpot': ('火鍋', 'Hot pot'),
   'sushi': ('壽司', 'Sushi'),
   'dim_sum': ('點心', 'Dim sum'),
+  'bbq': ('燒肉', 'BBQ'),
+  'western': ('西餐牛扒', 'Steak & Western'),
+  'buffet': ('放題自助餐', 'Buffet'),
+  'dessert': ('甜品糖水', 'Dessert'),
   'coffee': ('咖啡', 'Coffee'),
-  'vegetarian': ('素食', 'Vegetarian'),
   'cantonese': ('粵菜', 'Cantonese'),
   'seafood': ('海鮮', 'Seafood'),
+  'japanese': ('日式', 'Japanese'),
+  'korean': ('韓式', 'Korean'),
+  'thai': ('泰式', 'Thai'),
   'sichuan': ('川菜', 'Sichuan'),
+  'vegetarian': ('素食', 'Vegetarian'),
 };
 
 class _PackageComparisonDialog extends StatefulWidget {
@@ -196,19 +207,56 @@ class _PackageComparisonDialogState extends State<_PackageComparisonDialog> {
   }
 }
 
+class _QBotSessionSnapshot {
+  _QBotSessionSnapshot({
+    required this.apiIdentity,
+    required this.sessionRevision,
+    required this.messages,
+    required this.shoppingContext,
+    required this.latestFollowUps,
+    required this.allowedCatalog,
+    required this.allowedFreeform,
+  });
+
+  final int apiIdentity;
+  final int sessionRevision;
+  final List<(String, String, String?, List<QBotOffer>, List<Shop>)> messages;
+  final Map<String, dynamic>? shoppingContext;
+  final List<String> latestFollowUps;
+  final bool allowedCatalog;
+  final bool allowedFreeform;
+}
+
 /// Q仔 uses the Coupon GO server for catalog-grounded answers.
 class QBotScreen extends StatefulWidget {
-  const QBotScreen({super.key, required this.api});
+  const QBotScreen({
+    super.key,
+    required this.api,
+    this.initialPrompt,
+    this.initialLocalLookup = false,
+    this.initialContextLabel,
+    this.initialPosition,
+    this.persistSession = false,
+  });
+
   final ApiClient api;
+  final String? initialPrompt;
+  final bool initialLocalLookup;
+  final String? initialContextLabel;
+  final ({double lat, double lng})? initialPosition;
+  final bool persistSession;
 
   @override
   State<QBotScreen> createState() => _QBotScreenState();
 }
 
 class _QBotScreenState extends State<QBotScreen> {
+  static _QBotSessionSnapshot? _cachedSession;
+
   final _ctrl = TextEditingController();
   final _scroll = ScrollController();
   final _messages = <(String, String, String?, List<QBotOffer>, List<Shop>)>[];
+  final _messageActionRoutes = <int, String>{};
   Map<String, dynamic>? _shoppingContext;
   bool _locating = false;
   List<String> _latestFollowUps = const [];
@@ -255,12 +303,108 @@ class _QBotScreenState extends State<QBotScreen> {
     ('觀塘', 'Kwun Tong'),
   ];
 
-  static const _plannerSlots = [
-    ('午市', 'Lunch'),
-    ('下午茶', 'Tea time'),
-    ('晚市', 'Dinner'),
-    ('宵夜', 'Late night'),
-  ];
+  static const _plannerSlots = <String, (String, String)>{
+    'lunch': ('午市', 'Lunch'),
+    'tea': ('下午茶', 'Tea time'),
+    'dinner': ('晚市', 'Dinner'),
+    'late_night': ('宵夜', 'Late night'),
+  };
+
+  static String? _normalizeSlotKey(Object? raw) {
+    if (raw is! String) return null;
+    final v = raw.trim().toLowerCase();
+    return switch (v) {
+      'lunch' || '午市' || '午餐' => 'lunch',
+      'tea' || '下午茶' || 'tea time' => 'tea',
+      'dinner' || '晚市' || '晚餐' => 'dinner',
+      'late_night' || '宵夜' || 'late night' => 'late_night',
+      _ => null,
+    };
+  }
+
+  void _syncMixerFromContext(Map<String, dynamic>? ctx) {
+    if (ctx == null) return;
+    final d = ctx['district'];
+    _ctxDistrict = d is String && d.trim().isNotEmpty ? d.trim() : null;
+    final p = ctx['people'];
+    _ctxPeople = p is num && p > 0 ? p.toInt() : null;
+    final perP = ctx['per_person'];
+    if (perP != null && '$perP'.trim().isNotEmpty) {
+      final numVal = double.tryParse('$perP');
+      _ctxBudget = numVal != null && numVal == numVal.roundToDouble()
+          ? '${numVal.round()}'
+          : '$perP';
+    } else if (ctx['total'] == null) {
+      _ctxBudget = null;
+    }
+    final likes = ctx['likes'];
+    if (likes is List && likes.isNotEmpty && likes.first is String) {
+      final firstLike = likes.first as String;
+      if (_packagePreferences.containsKey(firstLike)) {
+        _ctxCuisine = firstLike;
+      }
+    } else if (likes is List && likes.isEmpty) {
+      _ctxCuisine = null;
+    }
+    _ctxSlot = _normalizeSlotKey(ctx['slot']);
+    _mealFilters = {
+      if (ctx['today'] == true) MealFilter.today,
+      if (ctx['walk_in'] == true) MealFilter.walkIn,
+      if (ctx['no_service'] == true) MealFilter.noService,
+    };
+  }
+
+  void _saveSessionSnapshot() {
+    if (!widget.persistSession) return;
+    if (_messages.isEmpty && _shoppingContext == null) {
+      _cachedSession = null;
+      return;
+    }
+    _cachedSession = _QBotSessionSnapshot(
+      apiIdentity: identityHashCode(widget.api),
+      sessionRevision: widget.api.sessionRevision,
+      messages: List.of(_messages),
+      shoppingContext: _shoppingContext == null
+          ? null
+          : Map<String, dynamic>.of(_shoppingContext!),
+      latestFollowUps: List.of(_latestFollowUps),
+      allowedCatalog: _allowedCatalogForThisVisit,
+      allowedFreeform: _allowedForThisVisit,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.persistSession) {
+      final snap = _cachedSession;
+      if (snap != null &&
+          snap.apiIdentity == identityHashCode(widget.api) &&
+          snap.sessionRevision == widget.api.sessionRevision) {
+        _messages.addAll(snap.messages);
+        _shoppingContext = snap.shoppingContext == null
+            ? null
+            : Map<String, dynamic>.of(snap.shoppingContext!);
+        _latestFollowUps = List.of(snap.latestFollowUps);
+        _allowedCatalogForThisVisit = snap.allowedCatalog;
+        _allowedForThisVisit = snap.allowedFreeform;
+        _syncMixerFromContext(_shoppingContext);
+      } else {
+        _cachedSession = null;
+      }
+    }
+    final prompt = widget.initialPrompt?.trim();
+    if (prompt != null && prompt.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_ask(
+          prompt,
+          localLookup: widget.initialLocalLookup,
+          position: widget.initialPosition,
+        ));
+      });
+    }
+  }
 
   List<QBotOffer> get _latestOffers {
     final seen = <String>{};
@@ -280,11 +424,12 @@ class _QBotScreenState extends State<QBotScreen> {
   Future<void> _runPlannerQuery() async {
     if (_sending) return;
     final t = context.tr;
+    final slotPair = _ctxSlot != null ? _plannerSlots[_ctxSlot!] : null;
     final parts = <String>[
       if (_mealFilters.isNotEmpty) t('比較套餐', 'Compare packages'),
       for (final field in _mealFilters) t(field.zh, field.en),
       if (_ctxDistrict != null) _ctxDistrict!,
-      if (_ctxSlot != null) _ctxSlot!,
+      if (slotPair != null) t(slotPair.$1, slotPair.$2),
       if (_ctxPeople != null) t('$_ctxPeople 位', '$_ctxPeople people'),
       if (_ctxBudget != null)
         t('每人預算 HK\$$_ctxBudget', 'per person HK\$$_ctxBudget'),
@@ -300,9 +445,13 @@ class _QBotScreenState extends State<QBotScreen> {
       if (_ctxDistrict != null) 'district': _ctxDistrict,
       if (_ctxPeople != null) 'people': _ctxPeople,
       if (_ctxBudget != null) 'per_person': _ctxBudget,
-      if (_ctxCuisine != null) 'preference': _ctxCuisine,
+      if (_ctxCuisine != null) 'likes': [_ctxCuisine],
       if (_ctxSlot != null) 'slot': _ctxSlot,
-      if (_mealFilters.isNotEmpty || _ctxPeople != null || _ctxBudget != null || _ctxCuisine != null)
+      if (_mealFilters.isNotEmpty ||
+          _ctxPeople != null ||
+          _ctxBudget != null ||
+          _ctxCuisine != null ||
+          (_ctxSlot != null && _ctxDistrict == null))
         'package': true,
     };
     final query = t('${parts.join(" · ")} 有咩精選優惠？',
@@ -444,6 +593,10 @@ class _QBotScreenState extends State<QBotScreen> {
     final field = _relaxField;
     if (field != null) {
       next[key] = false;
+    } else if (key == 'refundable') {
+      next['refundable'] = false;
+    } else if (key == 'people') {
+      next['people'] = null;
     } else if (key == 'per_person') {
       final current = double.tryParse('${previous[key]}');
       if (current == null) return;
@@ -454,10 +607,63 @@ class _QBotScreenState extends State<QBotScreen> {
     setState(() {
       _shoppingContext = next;
       if (field != null) _mealFilters = {..._mealFilters}..remove(field);
+      if (key == 'people') _ctxPeople = null;
       if (key == 'per_person') _ctxBudget = next[key].toString();
     });
-    _ask(context.tr('再比較套餐', 'More options for packages'),
-        localLookup: true, position: _activePosition);
+    _ask(
+      key == 'people'
+          ? context.tr('不限人數再比較套餐', 'Any party size packages')
+          : context.tr('再比較套餐', 'More options for packages'),
+      localLookup: true,
+      position: _activePosition,
+    );
+  }
+
+  void _clearSingleContextField(String fieldKey) {
+    if (_sending || _shoppingContext == null) return;
+    HapticFeedback.selectionClick();
+    final next = Map<String, dynamic>.of(_shoppingContext!);
+    String followQuery = context.tr('再比較套餐', 'More options for packages');
+    switch (fieldKey) {
+      case 'district':
+        next['district'] = null;
+        _ctxDistrict = null;
+        followQuery = context.tr('不限地區再比較套餐', 'Any area packages');
+      case 'slot':
+        next['slot'] = null;
+        _ctxSlot = null;
+        followQuery = context.tr('隨時再比較套餐', 'Anytime packages');
+      case 'people':
+        next['people'] = null;
+        _ctxPeople = null;
+        followQuery = context.tr('不限人數再比較套餐', 'Any party size packages');
+      case 'budget':
+        next['per_person'] = null;
+        next['total'] = null;
+        _ctxBudget = null;
+        followQuery = context.tr('不限預算再比較套餐', 'Any budget packages');
+      case 'likes':
+        next['likes'] = const <String>[];
+        _ctxCuisine = null;
+        followQuery = context.tr('不限口味再比較套餐', 'Any cuisine packages');
+      case 'walk_in':
+        next['walk_in'] = false;
+        _mealFilters = {..._mealFilters}..remove(MealFilter.walkIn);
+        followQuery = context.tr('可預約再比較套餐', 'Allow booking packages');
+      case 'no_service':
+        next['no_service'] = false;
+        _mealFilters = {..._mealFilters}..remove(MealFilter.noService);
+        followQuery = context.tr('可加一再比較套餐', 'Service fee ok packages');
+      case 'today':
+        next['today'] = false;
+        _mealFilters = {..._mealFilters}..remove(MealFilter.today);
+        followQuery = context.tr('不限今日再比較套餐', 'Any day packages');
+      case 'refundable':
+        next['refundable'] = false;
+        followQuery = context.tr('不限隨時退再比較套餐', 'Any refund policy packages');
+    }
+    setState(() => _shoppingContext = next);
+    unawaited(_ask(followQuery, localLookup: true, position: _activePosition));
   }
 
   MealFilter? get _relaxField => switch (_relaxOne) {
@@ -465,10 +671,24 @@ class _QBotScreenState extends State<QBotScreen> {
     'no_service' => MealFilter.noService, _ => null,
   };
 
+  String _relaxButtonLabel(BuildContext context) {
+    if (_relaxField != null) {
+      return context.tr('放寬${_relaxField!.zh}', 'Remove ${_relaxField!.en}');
+    }
+    return switch (_relaxOne) {
+      'refundable' => context.tr('放寬隨時退', 'Allow non-refundable'),
+      'people' => context.tr('放寬人數限制', 'Flexible party size'),
+      _ => context.tr('放寬 +\$50', '+HK\$50'),
+    };
+  }
+
   Widget _plannerCapsulesBar() {
     final t = context.tr;
     final canRelax = _latestLookup?.empty == true && _shoppingContext != null &&
-        (_relaxField != null || _relaxOne == 'per_person');
+        (_relaxField != null ||
+            _relaxOne == 'per_person' ||
+            _relaxOne == 'refundable' ||
+            _relaxOne == 'people');
     final hasAny = canRelax || _mealFilters.isNotEmpty || _ctxDistrict != null ||
         _ctxPeople != null ||
         _ctxBudget != null ||
@@ -615,7 +835,10 @@ class _QBotScreenState extends State<QBotScreen> {
                 _plannerCapsule(
                   capsuleKey: const ValueKey('qbot-pill-slot'),
                   icon: Icons.schedule_rounded,
-                  label: _ctxSlot ?? t('時段', 'Time'),
+                  label: _ctxSlot != null && _plannerSlots.containsKey(_ctxSlot)
+                      ? t(_plannerSlots[_ctxSlot]!.$1,
+                          _plannerSlots[_ctxSlot]!.$2)
+                      : t('時段', 'Time'),
                   active: _ctxSlot != null,
                   onTap: _sending
                       ? null
@@ -624,13 +847,16 @@ class _QBotScreenState extends State<QBotScreen> {
                             current: _ctxSlot,
                             options: [
                               (null, '隨時', 'Anytime'),
-                              for (final s in _plannerSlots) (s.$1, s.$1, s.$2),
+                              for (final entry in _plannerSlots.entries)
+                                (entry.key, entry.value.$1, entry.value.$2),
                             ],
                             onSelected: (v) => _ctxSlot = v,
                           ),
                 ),
-                MealFilterChips(_mealFilters, (f) =>
-                  setState(() => _mealFilters = toggleMealFilter(_mealFilters, f)), withBudget: false),
+                MealFilterChips(_mealFilters, (f) {
+                  setState(() => _mealFilters = toggleMealFilter(_mealFilters, f));
+                  unawaited(_runPlannerQuery());
+                }, withBudget: false),
                 if (hasAny) ...[
                   const SizedBox(width: 8),
                   InkWell(
@@ -698,7 +924,7 @@ class _QBotScreenState extends State<QBotScreen> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            _relaxField == null ? t('放寬 +\$50', '+HK\$50') : t('放寬${_relaxField!.zh}', 'Remove ${_relaxField!.en}'),
+                            _relaxButtonLabel(context),
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -759,6 +985,7 @@ class _QBotScreenState extends State<QBotScreen> {
 
   @override
   void dispose() {
+    _saveSessionSnapshot();
     _ctrl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -1048,11 +1275,13 @@ class _QBotScreenState extends State<QBotScreen> {
         }
         if (data['shopping_context'] case final Map<String, dynamic> options) {
           _shoppingContext = options;
+          _syncMixerFromContext(options);
           if (!needsLocation) {
             _activePosition =
                 options['district'] == null ? searchPosition : null;
           }
         }
+        final msgIdx = _messages.length;
         _messages.add((
           'assistant',
           answer,
@@ -1060,12 +1289,32 @@ class _QBotScreenState extends State<QBotScreen> {
           offers,
           places,
         ));
+        final actionRoute = data['action_route'];
+        if (actionRoute is String &&
+            const {
+              '/stamps',
+              '/points-mall',
+              '/bargain',
+              '/bargains',
+              '/wallet',
+              '/orders',
+              '/orders/refunds',
+              '/packages',
+              '/nearby',
+              '/notifications',
+              '/login',
+              '/cashback',
+            }.contains(actionRoute) &&
+            (actionRoute != '/cashback' || cashbackEnabled)) {
+          _messageActionRoutes[msgIdx] = actionRoute;
+        }
         _latestFollowUps = (data['follow_ups'] as List? ?? const [])
             .whereType<String>()
             .map((s) => s.trim())
             .where((s) => s.isNotEmpty)
             .take(3)
             .toList();
+        _saveSessionSnapshot();
       });
     } catch (error) {
       if (mounted && id == _conversation) {
@@ -1151,6 +1400,26 @@ class _QBotScreenState extends State<QBotScreen> {
     }
   }
 
+  Widget _decisionBadge(String text, {required Color fg, required Color bg, Color? border}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: border == null ? null : Border.all(color: border, width: 0.8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+          color: fg,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
   Widget _offerTile(QBotOffer offer) {
     final (label, icon, accent, bg) = switch (offer.kind) {
       QBotOfferKind.coupon => (
@@ -1168,21 +1437,53 @@ class _QBotScreenState extends State<QBotScreen> {
       QBotOfferKind.bargain => (
           context.tr('砍價', 'Bargain'),
           Icons.bolt_rounded,
-          const Color(0xFF7B1FA2),
-          const Color(0xFFF6EFFB),
+          const Color(0xFFC83E1E),
+          const Color(0xFFFFF2EC),
         ),
     };
     final price = offer.price;
     final each = offer.perPerson;
-    final feeNote = offer.feesConfirmed == false ? context.tr(' · 附加費待確認', ' · Fees to confirm') : '';
+    final feeNote = offer.feesConfirmed == false
+        ? context.tr(' · 附加費待確認', ' · Fees to confirm')
+        : '';
     final cost = price == null
         ? null
         : price == 0 && offer.kind == QBotOfferKind.coupon
             ? context.tr('免費領取', 'Free to claim')
             : each == null
-                ? formatHkd(price)
+                ? (offer.kind == QBotOfferKind.bargain
+                    ? context.tr('底價 ${formatHkd(price)}', 'Floor ${formatHkd(price)}')
+                    : formatHkd(price))
                 : context.tr('${formatHkd(price)} · 人均約 ${formatHkd(each)}$feeNote',
                     '${formatHkd(price)} · about ${formatHkd(each)} per person$feeNote');
+    final badges = <Widget>[
+      if (offer.savingPct != null && offer.savingPct! >= 5)
+        _decisionBadge(
+          context.tr('慳 ${offer.savingPct!.round()}%',
+              'Save ${offer.savingPct!.round()}%'),
+          fg: CgColors.primary,
+          bg: const Color(0xFFFFECEA),
+          border: const Color(0xFFF3C3BE),
+        ),
+      if (offer.needBooking == false)
+        _decisionBadge(
+          context.tr('免預約', 'Walk-in'),
+          fg: const Color(0xFF1E6B43),
+          bg: const Color(0xFFEAF7F0),
+        ),
+      if (offer.refundPolicy == 'anytime')
+        _decisionBadge(
+          context.tr('隨時退', 'Refundable'),
+          fg: const Color(0xFF7D4900),
+          bg: const Color(0xFFFFF4E0),
+        ),
+      if (offer.stockLeft != null && offer.stockLeft! <= 5)
+        _decisionBadge(
+          context.tr('僅餘 ${offer.stockLeft} 份', '${offer.stockLeft} left'),
+          fg: const Color(0xFF9A3412),
+          bg: const Color(0xFFFFF1E6),
+        ),
+    ];
     return Card(
       margin: const EdgeInsets.only(top: 8),
       elevation: 0,
@@ -1195,7 +1496,7 @@ class _QBotScreenState extends State<QBotScreen> {
       child: ListTile(
         key: ValueKey('qbot-offer-${offer.kind.name}-${offer.id}'),
         enabled: _openingOffer == null,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         leading: Container(
           width: 38,
           height: 38,
@@ -1210,14 +1511,62 @@ class _QBotScreenState extends State<QBotScreen> {
           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         ),
         subtitle: Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Text(
-            '$label · ${offer.shop}${cost == null ? '' : '\n$cost'}',
-            style: const TextStyle(
-              fontSize: 12.5,
-              height: 1.35,
-              color: CgColors.textSecondary,
-            ),
+          padding: const EdgeInsets.only(top: 3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$label · ${offer.shop}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: CgColors.textSecondary,
+                ),
+              ),
+              if (cost != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          cost,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      if (offer.originalPrice != null &&
+                          price != null &&
+                          offer.originalPrice! > price) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          formatHkd(offer.originalPrice!),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: CgColors.textSecondary,
+                            decoration: TextDecoration.lineThrough,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (badges.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: badges,
+                  ),
+                ),
+            ],
           ),
         ),
         trailing: identical(_openingOffer, offer)
@@ -1243,12 +1592,18 @@ class _QBotScreenState extends State<QBotScreen> {
     final ctx = _shoppingContext;
     if (ctx == null) return const SizedBox.shrink();
     final t = context.tr;
-    final tags = <(IconData, String, VoidCallback?)>[];
+    final tags = <(String, IconData, String, VoidCallback?)>[];
     if (ctx['district'] case final String d when d.trim().isNotEmpty) {
-      tags.add((Icons.place_outlined, d, _sending ? null : _chooseArea));
+      tags.add(('district', Icons.place_outlined, d, _sending ? null : _chooseArea));
+    }
+    final normSlot = _normalizeSlotKey(ctx['slot']);
+    if (normSlot != null && _plannerSlots.containsKey(normSlot)) {
+      final pair = _plannerSlots[normSlot]!;
+      tags.add(('slot', Icons.schedule_rounded, t(pair.$1, pair.$2), null));
     }
     if (ctx['people'] case final num p when p > 0) {
       tags.add((
+        'people',
         Icons.people_outline_rounded,
         t('${p.toInt()} 位', 'Party of ${p.toInt()}'),
         _sending ? null : _openComparison,
@@ -1258,16 +1613,37 @@ class _QBotScreenState extends State<QBotScreen> {
     final tot = ctx['total'];
     if (perP != null && '$perP'.trim().isNotEmpty) {
       tags.add((
+        'budget',
         Icons.payments_outlined,
         t('人均 HK\$$perP', 'HK\$$perP/pp'),
         _sending ? null : () => _openComparison(budgetOnly: true),
       ));
     } else if (tot != null && '$tot'.trim().isNotEmpty) {
       tags.add((
+        'budget',
         Icons.payments_outlined,
         t('預算 HK\$$tot', 'Budget HK\$$tot'),
         _sending ? null : () => _openComparison(budgetOnly: true),
       ));
+    }
+    if (ctx['likes'] case final List likes when likes.isNotEmpty) {
+      final cKey = '${likes.first}';
+      if (_packagePreferences.containsKey(cKey)) {
+        final pair = _packagePreferences[cKey]!;
+        tags.add(('likes', Icons.restaurant_outlined, t(pair.$1, pair.$2), null));
+      }
+    }
+    if (ctx['walk_in'] == true) {
+      tags.add(('walk_in', Icons.event_available_rounded, t('免預約', 'Walk-in'), null));
+    }
+    if (ctx['no_service'] == true) {
+      tags.add(('no_service', Icons.money_off_csred_outlined, t('免加一', 'No 10% fee'), null));
+    }
+    if (ctx['today'] == true) {
+      tags.add(('today', Icons.today_rounded, t('今日可用', 'Today'), null));
+    }
+    if (ctx['refundable'] == true) {
+      tags.add(('refundable', Icons.verified_outlined, t('隨時退', 'Refundable'), null));
     }
     if (tags.isEmpty) return const SizedBox.shrink();
 
@@ -1284,33 +1660,47 @@ class _QBotScreenState extends State<QBotScreen> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final (icon, label, onTap) in tags)
-            InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFEBD3CF)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 13, color: CgColors.primary),
-                    const SizedBox(width: 4),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: CgColors.primary,
-                      ),
+          for (final (fieldKey, icon, label, onTap) in tags)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFEBD3CF)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 13, color: CgColors.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: CgColors.primary,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    key: ValueKey('qbot-clear-ctx-$fieldKey'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _sending ? null : () => _clearSingleContextField(fieldKey),
+                    child: const Padding(
+                      padding: EdgeInsets.all(1),
+                      child: Icon(Icons.close_rounded, size: 13, color: CgColors.textSecondary),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -1367,6 +1757,7 @@ class _QBotScreenState extends State<QBotScreen> {
                   : () => setState(() {
                         _conversation++;
                         _messages.clear();
+                        _messageActionRoutes.clear();
                         _latestFollowUps = const [];
                         _openingOffer = null;
                         _ctxDistrict = null;
@@ -1388,6 +1779,7 @@ class _QBotScreenState extends State<QBotScreen> {
                         _failedLookupQuestion = null;
                         _rateLimited = false;
                         _invalidInput = false;
+                        if (widget.persistSession) _cachedSession = null;
                       })),
         ],
       ),
@@ -1398,6 +1790,42 @@ class _QBotScreenState extends State<QBotScreen> {
                   constraints: const BoxConstraints(maxWidth: 880),
                   child: Column(children: [
                     _plannerCapsulesBar(),
+                    if (widget.initialContextLabel != null &&
+                        widget.initialContextLabel!.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Container(
+                          key: const ValueKey('qbot-context-origin-banner'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF8EE),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: const Color(0xFFEAD4A8)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.auto_awesome_mosaic_rounded,
+                                  size: 15, color: Color(0xFF8A5300)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  t('圍繞「${widget.initialContextLabel}」智能比價與推薦',
+                                      'Comparing deals around "${widget.initialContextLabel}"'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF7D4900),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     Expanded(
                         child: ListView(
                             controller: _scroll,
@@ -1745,6 +2173,135 @@ class _QBotScreenState extends State<QBotScreen> {
                                               ),
                                             ),
                                           ),
+                                        if (m.$1 != 'user' &&
+                                            _messageActionRoutes[idx] != null)
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 8),
+                                            child: InkWell(
+                                              key: ValueKey(
+                                                  'qbot-deep-action-$idx'),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              onTap: () {
+                                                HapticFeedback.selectionClick();
+                                                final rawRoute =
+                                                    _messageActionRoutes[idx]!;
+                                                final targetRoute =
+                                                    rawRoute == '/bargains'
+                                                        ? '/bargain'
+                                                        : rawRoute;
+                                                Navigator.of(context)
+                                                    .pushNamed(targetRoute);
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 11,
+                                                        vertical: 7),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFFFF1EE),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                      color: const Color(
+                                                          0xFFF2C8C2)),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      switch (
+                                                          _messageActionRoutes[
+                                                              idx]) {
+                                                        '/stamps' =>
+                                                          Icons.loyalty_rounded,
+                                                        '/points-mall' => Icons
+                                                            .redeem_rounded,
+                                                        '/wallet' => Icons
+                                                            .account_balance_wallet_outlined,
+                                                        '/orders' => Icons
+                                                            .receipt_long_outlined,
+                                                        '/orders/refunds' => Icons
+                                                            .assignment_return_outlined,
+                                                        '/packages' => Icons
+                                                            .restaurant_menu_rounded,
+                                                        '/nearby' => Icons
+                                                            .map_outlined,
+                                                        '/notifications' => Icons
+                                                            .notifications_active_outlined,
+                                                        '/cashback' => Icons
+                                                            .payments_outlined,
+                                                        '/login' => Icons
+                                                            .login_rounded,
+                                                        _ => Icons.bolt_rounded,
+                                                      },
+                                                      size: 15,
+                                                      color: CgColors.primary,
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Flexible(
+                                                      child: Text(
+                                                        switch (
+                                                            _messageActionRoutes[
+                                                                idx]) {
+                                                          '/stamps' => t(
+                                                              '前往印花卡專區',
+                                                              'Open Stamp Cards'),
+                                                          '/points-mall' => t(
+                                                              '打開 Q Point 商城',
+                                                              'Open Q Point Mall'),
+                                                          '/wallet' => t(
+                                                              '打開 Q Wallet 卡包',
+                                                              'Open Q Wallet'),
+                                                          '/orders' => t(
+                                                              '查看我的訂單',
+                                                              'Open My Orders'),
+                                                          '/orders/refunds' => t(
+                                                              '查看退款處理進度',
+                                                              'Check Refund Status'),
+                                                          '/packages' => t(
+                                                              '瀏覽超值套餐專區',
+                                                              'Browse Packages'),
+                                                          '/nearby' => t(
+                                                              '查看附近好店地圖',
+                                                              'Explore Nearby Shops'),
+                                                          '/notifications' => t(
+                                                              '打開通知中心',
+                                                              'Open Notifications'),
+                                                          '/cashback' => t(
+                                                              '查看堂食返現進度',
+                                                              'Open Cashback'),
+                                                          '/login' => t(
+                                                              '登入查看個人記錄',
+                                                              'Sign in to Account'),
+                                                          _ => t('前往砍價專區',
+                                                              'Open Bargain Zone'),
+                                                        },
+                                                        maxLines: 1,
+                                                        overflow:
+                                                            TextOverflow.ellipsis,
+                                                        style: const TextStyle(
+                                                          fontSize: 12.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color:
+                                                              CgColors.primary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    const Icon(
+                                                      Icons
+                                                          .arrow_forward_rounded,
+                                                      size: 14,
+                                                      color: CgColors.primary,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         if (m.$1 != 'user' && m.$4.length >= 2)
                                           Padding(
                                             padding:
@@ -2076,18 +2633,21 @@ class _DiningPollSheetState extends State<_DiningPollSheet> {
     final details = [
       if (o.shop.isNotEmpty) o.shop,
       if (priceLabel.isNotEmpty) priceLabel,
+      if (o.savingPct != null && o.savingPct! >= 5)
+        context.tr('慳${o.savingPct!.round()}%', '${o.savingPct!.round()}% off'),
+      if (o.needBooking == false) context.tr('免預約', 'Walk-in'),
     ].join(' · ');
     return details.isNotEmpty
         ? '$rank️⃣ ${o.name}（$details）'
         : '$rank️⃣ ${o.name}';
   }
 
-  Future<void> _copyPoll() async {
+  String? _buildPollText() {
     final chosen = _selectedIndices.toList()..sort();
     if (chosen.length < 2) {
       showCgToast(
           context, context.tr('請最少揀選 2 間心水餐廳', 'Pick at least 2 options'));
-      return;
+      return null;
     }
     final t = context.tr;
     final buffer = StringBuffer()
@@ -2102,14 +2662,38 @@ class _DiningPollSheetState extends State<_DiningPollSheet> {
       ..writeln(t('👉 回覆 1 / 2${chosen.length > 2 ? ' / 3' : ''} 即投票！',
           '👉 Reply 1 / 2${chosen.length > 2 ? ' / 3' : ''} to vote!'))
       ..write(publicPortalLink());
-    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    return buffer.toString();
+  }
+
+  Future<void> _copyPoll() async {
+    final text = _buildPollText();
+    if (text == null) return;
+    HapticFeedback.lightImpact();
+    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     Navigator.of(context).pop();
     showCgToast(
       context,
-      t('已複製 WhatsApp 約飯 PK 投票卡，貼到群組即投！',
+      context.tr('已複製 WhatsApp 約飯 PK 投票卡，貼到群組即投！',
           'WhatsApp dining poll copied! Paste into your group chat.'),
     );
+  }
+
+  Future<void> _sharePoll() async {
+    final text = _buildPollText();
+    if (text == null) return;
+    HapticFeedback.lightImpact();
+    final box = context.findRenderObject() as RenderBox?;
+    try {
+      await SharePlus.instance.share(ShareParams(
+        text: text,
+        sharePositionOrigin:
+            box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ));
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      await _copyPoll();
+    }
   }
 
   @override
@@ -2303,17 +2887,35 @@ class _DiningPollSheetState extends State<_DiningPollSheet> {
                 }),
               ],
               const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  key: const ValueKey('qbot-copy-poll'),
-                  style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(160, 48)),
-                  onPressed: _copyPoll,
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                  label: Text(t('複製 WhatsApp 投票邀請',
-                      'Copy WhatsApp poll invite')),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('qbot-share-poll'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(120, 48),
+                        foregroundColor: CgColors.primary,
+                        side: const BorderSide(color: CgColors.primary),
+                      ),
+                      onPressed: _sharePoll,
+                      icon: const Icon(Icons.ios_share_rounded, size: 18),
+                      label: Text(t('一鍵分享', 'Share')),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      key: const ValueKey('qbot-copy-poll'),
+                      style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(160, 48)),
+                      onPressed: _copyPoll,
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: Text(t('複製 WhatsApp 投票邀請',
+                          'Copy WhatsApp poll invite')),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

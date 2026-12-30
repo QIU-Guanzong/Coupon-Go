@@ -111,7 +111,32 @@ class BrowsingHistory {
   }
 }
 
-PreferredSizeWidget _crimsonAppBar(String title) => AppBar(
+String buildBrowsingHistoryPrompt(
+  List<RecentVisit> rows, {
+  required bool english,
+}) {
+  final labels = <String>[];
+  for (final row in rows) {
+    final clean = row.name.trim();
+    if (clean.isEmpty || labels.contains(clean)) continue;
+    labels.add(clean);
+    if (labels.length >= 3) break;
+  }
+  if (labels.isEmpty) {
+    return english
+        ? 'What dining packages and flash deals are popular nearby?'
+        : '附近有咩高性價比嘅餐飲套餐同限時優惠推薦？';
+  }
+  final joined = english
+      ? labels.map((e) => '"$e"').join(', ')
+      : labels.map((e) => '「$e」').join('、');
+  return english
+      ? 'I recently viewed $joined. Compare similar or better-value dining packages.'
+      : '我啱啱睇過$joined，幫我比較類似或者更抵食嘅套餐優惠。';
+}
+
+PreferredSizeWidget _crimsonAppBar(String title, {List<Widget>? actions}) =>
+    AppBar(
       flexibleSpace: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -122,6 +147,7 @@ PreferredSizeWidget _crimsonAppBar(String title) => AppBar(
         ),
       ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      actions: actions,
     );
 
 class BrowsingHistoryScreen extends StatefulWidget {
@@ -306,6 +332,77 @@ class _BrowsingHistoryScreenState extends State<BrowsingHistoryScreen> {
                       child: ListView(
                         padding: const EdgeInsets.all(14),
                         children: [
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFAF7F2),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color(0xFFC8922A)
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.explore_outlined,
+                                    size: 16, color: Color(0xFF8A5300)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    context.tr(
+                                      '猶豫緊揀邊間？交俾 Q仔按你足跡比價',
+                                      'Compare similar deals from your history',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF5C3D0E),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  key: const ValueKey('history-ask-qbot-btn'),
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () {
+                                    final en =
+                                        LanguageScope.of(context).english;
+                                    Navigator.of(context).pushNamed(
+                                      '/qbot',
+                                      arguments: <String, Object?>{
+                                        'prompt': buildBrowsingHistoryPrompt(
+                                            rows,
+                                            english: en),
+                                        'local': true,
+                                        'contextLabel': context.tr(
+                                            '最近瀏覽足跡', 'Browsing history'),
+                                      },
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: CgColors.primary,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      context.tr('問 Q仔比價', 'Ask Q仔'),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                           Padding(
                             key: const ValueKey('history-kind-filters'),
                             padding: const EdgeInsets.only(bottom: 12),
@@ -430,7 +527,25 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: CgColors.pageBg,
-        appBar: _crimsonAppBar(context.tr('我的評價', 'My reviews')),
+        appBar: _crimsonAppBar(
+          context.tr('我的評價', 'My reviews'),
+          actions: [
+            if (_reviews != null)
+              IconButton(
+                key: const ValueKey('my-reviews-ask-qbot-btn'),
+                tooltip: context.tr('問 Q仔食評賺分規則', 'Ask Q仔 about review points'),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+                onPressed: () => Navigator.of(context).pushNamed(
+                  '/qbot',
+                  arguments: <String, Object?>{
+                    'prompt': context.tr('Q Point 積分規則點計？', 'How do Q Points work?'),
+                    'local': true,
+                    'contextLabel': context.tr('我的評價', 'My reviews'),
+                  },
+                ),
+              ),
+          ],
+        ),
         body: _failed
             ? Center(
                 child: TextButton(

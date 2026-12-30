@@ -22,8 +22,9 @@ from app.database import engine, SessionLocal
 from app.main import app as backend
 from app.models_bargain import BargainCampaign
 from app.routers.bargain import campaigns_out_batch
-from app.routers.home import app_config
+from app.routers.home import app_config, get_areas, get_banners, get_categories
 from app.routers.qbot import Question, local_request
+from app.routers.search import get_filters
 
 # This attaches to every newly opened SQLite connection. The public service
 # receives a separately seeded read-only database and never changes it.
@@ -200,7 +201,9 @@ def _etag_json(scope, payload, *, cache_control: str = "private, no-cache", etag
         if k.lower() == b"if-none-match":
             inm = v.decode("latin-1").strip()
             break
-    if inm and (inm == "*" or etag in [t.strip() for t in inm.split(",")]):
+    norm_etag = etag[2:] if etag.startswith("W/") else etag
+    inm_tags = [(t.strip()[2:] if t.strip().startswith("W/") else t.strip()) for t in inm.split(",") if t.strip()]
+    if inm and (inm == "*" or norm_etag in inm_tags):
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
 
@@ -229,6 +232,26 @@ class PreviewGateway:
                 {key: values[key] for key in APP_CONFIG_FIELDS},
                 cache_control="public, max-age=300",
             )
+            await resp(scope, receive, send)
+            return
+        if method == "GET" and not scope.get("query_string", b"") and path in (
+            "/api/v3/get-area-list",
+            "/api/v3/get-category-list",
+            "/api/v3/new-filter-details",
+            "/api/v3/advertisement-banners",
+        ):
+            def _load_static_meta():
+                with SessionLocal() as db:
+                    if path == "/api/v3/get-area-list":
+                        return get_areas(db)
+                    if path == "/api/v3/get-category-list":
+                        return get_categories(db)
+                    if path == "/api/v3/new-filter-details":
+                        return get_filters(db)
+                    return get_banners(db)
+
+            meta_payload = await run_in_threadpool(_load_static_meta)
+            resp = _etag_json(scope, meta_payload, cache_control="public, max-age=60")
             await resp(scope, receive, send)
             return
         request = Request(scope, receive)

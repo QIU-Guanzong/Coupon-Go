@@ -455,6 +455,20 @@ class _PointsMallScreenState extends State<_MallBody> {
                               ),
                             ),
                             IconButton(
+                              key: const ValueKey('mall-ask-qbot-btn'),
+                              tooltip: t('問 Q仔換領推薦', 'Ask Q仔 for reward picks'),
+                              icon: const Icon(Icons.smart_toy_outlined,
+                                  color: Colors.white, size: 21),
+                              onPressed: () => Navigator.of(context).pushNamed(
+                                '/qbot',
+                                arguments: {
+                                  'prompt': t('Q Point 商城有咩換？', 'What can I redeem in Q Point Mall?'),
+                                  'local': true,
+                                  'contextLabel': t('Q Point 商城', 'Q Point Mall'),
+                                },
+                              ),
+                            ),
+                            IconButton(
                               tooltip: t('兌換記錄', 'Redemption orders'),
                               icon: const Icon(Icons.receipt_long_outlined,
                                   color: Colors.white),
@@ -878,6 +892,7 @@ class _PointsMallScreenState extends State<_MallBody> {
                                 labelStyle: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                   color: _affordableOnly
                                       ? Colors.white
                                       : const Color(0xFF116435),

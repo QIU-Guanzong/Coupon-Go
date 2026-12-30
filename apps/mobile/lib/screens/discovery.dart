@@ -269,6 +269,28 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             ),
           ),
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('discovery-ask-qbot-btn'),
+            tooltip: t('問 Q仔智能搵券', 'Ask Q仔 for deals'),
+            onPressed: () {
+              final loc = (_mtrStation?.trim().isNotEmpty == true)
+                  ? _mtrStation!.trim()
+                  : area?.trim();
+              Navigator.of(context).pushNamed(
+                '/qbot',
+                arguments: {
+                  'prompt': (loc != null && loc.isNotEmpty)
+                      ? t('$loc有咩精選優惠？', 'Top dining deals near $loc?')
+                      : t('有咩精選優惠？', 'What offers are available?'),
+                  'local': true,
+                  if (loc != null && loc.isNotEmpty) 'contextLabel': loc,
+                },
+              );
+            },
+            icon: const Icon(Icons.smart_toy_outlined, color: Colors.white, size: 21),
+          ),
+        ],
       ),
       body: Column(children: [
         Container(

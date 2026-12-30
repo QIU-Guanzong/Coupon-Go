@@ -6,25 +6,35 @@ from .routers.nearby import published_shops
 
 # Neighbourhood centres are search reference points, never shop coordinates.
 _NEIGHBOURHOODS = (
-    ("中環", "Central", 22.2845, 114.1580, ()),
-    ("上環", "Sheung Wan", 22.2867, 114.1517, ()),
-    ("灣仔", "Wan Chai", 22.2775, 114.1722, ("湾仔", "wanchai")),
-    ("銅鑼灣", "Causeway Bay", 22.2804, 114.1858, ("铜锣湾", "cwb")),
+    ("中環", "Central", 22.2845, 114.1580, ("ifc", "國金", "国金", "蘭桂坊", "兰桂坊", "lkf", "蘇豪", "苏豪", "soho", "pmq", "元創方", "置地", "landmark")),
+    ("金鐘", "Admiralty", 22.2790, 114.1655, ("金钟", "太古廣場", "太古广场", "pacific place")),
+    ("上環", "Sheung Wan", 22.2867, 114.1517, ("上环",)),
+    ("灣仔", "Wan Chai", 22.2775, 114.1722, ("湾仔", "wanchai", "利東街", "利东街")),
+    ("銅鑼灣", "Causeway Bay", 22.2804, 114.1858, ("铜锣湾", "cwb", "時代廣場", "时代广场", "times square", "希慎", "希慎廣場", "hysan", "崇光", "sogo", "皇室堡")),
+    ("天后", "Tin Hau", 22.2827, 114.1917, ("炮台山", "fortress hill")),
     ("北角", "North Point", 22.2911, 114.2006, ()),
+    ("太古", "Taikoo", 22.2867, 114.2175, ("太古城", "cityplaza", "鰂魚涌", "鲗鱼涌", "quarry bay")),
     ("堅尼地城", "Kennedy Town", 22.2818, 114.1281, ("坚尼地城", "西環", "西环")),
-    ("尖沙咀", "Tsim Sha Tsui", 22.2976, 114.1722, ("尖沙嘴", "tst")),
+    ("尖沙咀", "Tsim Sha Tsui", 22.2976, 114.1722, ("尖沙嘴", "tst", "海港城", "harbour city", "k11", "k11 musea", "美麗華", "美丽华", "the one", "尖東", "尖东")),
+    ("佐敦", "Jordan", 22.3049, 114.1717, ()),
+    ("西九龍", "West Kowloon", 22.3042, 114.1605, ("西九", "west kowloon", "圓方", "圆方", "elements")),
     ("油麻地", "Yau Ma Tei", 22.3131, 114.1707, ()),
-    ("旺角", "Mong Kok", 22.3190, 114.1694, ("mongkok",)),
+    ("旺角", "Mong Kok", 22.3190, 114.1694, ("mongkok", "朗豪坊", "langham place", "moko", "新世紀廣場")),
+    ("太子", "Prince Edward", 22.3245, 114.1688, ()),
     ("深水埗", "Sham Shui Po", 22.3308, 114.1622, ("深水埔",)),
+    ("紅磡", "Hung Hom", 22.3050, 114.1885, ("红磡", "黃埔", "黄埔", "whampoa")),
+    ("九龍塘", "Kowloon Tong", 22.3373, 114.1745, ("九龙塘", "又一城", "festival walk")),
     ("九龍城", "Kowloon City", 22.3302, 114.1894, ("九龙城",)),
-    ("觀塘", "Kwun Tong", 22.3121, 114.2263, ("观塘",)),
+    ("九龍灣", "Kowloon Bay", 22.3235, 114.2140, ("九龙湾", "德福", "telford", "megabox")),
+    ("觀塘", "Kwun Tong", 22.3121, 114.2263, ("观塘", "apm")),
     ("將軍澳", "Tseung Kwan O", 22.3074, 114.2599, ("将军澳", "tko")),
-    ("沙田", "Sha Tin", 22.3828, 114.1882, ("shatin",)),
+    ("沙田", "Sha Tin", 22.3828, 114.1882, ("shatin", "新城市廣場", "新城市广场", "new town plaza")),
     ("大埔", "Tai Po", 22.4500, 114.1650, ()),
-    ("荃灣", "Tsuen Wan", 22.3714, 114.1189, ("荃湾",)),
+    ("葵芳", "Kwai Fong", 22.3570, 114.1277, ("新都會廣場", "新都会广场", "metroplaza")),
+    ("荃灣", "Tsuen Wan", 22.3714, 114.1189, ("荃湾", "荃新天地", "citywalk", "如心廣場")),
     ("屯門", "Tuen Mun", 22.3950, 113.9767, ("屯门",)),
-    ("元朗", "Yuen Long", 22.4453, 114.0222, ()),
-    ("東涌", "Tung Chung", 22.2890, 113.9410, ("东涌",)),
+    ("元朗", "Yuen Long", 22.4453, 114.0222, ("yoho", "形點", "形点")),
+    ("東涌", "Tung Chung", 22.2890, 113.9410, ("东涌", "東薈城", "东荟城", "citygate")),
 )
 _REGIONS = (
     ("香港島", "Hong Kong Island", ("香港", "香港岛", "港島", "港岛", "hong kong island")),
@@ -110,6 +120,44 @@ def saved_place(district):
     return _PLACES.get(district)
 
 
+def expand_place_search_terms(keyword: str) -> tuple[list[str], list[str]]:
+    """Expand HK landmark/mall/district aliases for Unified Search 2.0.
+
+    Returns (place_terms_lower, residual_terms_lower) where place_terms_lower
+    contains matched canonical Chinese/English district names (e.g. '海港城' ->
+    ['尖沙咀', 'tsim sha tsui']) and residual_terms_lower holds any remaining
+    non-place query tokens (e.g. '海港城 二人餐' -> ['二人餐']).
+    """
+    raw = (keyword or "").strip()
+    if len(raw) < 2:
+        return [], ([raw.casefold()] if raw else [])
+    lowered = raw.casefold()
+    matches = list(_PLACE_PATTERN.finditer(lowered))
+    if not matches:
+        return [], [t for t in re.split(r"\s+", lowered) if t]
+    place_terms: list[str] = []
+    spans: list[tuple[int, int]] = []
+    for m in matches:
+        spans.append((m.start(), m.end()))
+        canonical_zh = _PLACE_ALIASES.get(m.group(0))
+        place_info = _PLACES.get(canonical_zh) if canonical_zh else None
+        if place_info:
+            zh_name, en_name, _, region_aliases = place_info
+            for cand in (zh_name.casefold(), en_name.casefold(), *(a.casefold() for a in region_aliases)):
+                if cand and cand not in place_terms:
+                    place_terms.append(cand)
+    # Strip matched place substrings to isolate residual dish/deal tokens.
+    chars = list(lowered)
+    for s, e in spans:
+        for idx in range(s, e):
+            chars[idx] = " "
+    residual = [
+        tok for tok in re.split(r"[\s,，、/]+", "".join(chars))
+        if tok and tok not in ("嘅", "的", "in", "at", "near")
+    ]
+    return place_terms, residual
+
+
 @dataclass(frozen=True)
 class PlaceLookup:
     place: tuple | None = None
@@ -128,11 +176,9 @@ def place_lookup(question):
     position = ((question.location.lat, question.location.lng)
                 if question.location is not None else None)
     nearby = _contains(text, _NEARBY)
-    category = next((names for terms, names in _CATEGORIES if _contains(text, terms)), ())
-    specialty = next((terms for terms in _SPECIALTIES if _contains(text, terms)), ())
-    # When a user asks a multi-turn package follow-up (e.g. "改食壽司" / "改食火鍋")
-    # with an existing shopping_context, do NOT inject a dining category filter
-    # that would exclude fixture/package shops without category_id.
+    # When a user asks a package query or multi-turn package follow-up (e.g.
+    # "比較旺角2人日式燒肉套餐" / "改食壽司" / "改食火鍋"), do NOT inject a dining
+    # category filter that would exclude package shops without category_id.
     in_package_flow = bool(
         _contains(text, _PACKAGES)
         or (question.shopping_context is not None and question.shopping_context.package)
@@ -140,6 +186,11 @@ def place_lookup(question):
             turn.role == "user" and "套餐" in turn.text for turn in question.history
         ))
     )
+    category = (
+        () if in_package_flow
+        else next((names for terms, names in _CATEGORIES if _contains(text, terms)), ())
+    )
+    specialty = next((terms for terms in _SPECIALTIES if _contains(text, terms)), ())
     if not category and specialty in _FOOD_SPECIALTIES and not in_package_flow:
         category = _CATEGORIES[0][1]
     offer = ("package" if _contains(text, _PACKAGES)

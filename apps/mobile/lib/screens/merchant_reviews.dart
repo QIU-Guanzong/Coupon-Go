@@ -11,6 +11,98 @@ import 'merchant_review_shops.dart';
 
 typedef HkPoliteReplyTemplate = ({String id, String label, String body});
 
+class MerchantReviewRadar {
+  const MerchantReviewRadar({
+    required this.totalCount,
+    required this.avgTaste,
+    required this.avgAmbience,
+    required this.avgService,
+    required this.topPraiseLabel,
+    required this.weakestDimensionLabel,
+    required this.weakestScore,
+    required this.pendingUrgentCount,
+  });
+
+  final int totalCount;
+  final double avgTaste;
+  final double avgAmbience;
+  final double avgService;
+  final String topPraiseLabel;
+  final String? weakestDimensionLabel;
+  final double? weakestScore;
+  final int pendingUrgentCount;
+}
+
+MerchantReviewRadar? buildMerchantReviewRadar(
+  List<Review> reviews, {
+  required bool english,
+}) {
+  if (reviews.isEmpty) return null;
+  int tasteN = 0, ambN = 0, svcN = 0, urgentUnreplied = 0;
+  double tasteSum = 0, ambSum = 0, svcSum = 0;
+  final tagCounts = <String, int>{};
+
+  for (final r in reviews) {
+    if (r.taste > 0) {
+      tasteSum += r.taste;
+      tasteN++;
+    }
+    if (r.ambience > 0) {
+      ambSum += r.ambience;
+      ambN++;
+    }
+    if (r.service > 0) {
+      svcSum += r.service;
+      svcN++;
+    }
+    if (r.replyText.trim().isEmpty && r.overall > 0 && r.overall < 4.0) {
+      urgentUnreplied++;
+    }
+    for (final rawTag in r.tags) {
+      final tag = rawTag.trim();
+      if (tag.isNotEmpty) {
+        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
+    }
+  }
+
+  final fallbackMean = reviews.map((r) => r.overall).fold(0.0, (a, b) => a + b) / reviews.length;
+  final avgTaste = tasteN > 0 ? tasteSum / tasteN : fallbackMean;
+  final avgAmb = ambN > 0 ? ambSum / ambN : fallbackMean;
+  final avgSvc = svcN > 0 ? svcSum / svcN : fallbackMean;
+
+  final dims = <({String key, double score, String zh, String en})>[
+    (key: 'taste', score: avgTaste, zh: '出品味道', en: 'Food & Taste'),
+    (key: 'ambience', score: avgAmb, zh: '卡位環境', en: 'Ambience'),
+    (key: 'service', score: avgSvc, zh: '樓面核銷服務', en: 'Service & QR'),
+  ];
+
+  String? topTag;
+  int topTagCount = 0;
+  for (final e in tagCounts.entries) {
+    if (e.value > topTagCount || (e.value == topTagCount && (topTag == null || e.key.compareTo(topTag) < 0))) {
+      topTag = e.key;
+      topTagCount = e.value;
+    }
+  }
+  final bestDim = dims.reduce((a, b) => a.score >= b.score ? a : b);
+  final topPraise = topTag ?? (english ? bestDim.en : bestDim.zh);
+
+  final weakestDim = dims.reduce((a, b) => a.score <= b.score ? a : b);
+  final isWeak = weakestDim.score > 0 && weakestDim.score < 4.2;
+
+  return MerchantReviewRadar(
+    totalCount: reviews.length,
+    avgTaste: avgTaste,
+    avgAmbience: avgAmb,
+    avgService: avgSvc,
+    topPraiseLabel: topPraise,
+    weakestDimensionLabel: isWeak ? (english ? weakestDim.en : weakestDim.zh) : null,
+    weakestScore: isWeak ? weakestDim.score : null,
+    pendingUrgentCount: urgentUnreplied,
+  );
+}
+
 String _weakestReviewDimensionLabel(Review review, {required bool english}) {
   final dims = <(String, int)>[
     if (review.taste > 0) ('taste', review.taste),
@@ -446,20 +538,26 @@ class _MerchantReviewsScreenState extends State<MerchantReviewsScreen> {
     _loadPage(page: 1);
   }
 
+  bool _onlyUrgentUnreplied = false;
+
   List<Review> get _visible {
-    if (_serverScoped) return _rows;
-    if (_filter == _ReviewFilter.disputed) {
-      return _disputeReceipts[_shopId]?.values.toList().reversed.toList() ?? [];
-    }
-    return _rows.where((review) {
-      return switch (_filter) {
-        _ReviewFilter.all => true,
-        _ReviewFilter.pending => review.replyText.isEmpty,
-        _ReviewFilter.replied => review.replyText.isNotEmpty,
-        _ReviewFilter.low => review.overall > 0 && review.overall <= 2,
-        _ReviewFilter.disputed => false,
-      };
-    }).toList();
+    final base = _serverScoped
+        ? _rows
+        : _filter == _ReviewFilter.disputed
+            ? (_disputeReceipts[_shopId]?.values.toList().reversed.toList() ?? <Review>[])
+            : _rows.where((review) {
+                return switch (_filter) {
+                  _ReviewFilter.all => true,
+                  _ReviewFilter.pending => review.replyText.isEmpty,
+                  _ReviewFilter.replied => review.replyText.isNotEmpty,
+                  _ReviewFilter.low => review.overall > 0 && review.overall <= 2,
+                  _ReviewFilter.disputed => false,
+                };
+              }).toList();
+    if (!_onlyUrgentUnreplied) return base;
+    return base
+        .where((r) => r.replyText.trim().isEmpty && r.overall > 0 && r.overall < 4.0)
+        .toList();
   }
 
   String _filterLabel(BuildContext context, _ReviewFilter filter) =>
@@ -695,6 +793,157 @@ class _MerchantReviewsScreenState extends State<MerchantReviewsScreen> {
                                   ),
                                 ],
                               ),
+                            if (buildMerchantReviewRadar(
+                              _rows,
+                              english: Localizations.localeOf(c).languageCode == 'en',
+                            ) case final radar?) ...[
+                              const SizedBox(height: CgTheme.space12),
+                              Container(
+                                key: const ValueKey('merchant-reviews-ai-radar'),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFAF7F2),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFC8922A).withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.radar_rounded, size: 18, color: Color(0xFF9A640A)),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            c.tr('Q仔食評雷達診斷', 'Q仔 Review Radar'),
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: CgColors.vendorInk,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          c.tr('樣本 ${radar.totalCount} 則', '${radar.totalCount} reviews'),
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: CgColors.textSecondary,
+                                            fontFeatures: [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        for (final (lbl, val) in [
+                                          (c.tr('出品', 'Taste'), radar.avgTaste),
+                                          (c.tr('環境', 'Ambience'), radar.avgAmbience),
+                                          (c.tr('服務', 'Service'), radar.avgService),
+                                        ])
+                                          Expanded(
+                                            child: Column(
+                                              children: [
+                                                Text(
+                                                  val.toStringAsFixed(1),
+                                                  style: TextStyle(
+                                                    fontSize: 17,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: val < 3.8
+                                                        ? CgColors.primary
+                                                        : val < 4.2
+                                                            ? const Color(0xFF9A640A)
+                                                            : const Color(0xFF1F6E4A),
+                                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                                  ),
+                                                ),
+                                                Text(
+                                                  lbl,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: CgColors.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFE7F6EE),
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: Text(
+                                            c.tr('口碑亮點：${radar.topPraiseLabel}', 'Top praise: ${radar.topPraiseLabel}'),
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF1F6E4A),
+                                            ),
+                                          ),
+                                        ),
+                                        if (radar.weakestDimensionLabel != null && radar.weakestScore != null)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF4DC),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              c.tr(
+                                                '優先執正：${radar.weakestDimensionLabel} (${radar.weakestScore!.toStringAsFixed(1)})',
+                                                'Focus: ${radar.weakestDimensionLabel} (${radar.weakestScore!.toStringAsFixed(1)})',
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF8C5300),
+                                                fontFeatures: [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                          ),
+                                        if (radar.pendingUrgentCount > 0 || _onlyUrgentUnreplied)
+                                          InkWell(
+                                            key: const ValueKey('merchant-reviews-urgent-filter'),
+                                            borderRadius: BorderRadius.circular(10),
+                                            onTap: () => setState(() => _onlyUrgentUnreplied = !_onlyUrgentUnreplied),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: _onlyUrgentUnreplied ? CgColors.primary : const Color(0xFFFFECEA),
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(color: CgColors.primary.withValues(alpha: 0.45)),
+                                              ),
+                                              child: Text(
+                                                _onlyUrgentUnreplied
+                                                    ? c.tr('已篩選待回覆中差評 (${radar.pendingUrgentCount}) ✕', 'Unreplied <4★ (${radar.pendingUrgentCount}) ✕')
+                                                    : c.tr('優先處理待回覆中差評 (${radar.pendingUrgentCount})', 'Priority unreplied <4★ (${radar.pendingUrgentCount})'),
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: _onlyUrgentUnreplied ? Colors.white : CgColors.primary,
+                                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ],
                       ),

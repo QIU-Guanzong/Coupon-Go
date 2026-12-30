@@ -214,6 +214,8 @@ def _new_session():
                 for table, columns in (('coupons', ('valid_from', 'valid_to')),
                                        ('packages', ('valid_from', 'valid_to')),
                                        ('bargain_campaigns', ('expires_at',)),
+                                       ('bargain_sessions', ('expires_at', 'created_at')),
+                                       ('coupon_gifts', ('expires_at',)),
                                        ('stamp_campaigns', ('valid_to',)),
                                        ('mall_items', ('valid_to',)),
                                        ('orders', ('created_at', 'paid_at')),
@@ -249,10 +251,11 @@ def _db(path):
     return engine, Session(engine)
 
 
-def _session_qbot(path, question, lookup):
+def _session_qbot(path, question, lookup, user_id=None):
     engine, db = _db(path)
     try:
-        return qbot.local_answer(db, question, lookup, preview=True)
+        user = db.get(models.User, user_id) if user_id is not None else None
+        return qbot.local_answer(db, question, lookup, preview=True, user=user)
     finally:
         db.close()
         engine.dispose()
@@ -764,9 +767,18 @@ class TrialGateway:
                 if not QBOT_URL:
                     return await JSONResponse({'detail': 'Q仔暫未開放，請稍後再試'}, 503)(scope, receive, send)
                 return await JSONResponse({'detail': '請檢查問題內容'}, 422)(scope, receive, send)
+            qbot_auth = request.headers.get('authorization', '')
+            qbot_user_id = None
+            if qbot_auth:
+                q_scheme, _, q_tok = qbot_auth.partition(' ')
+                q_claims = security.decode_token(q_tok) if q_scheme.lower() == 'bearer' else None
+                if (q_claims and q_claims.get('trial') == sid
+                        and q_claims.get('role') in ('customer', 'vendor')
+                        and str(q_claims.get('sub', '')).isdigit()):
+                    qbot_user_id = int(q_claims['sub'])
             lookup = qbot.local_request(question)
             if not QBOT_URL and lookup is None:
-                lookup = qbot.fallback_local_request(question)
+                lookup = qbot.fallback_local_request(question, preview=True)
             if not QBOT_URL and lookup is None:
                 return await JSONResponse({'detail': 'Q仔暫未開放，請稍後再試'}, 503)(scope, receive, send)
             with LOCK:
@@ -782,15 +794,30 @@ class TrialGateway:
                 return await JSONResponse({'detail': 'Q仔忙碌中，請稍後再試'}, 429)(scope, receive, send)
             try:
                 if lookup is not None:
-                    data = await asyncio.to_thread(_session_qbot, session_path, question, lookup=lookup)
+                    data = await asyncio.to_thread(
+                        _session_qbot, session_path, question, lookup=lookup, user_id=qbot_user_id
+                    )
                     return await JSONResponse(data, headers={'Cache-Control': 'no-store'})(scope, receive, send)
                 async with httpx.AsyncClient(timeout=29, trust_env=False) as client:
                     result = await client.post(QBOT_URL, content=bytes(body),
                                                headers={'Content-Type': 'application/json'})
+                if result.status_code in (502, 503, 504):
+                    fb = qbot.fallback_local_request(question, preview=True)
+                    if fb is not None:
+                        data = await asyncio.to_thread(
+                            _session_qbot, session_path, question, lookup=fb, user_id=qbot_user_id
+                        )
+                        return await JSONResponse(data, headers={'Cache-Control': 'no-store'})(scope, receive, send)
                 data = result.json()
                 return await JSONResponse(data, result.status_code,
                                           headers={'Cache-Control': 'no-store'})(scope, receive, send)
             except (httpx.HTTPError, ValueError):
+                fb = qbot.fallback_local_request(question, preview=True)
+                if fb is not None:
+                    data = await asyncio.to_thread(
+                        _session_qbot, session_path, question, lookup=fb, user_id=qbot_user_id
+                    )
+                    return await JSONResponse(data, headers={'Cache-Control': 'no-store'})(scope, receive, send)
                 return await JSONResponse({'detail': 'Q仔暫時未能連線，請稍後再試'}, 503)(scope, receive, send)
         if path == '/api/v3/trial/role' and method == 'POST':
             os.utime(session_path, None)
@@ -924,8 +951,38 @@ class TrialGateway:
                     # The API response remains authoritative for the action;
                     # pending mock transfers are visibly pending, not paid.
                     pass
-            for message in messages:
-                await send(message)
+            if (method == 'GET' and status == 200 and not scope.get('query_string', b'')
+                    and path in ('/api/v3/get-area-list', '/api/v3/get-category-list',
+                                 '/api/v3/new-filter-details', '/api/v3/advertisement-banners',
+                                 '/api/v3/app-config')):
+                payload_bytes = b''.join(
+                    m.get('body', b'') for m in messages if m['type'] == 'http.response.body'
+                )
+                etag = f'W/"{hashlib.blake2b(sid.encode() + b":" + payload_bytes, digest_size=10).hexdigest()}"'
+                inm = request.headers.get('if-none-match', '').strip()
+                norm_etag = etag[2:]
+                inm_tags = [
+                    (t.strip()[2:] if t.strip().startswith('W/') else t.strip())
+                    for t in inm.split(',') if t.strip()
+                ]
+                if inm and (inm == '*' or norm_etag in inm_tags):
+                    return await Response(
+                        status_code=304,
+                        headers={'ETag': etag, 'Cache-Control': 'private, no-cache'},
+                    )(scope, receive, send)
+                for message in messages:
+                    if message['type'] == 'http.response.start':
+                        filtered_hdrs = [
+                            (k, v) for k, v in message.get('headers', [])
+                            if k.lower() not in (b'etag', b'cache-control')
+                        ]
+                        filtered_hdrs.append((b'etag', etag.encode('latin-1')))
+                        filtered_hdrs.append((b'cache-control', b'private, no-cache'))
+                        message = {**message, 'headers': filtered_hdrs}
+                    await send(message)
+            else:
+                for message in messages:
+                    await send(message)
         finally:
             CURRENT.reset(context)
             with LOCK:

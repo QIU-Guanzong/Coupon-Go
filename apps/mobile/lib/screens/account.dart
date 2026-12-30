@@ -1907,8 +1907,9 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
         );
       }
 
-      Widget headerAction(IconData icon, String label, VoidCallback onTap) {
+      Widget headerAction(IconData icon, String label, VoidCallback onTap, {Key? actionKey}) {
         return InkWell(
+          key: actionKey,
           onTap: onTap,
           borderRadius: BorderRadius.circular(18),
           child: Container(
@@ -1929,6 +1930,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                     color: Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -2047,6 +2049,23 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                   spacing: 6,
                                   runSpacing: 6,
                                   children: [
+                                    headerAction(
+                                      Icons.smart_toy_outlined,
+                                      expiringCount > 0
+                                          ? context.tr('問 Q仔到期攻略 ($expiringCount)', 'Expiry Plan ($expiringCount)')
+                                          : context.tr('問 Q仔卡包管家', 'Q仔 Wallet Concierge'),
+                                      () => Navigator.of(context).pushNamed(
+                                        '/qbot',
+                                        arguments: {
+                                          'prompt': expiringCount > 0
+                                              ? context.tr('我有咩券快到期？', 'Which of my coupons are expiring soon?')
+                                              : context.tr('我個錢包有咩未用嘅券？', 'What unused coupons are in my wallet?'),
+                                          'local': true,
+                                          'contextLabel': 'Q Wallet',
+                                        },
+                                      ),
+                                      actionKey: const ValueKey('wallet-ask-qbot-btn'),
+                                    ),
                                     headerAction(
                                       Icons.receipt_long_outlined,
                                       context.tr('我的訂單', 'Orders'),
@@ -3489,7 +3508,24 @@ class _QrShowScreenState extends State<QrShowScreen> {
     final foilPhase = ((_secondsLeft % 12) / 12.0) * 2 - 1;
     return Scaffold(
       backgroundColor: _highContrast ? Colors.white : CgColors.primary,
-      appBar: AppBar(title: Text(context.tr('出示優惠券', 'Show coupon'))),
+      appBar: AppBar(
+        title: Text(context.tr('出示優惠券', 'Show coupon')),
+        actions: [
+          IconButton(
+            key: const ValueKey('qr-ask-qbot-btn'),
+            tooltip: context.tr('問 Q仔用券及轉贈指引', 'Redemption & gifting help'),
+            icon: const Icon(Icons.help_outline_rounded, size: 20),
+            onPressed: () => Navigator.of(context).pushNamed(
+              '/qbot',
+              arguments: {
+                'prompt': context.tr('點樣用券', 'How do I use a coupon?'),
+                'local': true,
+                'contextLabel': widget.item.couponName,
+              },
+            ),
+          ),
+        ],
+      ),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -3713,20 +3749,43 @@ class _QrShowScreenState extends State<QrShowScreen> {
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 18, vertical: 8),
-                                child: Row(
+                                child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(code,
-                                        style: const TextStyle(
-                                            fontSize: 30,
-                                            fontWeight: FontWeight.w900,
-                                            letterSpacing: 6,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(code,
+                                            style: const TextStyle(
+                                                fontSize: 30,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 6,
+                                                fontFeatures: [
+                                                  FontFeature.tabularFigures()
+                                                ])),
+                                        const SizedBox(width: 6),
+                                        const Icon(Icons.copy_rounded,
+                                            size: 16, color: CgColors.primary),
+                                      ],
+                                    ),
+                                    if (code.length == 6)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          context.tr(
+                                            '口報分組：${code.substring(0, 3)} · ${code.substring(3)}',
+                                            'Read out: ${code.substring(0, 3)} · ${code.substring(3)}',
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: CgColors.textSecondary,
                                             fontFeatures: [
                                               FontFeature.tabularFigures()
-                                            ])),
-                                    const SizedBox(width: 6),
-                                    const Icon(Icons.copy_rounded,
-                                        size: 16, color: CgColors.primary),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -4296,6 +4355,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         title: Text(context.tr('通知', 'Notifications'),
             style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
+          if (!widget.guest)
+            IconButton(
+              key: const ValueKey('notifications-ask-qbot-btn'),
+              tooltip: context.tr('問 Q仔未讀通知', 'Ask Q仔 about unread notifications'),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.chat_bubble_outline_rounded,
+                  size: 20, color: Colors.white),
+              onPressed: () {
+                Navigator.of(context).pushNamed(
+                  '/qbot',
+                  arguments: {
+                    'prompt': context.tr(
+                      '我有咩未讀通知？',
+                      'Check my unread notifications',
+                    ),
+                    'local': true,
+                    'contextLabel': context.tr('通知中心', 'Notifications'),
+                  },
+                );
+              },
+            ),
           if (!widget.guest) TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
               builder: (_) => ShopInvitationsScreen(api: widget.api))),

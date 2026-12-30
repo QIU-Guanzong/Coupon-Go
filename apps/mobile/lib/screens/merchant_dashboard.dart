@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
@@ -117,6 +117,106 @@ String formatMerchantDigestText({
     );
   }
   return lines.join('\n');
+}
+
+/// Deterministic, zero-hallucination AI operational insights grounded strictly
+/// in the merchant's live funnel and settlement figures.
+List<({IconData icon, String title, String detail, Color tone})>
+    buildMerchantAiInsights({
+  required BuildContext context,
+  required Map report,
+  required Map? balance,
+  required int days,
+}) {
+  final totals = _map(report['totals']);
+  final claims = (totals['claims'] as num?)?.toInt() ?? 0;
+  final redemptions = (totals['redemptions'] as num?)?.toInt() ?? 0;
+  final rate = (totals['conversion_rate'] as num?)?.toDouble() ??
+      (claims > 0 ? redemptions / claims : 0.0);
+  final lowRows = _rows(report['low_conversion_offers']).toList();
+  final topRows = _rows(report['top_offers']).toList();
+  final insights =
+      <({IconData icon, String title, String detail, Color tone})>[];
+
+  if (claims == 0) {
+    insights.add((
+      icon: Icons.campaign_outlined,
+      title: context.tr('冷啟動引流建議', 'Traffic Kickstart'),
+      detail: context.tr(
+        '近 $days 日暫未有領券記錄，建議先發佈 1 張免門檻引流優惠券或雙人午市套餐吸引周邊新客。',
+        'No claims in the last $days days. Launch a free entry coupon or 2-person lunch set to attract nearby diners.',
+      ),
+      tone: const Color(0xFF9A5400),
+    ));
+  } else if (rate < 0.25) {
+    insights.add((
+      icon: Icons.trending_down_rounded,
+      title: context.tr(
+        '領券到店轉化偏低（${(rate * 100).toStringAsFixed(1)}%）',
+        'Low Claim-to-Visit Conversion (${(rate * 100).toStringAsFixed(1)}%)',
+      ),
+      detail: context.tr(
+        '已領 $claims 張但僅核銷 $redemptions 張；建議縮短限時券有效期營造緊迫感，並提醒收銀員主動詢問顧客出示 Q Wallet 動態碼。',
+        '$claims claimed vs $redemptions redeemed. Consider shorter flash windows and cashier prompts at checkout.',
+      ),
+      tone: const Color(0xFFB42318),
+    ));
+  } else if (rate >= 0.50) {
+    insights.add((
+      icon: Icons.workspace_premium_outlined,
+      title: context.tr(
+        '高核銷健康漏斗（${(rate * 100).toStringAsFixed(1)}%）',
+        'Strong Funnel Conversion (${(rate * 100).toStringAsFixed(1)}%)',
+      ),
+      detail: context.tr(
+        '到店核銷率表現優異！建議加推高客單價 2–4 人精選套餐或開啟商戶印花卡鎖定回頭熟客。',
+        'High visit conversion! Add a 2–4 person set meal or stamp card to lift average ticket size and repeat visits.',
+      ),
+      tone: const Color(0xFF1E6B43),
+    ));
+  } else {
+    insights.add((
+      icon: Icons.insights_rounded,
+      title: context.tr(
+        '穩健到店轉化（${(rate * 100).toStringAsFixed(1)}%）',
+        'Steady Visit Funnel (${(rate * 100).toStringAsFixed(1)}%)',
+      ),
+      detail: context.tr(
+        '近 $days 日共錄得 $claims 次領券、$redemptions 次核銷；可針對下午茶或晚市離峰時段增設專屬優惠提升翻枱率。',
+        '$claims claims and $redemptions redemptions over $days days. Target off-peak tea or late-dinner slots to lift table turns.',
+      ),
+      tone: const Color(0xFF7D4900),
+    ));
+  }
+
+  if (lowRows.isNotEmpty) {
+    final firstLow = '${lowRows.first['offer_name'] ?? ''}';
+    if (firstLow.isNotEmpty) {
+      insights.add((
+        icon: Icons.tune_rounded,
+        title: context.tr('待優化優惠提示', 'Offer Tuning Candidate'),
+        detail: context.tr(
+          '「$firstLow」領取後核銷率偏低，建議檢查最低消費門檻或改為免預約條款提升到店意願。',
+          '"$firstLow" has low post-claim redemption. Consider lowering minimum spend or enabling walk-in terms.',
+        ),
+        tone: const Color(0xFF8A5300),
+      ));
+    }
+  } else if (topRows.isNotEmpty) {
+    final bestName = '${topRows.first['offer_name'] ?? ''}';
+    if (bestName.isNotEmpty) {
+      insights.add((
+        icon: Icons.local_fire_department_outlined,
+        title: context.tr('爆款複製建議', 'Top Performer Playbook'),
+        detail: context.tr(
+          '「$bestName」帶動最多到店核銷，可一鍵複製同結構發佈週末或雙人升級版。',
+          '"$bestName" leads redemptions. Clone its structure into a weekend or 2-person upgrade deal.',
+        ),
+        tone: const Color(0xFF1E6B43),
+      ));
+    }
+  }
+  return insights;
 }
 
 /// Overview of the accounts and shops this merchant may view.
@@ -243,6 +343,131 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
           subtitle:
               context.tr('所有可查看的店舖 · 港幣 HKD', 'All accessible shops · HKD'),
         ),
+        if (report != null && shops.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Builder(builder: (context) {
+            final insights = buildMerchantAiInsights(
+              context: context,
+              report: report,
+              balance: _balance,
+              days: _days,
+            );
+            if (insights.isEmpty) return const SizedBox.shrink();
+            return Container(
+              key: const ValueKey('merchant-ai-advisor-card'),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFCF6),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE6D5B8)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFEFE0),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFE5C49F)),
+                          ),
+                          child: Text(
+                            context.tr('Q仔掌櫃 AI 診斷', 'Q仔 Merchant AI Advisor'),
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF7D4900),
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          key: const ValueKey('merchant-copy-ai-advice'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                          ),
+                          onPressed: () async {
+                            HapticFeedback.lightImpact();
+                            final buf = StringBuffer()
+                              ..writeln(context.tr(
+                                '【Coupon!Go Q仔掌櫃經營診斷（近 $_days 日）】',
+                                '[Coupon!Go Merchant AI Diagnosis (Last $_days days)]',
+                              ));
+                            for (final item in insights) {
+                              buf.writeln('• ${item.title}：${item.detail}');
+                            }
+                            await Clipboard.setData(
+                                ClipboardData(text: buf.toString().trim()));
+                            if (!context.mounted) return;
+                            showCgToast(
+                              context,
+                              context.tr('已複製 AI 經營診斷建議',
+                                  'AI operational diagnosis copied'),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 14),
+                          label: Text(
+                            context.tr('複製建議', 'Copy advice'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  for (var idx = 0; idx < insights.length; idx++) ...[
+                    if (idx > 0) const Divider(height: 16, color: _rule),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(insights[idx].icon,
+                            size: 18, color: insights[idx].tone),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                insights[idx].title,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: insights[idx].tone,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                insights[idx].detail,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  color: _ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
+        ],
         const SizedBox(height: 20),
         _ReportColumns(
           lead: _ReportPanel(

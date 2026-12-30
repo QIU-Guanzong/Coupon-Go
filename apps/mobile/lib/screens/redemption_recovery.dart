@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../api_client.dart';
 import '../language.dart';
+import '../qbot_offers.dart' show sanitizeRecoveryQuery;
 import '../widgets/merchant_layout.dart';
 import '../widgets/redemption_layout.dart';
 
@@ -156,9 +157,34 @@ class _MerchantRedemptionRecoveryScreenState
     super.dispose();
   }
 
+  Future<void> _pasteAndSanitize() async {
+    if (!_canSearch) return;
+    final clip = await Clipboard.getData('text/plain');
+    if (!mounted || !_canSearch) return;
+    final raw = clip?.text ?? '';
+    final cleaned = sanitizeRecoveryQuery(raw, _kind);
+    setState(() {
+      _query.value = TextEditingValue(
+        text: cleaned,
+        selection: TextSelection.collapsed(offset: cleaned.length),
+      );
+      _items = null;
+      _success = null;
+      _error = cleaned.isEmpty && raw.trim().isNotEmpty
+          ? context.tr('剪貼簿未搵到有效查詢號碼。', 'No valid lookup number in clipboard.')
+          : null;
+    });
+  }
+
   Future<void> _search() async {
     if (!_canSearch) return;
-    final value = _query.text.trim();
+    final value = sanitizeRecoveryQuery(_query.text, _kind);
+    if (value.isNotEmpty && value != _query.text) {
+      _query.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
     if (value.isEmpty ||
         (_kind == 'order_id' && (int.tryParse(value) ?? 0) <= 0)) {
       setState(() => _error = _kind == 'order_id'
@@ -364,7 +390,17 @@ class _MerchantRedemptionRecoveryScreenState
                 onSubmitted: (_) => _search(),
                 decoration: InputDecoration(labelText: queryLabel),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('recovery-paste-btn'),
+                  onPressed: _canSearch ? _pasteAndSanitize : null,
+                  icon: const Icon(Icons.content_paste_go_rounded, size: 17),
+                  label: Text(context.tr('貼上並清理號碼', 'Paste & clean')),
+                ),
+              ),
+              const SizedBox(height: 8),
               MerchantPrimaryAction(
                 onPressed: _canSearch ? _search : null,
                 icon: Icons.search,

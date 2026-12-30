@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../api_client.dart';
 import '../models.dart';
 import '../language.dart';
+import '../qbot_offers.dart'
+    show buildAdminOverviewDigest, summarizeSettlementRows;
 import '../theme.dart';
 import '../widgets/merchant_layout.dart';
 import '../widgets/widgets.dart';
@@ -167,15 +169,45 @@ class AdminHomeScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 10),
-                            Text(
-                              context.tr('總覽', 'Overview'),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium
-                                  ?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                            Expanded(
+                              child: Text(
+                                context.tr('總覽', 'Overview'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                              ),
+                            ),
+                            IconButton(
+                              key: const ValueKey('admin-copy-overview-btn'),
+                              visualDensity: VisualDensity.compact,
+                              tooltip: context.tr('複製待辦摘要', 'Copy backlog digest'),
+                              icon: const Icon(
+                                Icons.copy_all_rounded,
+                                color: Color(0xFFFFD56B),
+                                size: 20,
+                              ),
+                              onPressed: () async {
+                                final english = LanguageScope.of(context).english;
+                                final digest = buildAdminOverviewDigest(
+                                  role: role,
+                                  invoicesPending: (invPending as num?)?.toInt() ?? 0,
+                                  discrepanciesOpen: (discOpen as num?)?.toInt() ?? 0,
+                                  reviewsDisputed: (revDisputed as num?)?.toInt() ?? 0,
+                                  settlementsByStatus: byStatus,
+                                  english: english,
+                                );
+                                await Clipboard.setData(ClipboardData(text: digest));
+                                if (context.mounted) {
+                                  showCgToast(
+                                    context,
+                                    context.tr('已複製管理待辦摘要', 'Overview digest copied'),
+                                  );
+                                }
+                              },
                             ),
                           ],
                         ),
@@ -1963,6 +1995,8 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                       ),
                     )
                   else ...[
+                    if (_items.isNotEmpty)
+                      _settlementPageSummaryBanner(merchantView: true),
                     for (final item in _items)
                       if (item is Map && item['id'] is int)
                         _merchantStatement(item),
@@ -1999,6 +2033,73 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _settlementPageSummaryBanner({required bool merchantView}) {
+    final english = context.tr('zh', 'en') == 'en';
+    final summary = summarizeSettlementRows(
+      _items,
+      merchantView: merchantView,
+      english: english,
+    );
+    return Container(
+      key: const ValueKey('settlements-page-summary'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAF6EE),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFD4B06A)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F5EE),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.account_balance_outlined,
+              size: 17,
+              color: Color(0xFF1F6E4A),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              summary.summaryLine,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF2B2418),
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('settlements-copy-summary-btn'),
+            visualDensity: VisualDensity.compact,
+            tooltip: context.tr('複製本頁匯總', 'Copy page summary'),
+            icon: const Icon(
+              Icons.copy_rounded,
+              size: 18,
+              color: Color(0xFF9A7222),
+            ),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: summary.copySlip));
+              if (mounted) {
+                showCgToast(
+                  context,
+                  context.tr('已複製本頁結算匯總', 'Settlement summary copied'),
+                );
+              }
+            },
+          ),
+        ],
       ),
     );
   }
@@ -2258,7 +2359,9 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                       SkeletonBox(height: 72),
                     ],
                   )
-                else
+                else ...[
+                  if (_items.isNotEmpty)
+                    _settlementPageSummaryBanner(merchantView: false),
                   ..._items.map((s) => Card(
                         elevation: 0,
                         color: Colors.white,
@@ -2330,6 +2433,7 @@ class _SettlementsScreenState extends State<SettlementsScreen> {
                                 ),
                         ),
                       )),
+                ],
                 if (_total > 20)
                   Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -610,3 +610,70 @@ def test_trial_session_one_rtt_bootstrap_mints_isolated_token_without_breaking_p
     # Token remains strictly bound to its own trial session cookie and cannot cross into plain browser.
     cross = plain.get('/api/v3/me', headers={'Authorization': f'Bearer {token}'})
     assert cross.status_code in (401, 403)
+
+
+def test_v34_trial_qbot_personalized_points_and_zero_provider_fallbacks(gateway, monkeypatch):
+    monkeypatch.setattr(gateway, 'QBOT_URL', None)
+    client = TestClient(gateway.app)
+    boot = client.post('/api/v3/trial/session?bootstrap=customer').json()
+    headers = {'Authorization': f"Bearer {boot['bootstrap_token']}"}
+
+    # Claiming a free coupon in this isolated session credits Q Points that Q仔 reads directly on points_check
+    home = client.get('/api/v3/home', headers=headers).json()
+    free_coupons = [
+        c for c in home.get('featured_coupons', [])
+        if float(c.get('sale_price') or 0) == 0
+    ]
+    if free_coupons:
+        client.post(f"/api/v3/claim-coupon?coupon_id={free_coupons[0]['id']}", headers=headers)
+
+    pts = client.post('/api/v3/qbot/chat', headers=headers, json={'message': '我有幾多積分？'})
+    assert pts.status_code == 200, pts.text
+    assert isinstance(pts.json()['points_balance'], int)
+    assert 'Q Points' in pts.json()['answer']
+
+    overview = client.post('/api/v3/qbot/chat', headers=headers, json={'message': '有咩優惠'})
+    assert overview.status_code == 200, overview.text
+    assert len(overview.json()['offers']) >= 1
+
+    claim_help = client.post('/api/v3/qbot/chat', headers=headers, json={'message': '點樣領取優惠券'})
+    assert claim_help.status_code == 200, claim_help.text
+    assert 'Q Wallet' in claim_help.json()['answer']
+
+    gift_help = client.post('/api/v3/qbot/chat', headers=headers, json={'message': '套餐點樣轉贈俾朋友'})
+    assert gift_help.status_code == 200, gift_help.text
+    assert '轉贈好友' in gift_help.json()['answer']
+
+
+def test_v51_trial_session_bound_etag_304_and_bargain_concierge(gateway, monkeypatch):
+    monkeypatch.setattr(gateway, 'QBOT_URL', None)
+    unauthed = TestClient(gateway.app)
+    # Without a trial session cookie, even If-None-Match: * must return 401 (never 304)
+    assert unauthed.get('/api/v3/get-area-list', headers={'If-None-Match': '*'}).status_code == 401
+
+    a = trial_browser(gateway)
+    b = trial_browser(gateway)
+    for route in ('/api/v3/get-area-list', '/api/v3/get-category-list', '/api/v3/new-filter-details', '/api/v3/app-config'):
+        first = a.get(route)
+        assert first.status_code == 200, first.text
+        etag_a = first.headers.get('etag')
+        assert etag_a and etag_a.startswith('W/"')
+        assert first.headers.get('cache-control') == 'private, no-cache'
+
+        reval = a.get(route, headers={'If-None-Match': etag_a})
+        assert reval.status_code == 304
+        assert reval.content == b''
+
+        # Session B must NOT match Session A's ETag (strict per-session ETag salting)
+        cross = b.get(route, headers={'If-None-Match': etag_a})
+        assert cross.status_code == 200
+        assert cross.headers.get('etag') != etag_a
+
+    # Live bargain start in Session A is reflected immediately in Q仔 my_bargains_concierge
+    cust_a = role(a, 'customer')
+    started = a.post('/api/v3/bargain-campaigns/1/start', headers=cust_a)
+    assert started.status_code == 200, started.text
+    bg_status = a.post('/api/v3/qbot/chat', headers=cust_a, json={'message': '我發起嘅砍價進度'})
+    assert bg_status.status_code == 200, bg_status.text
+    assert bg_status.json()['action_route'] == '/bargain'
+    assert '進行中 1 場' in bg_status.json()['answer']

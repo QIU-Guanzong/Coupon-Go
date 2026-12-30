@@ -342,6 +342,27 @@ class PublicPreviewTest(unittest.TestCase):
         self.assertNotIn("vendor_id", shop_payload["shop"])
         self.assertNotIn("vendor_name", shop_payload["shop"])
 
+    def test_v46_static_discovery_metadata_endpoints_emit_conditional_etag_304(self):
+        for route in (
+            "/api/v3/get-area-list",
+            "/api/v3/get-category-list",
+            "/api/v3/new-filter-details",
+            "/api/v3/advertisement-banners",
+        ):
+            with self.subTest(route=route):
+                r200 = self.client.get(route)
+                self.assertEqual(r200.status_code, 200)
+                etag = r200.headers.get("etag")
+                self.assertTrue(etag and etag.startswith('W/"'))
+                self.assertIn("max-age=60", r200.headers.get("cache-control", ""))
+                # Both weak W/"..." and strong "..." If-None-Match match per RFC 9110
+                r304_weak = self.client.get(route, headers={"If-None-Match": etag})
+                self.assertEqual(r304_weak.status_code, 304)
+                self.assertEqual(r304_weak.content, b"")
+                strong_tag = etag[2:]
+                r304_strong = self.client.get(route, headers={"If-None-Match": strong_tag})
+                self.assertEqual(r304_strong.status_code, 304)
+
 
 if __name__ == "__main__":
     unittest.main()

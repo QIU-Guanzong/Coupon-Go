@@ -243,7 +243,7 @@ print(json.dumps(summary_record, indent=2, ensure_ascii=False))
 PY
 
 # 本机滑动窗口保留最近 3 套完整 READY 构建产物，更早目录瘦身为 RECEIPT_ONLY（仅保留 package-receipt.jsonl）
-"${PYTHON_EXE}" - "${WORK_DIR}" <<'PY'
+"${PYTHON_EXE}" - "${PROJECT_ROOT}/work" <<'PY'
 import pathlib, shutil, sys
 
 work = pathlib.Path(sys.argv[1])

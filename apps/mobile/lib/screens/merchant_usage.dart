@@ -334,6 +334,133 @@ class _MerchantUsageScreenState extends State<MerchantUsageScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        Builder(
+                          builder: (context) {
+                            final english = LanguageScope.of(context).english;
+                            final funnel = buildMerchantUsageFunnelSummary(
+                              data,
+                              days: _days,
+                              english: english,
+                            );
+                            return Container(
+                              key: const ValueKey('usage-ai-funnel-summary'),
+                              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFAF6EE),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFFD4B06A),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFE8F5EE),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: Text(
+                                                '${funnel.conversionPct.toStringAsFixed(1)}%',
+                                                style: const TextStyle(
+                                                  color: Color(0xFF1F6E4A),
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 11.5,
+                                                  fontFeatures: [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                context.tr(
+                                                    'Q仔轉化漏斗洞察', 'Funnel Advisor'),
+                                                style: const TextStyle(
+                                                  color: Color(0xFF7A5A1A),
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          funnel.headline,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF2B2418),
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        if (funnel.zeroRedemptionShops > 0) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            context.tr(
+                                              '有 ${funnel.zeroRedemptionShops} 間門店已有領取但尚未核銷，建議檢查收銀台桌貼曝光。',
+                                              '${funnel.zeroRedemptionShops} shop(s) have claims with 0 redemptions.',
+                                            ),
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: Color(0xFF6B5D46),
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: const ValueKey(
+                                        'usage-copy-summary-btn'),
+                                    tooltip: context.tr(
+                                        '複製營運摘要', 'Copy ops summary'),
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 18,
+                                      color: Color(0xFF9A7222),
+                                    ),
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                          ClipboardData(text: funnel.copySlip));
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            context.tr('已複製使用摘要。',
+                                                'Usage summary copied.'),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ],
                     ],
                   ),

@@ -123,11 +123,22 @@ class _StampCardsScreenState extends State<_StampCardsScreenBody> {
                                     fontWeight: FontWeight.w800),
                               ),
                             ),
-                            Image.asset(
-                              'assets/images/qbot_peeking.png',
-                              height: 44,
-                              errorBuilder: (_, __, ___) =>
-                                  const SizedBox(width: 44),
+                            IconButton(
+                              key: const ValueKey('stamps-ask-qbot-btn'),
+                              tooltip: t('問 Q仔印花攻略', 'Ask Q仔 about Stamp Cards'),
+                              onPressed: () => Navigator.of(context).pushNamed(
+                                '/qbot',
+                                arguments: {
+                                  'prompt': t('有咩印花卡活動？', 'What stamp card campaigns are active?'),
+                                  'local': true,
+                                  'contextLabel': t('印花卡專區', 'Stamp Cards'),
+                                },
+                              ),
+                              icon: const Icon(
+                                Icons.smart_toy_outlined,
+                                color: Colors.white,
+                                size: 22,
+                              ),
                             ),
                           ],
                         ),
@@ -547,7 +558,8 @@ class _StampCardSummary extends StatelessWidget {
                             style: const TextStyle(
                                 color: Color(0xFFFFE082),
                                 fontSize: 11,
-                                fontWeight: FontWeight.w700),
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()]),
                           ),
                         ),
                       ],
@@ -601,7 +613,8 @@ class _StampCardSummary extends StatelessWidget {
                               style: const TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
-                                  color: CgColors.textSecondary),
+                                  color: CgColors.textSecondary,
+                                  fontFeatures: [FontFeature.tabularFigures()]),
                             ),
                             const SizedBox(height: 1),
                             Text(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../api_client.dart';
 import '../language.dart';
@@ -11,6 +12,56 @@ import '../widgets/widgets.dart';
 import 'account.dart';
 
 const _isolatedPublicSession = bool.fromEnvironment('PUBLIC_TRIAL');
+
+const List<(String, String, String)> kBargainRallyPresets = [
+  ('cut', '幫我砍一刀', 'Help cut price'),
+  ('dinner', '約飯夾單開餐', 'Dinner squad'),
+  ('last_cut', '差最後幾刀到底價', 'Final cuts to floor'),
+  ('treat', '砍成請飲嘢', 'Treat on me'),
+];
+
+String buildBargainInviteMessage({
+  required String presetId,
+  required String campaignName,
+  required String shopName,
+  required double originalPrice,
+  required double currentPrice,
+  required double floorPrice,
+  required double remainingToFloor,
+  required String shareLink,
+  required bool english,
+  bool includeLink = true,
+}) {
+  final title = campaignName.trim().isEmpty
+      ? (english ? 'Coupon GO! Bargain Deal' : 'Coupon GO! 砍價套餐')
+      : campaignName.trim();
+  final shopSuffix = shopName.trim().isEmpty ? '' : ' (${shopName.trim()})';
+  final link = shareLink.trim();
+  if (english) {
+    final lead = switch (presetId) {
+      'dinner' => '[Coupon GO! Dinner Squad]$shopSuffix $title',
+      'last_cut' => '[Coupon GO! Final Cuts Needed]$shopSuffix $title',
+      'treat' => '[Coupon GO! Help Cut — Drinks On Me]$shopSuffix $title',
+      _ => '[Coupon GO! Help Cut Price]$shopSuffix $title',
+    };
+    final priceLine =
+        'Was ${formatHkd(originalPrice)}, now ${formatHkd(currentPrice)} — only ${formatHkd(remainingToFloor)} left to floor ${formatHkd(floorPrice)}!';
+    return includeLink && link.isNotEmpty
+        ? '$lead\n$priceLine\nTap to help cut: $link'
+        : '$lead\n$priceLine';
+  }
+  final lead = switch (presetId) {
+    'dinner' => '【Coupon GO! 約飯夾單開餐】$title$shopSuffix',
+    'last_cut' => '【Coupon GO! 差最後幾刀到底價】$title$shopSuffix',
+    'treat' => '【Coupon GO! 幫手砍成請飲嘢】$title$shopSuffix',
+    _ => '【Coupon GO! 幫我砍一刀】$title$shopSuffix',
+  };
+  final priceLine =
+      '原價 ${formatHkd(originalPrice)}，現價 ${formatHkd(currentPrice)}，仲差 ${formatHkd(remainingToFloor)} 就到底價 ${formatHkd(floorPrice)}！';
+  return includeLink && link.isNotEmpty
+      ? '$lead\n$priceLine\n點開即幫手減價：$link'
+      : '$lead\n$priceLine';
+}
 
 /// Bargain 2C screens (line E): list (§4.1) / campaign start (§4.2),
 /// my bargain (§4.3) + friend help (§4.4), group-formed result.
@@ -150,6 +201,21 @@ class _BargainListScreenState extends State<BargainListScreen> {
             Text('砍價', style: TextStyle(fontWeight: FontWeight.w800)),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('bargain-ask-qbot-btn'),
+            tooltip: '問 Q仔砍價攻略與比價',
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+            onPressed: () => Navigator.of(context).pushNamed(
+              '/qbot',
+              arguments: {
+                'prompt': '有咩砍價優惠？',
+                'local': true,
+                'contextLabel': '砍價專區',
+              },
+            ),
+          ),
+        ],
       ),
       body: _loading
           ? const _LoadingList()
@@ -178,16 +244,81 @@ class _BargainListScreenState extends State<BargainListScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Row(
+                                        Row(
                                           children: [
-                                            Icon(Icons.bolt_rounded,
+                                            const Icon(Icons.bolt_rounded,
                                                 size: 18,
                                                 color: CgColors.orange),
-                                            SizedBox(width: 4),
-                                            Text('我的砍價',
-                                                style: TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 16)),
+                                            const SizedBox(width: 4),
+                                            const Expanded(
+                                              child: Text('我的砍價',
+                                                  style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 16)),
+                                            ),
+                                            InkWell(
+                                              key: const ValueKey(
+                                                  'bargain-my-progress-qbot-btn'),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              onTap: () =>
+                                                  Navigator.of(context)
+                                                      .pushNamed(
+                                                '/qbot',
+                                                arguments: <String, Object?>{
+                                                  'prompt': context.tr(
+                                                      '我發起嘅砍價進度',
+                                                      'Check my bargain progress'),
+                                                  'local': true,
+                                                  'contextLabel': context.tr(
+                                                      '我的砍價', 'My bargains'),
+                                                },
+                                              ),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFFAF7F2),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          999),
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                            0xFFC8922A)
+                                                        .withValues(
+                                                            alpha: 0.45),
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(
+                                                        Icons
+                                                            .chat_bubble_outline_rounded,
+                                                        size: 12,
+                                                        color:
+                                                            Color(0xFF8A5300)),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      context.tr(
+                                                          '問 Q仔進度', 'Ask Q仔'),
+                                                      style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color:
+                                                            Color(0xFF704200),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
                                           ],
                                         ),
                                         ..._mine.map((s) => Card(
@@ -828,6 +959,21 @@ class _BargainCampaignScreenState extends State<BargainCampaignScreen> {
           ),
         ),
         title: const Text('砍價', style: TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(
+            key: const ValueKey('bargain-detail-ask-qbot-btn'),
+            tooltip: '問 Q仔砍價規則',
+            icon: const Icon(Icons.help_outline_rounded, size: 20),
+            onPressed: () => Navigator.of(context).pushNamed(
+              '/qbot',
+              arguments: {
+                'prompt': '砍價點玩',
+                'local': true,
+                'contextLabel': c.name,
+              },
+            ),
+          ),
+        ],
       ),
       body: Center(
         child: ConstrainedBox(
@@ -1158,6 +1304,7 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
   bool _busy = false;
   Timer? _tick;
   int _secondsLeft = 0;
+  String _selectedRallyPreset = 'cut';
 
   @override
   void initState() {
@@ -1327,12 +1474,46 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
     }
   }
 
+  String _inviteMessage(BargainSession s, {required bool includeLink}) =>
+      buildBargainInviteMessage(
+        presetId: _selectedRallyPreset,
+        campaignName: s.campaign?.name ?? '',
+        shopName: s.campaign?.shopName ?? '',
+        originalPrice: s.originalPrice,
+        currentPrice: s.currentPrice,
+        floorPrice: s.floorPrice,
+        remainingToFloor: s.remainingToFloor,
+        shareLink: s.shareLink,
+        english: LanguageScope.of(context).english,
+        includeLink: includeLink,
+      );
+
+  Future<void> _nativeShareInvite(
+      BuildContext buttonContext, BargainSession s) async {
+    final message = _inviteMessage(s, includeLink: true);
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: message,
+          sharePositionOrigin:
+              box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: message));
+      if (!mounted) return;
+      showCgToast(
+        context,
+        context.tr('已複製助砍召集令！', 'Bargain rally invite copied!'),
+      );
+    }
+  }
+
   void _share() {
     final s = _session;
     if (s == null) return;
-    Clipboard.setData(ClipboardData(text:
-        '幫我砍一刀！${s.campaign?.name ?? ''} 原價 ${formatHkd(s.originalPrice)}，'
-        '現價 ${formatHkd(s.currentPrice)}，砍到底價 ${formatHkd(s.floorPrice)} 就能拿套餐：${s.shareLink}'));
+    Clipboard.setData(ClipboardData(text: _inviteMessage(s, includeLink: true)));
     showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
@@ -1726,6 +1907,47 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                       ),
                     ),
                   if (isOwner != false) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      key: const ValueKey('bargain-rally-presets'),
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final (presetId, zhLabel, enLabel)
+                            in kBargainRallyPresets)
+                          InkWell(
+                            key: ValueKey('bargain-rally-preset-$presetId'),
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => setState(
+                                () => _selectedRallyPreset = presetId),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: _selectedRallyPreset == presetId
+                                    ? CgColors.primary
+                                    : const Color(0xFFFAF7F2),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: _selectedRallyPreset == presetId
+                                      ? CgColors.primary
+                                      : const Color(0xFFE5D5CE),
+                                ),
+                              ),
+                              child: Text(
+                                context.tr(zhLabel, enLabel),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _selectedRallyPreset == presetId
+                                      ? Colors.white
+                                      : CgColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     Material(
                       color: const Color(0xFFFFF8F2),
@@ -1738,9 +1960,7 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                         key: const ValueKey('bargain-whatsapp-rally'),
                         onTap: () {
                           Clipboard.setData(ClipboardData(
-                              text: '🔪 【Coupon GO! 幫我砍一刀】${s.campaign?.name ?? ''}\n'
-                                  '現價 ${formatHkd(s.currentPrice)}，還差 ${formatHkd(s.remainingToFloor)} 到底價 ${formatHkd(s.floorPrice)}！\n'
-                                  '點開即減價 👉 ${s.shareLink}'));
+                              text: _inviteMessage(s, includeLink: true)));
                           showCgToast(
                               context,
                               context.tr('已複製 WhatsApp 助砍召集令！',
@@ -1765,6 +1985,32 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Builder(
+                      builder: (btnContext) => SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('bargain-native-share-btn'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: CgColors.primary,
+                            side: BorderSide(
+                                color:
+                                    CgColors.primary.withValues(alpha: 0.45)),
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: () => _nativeShareInvite(btnContext, s),
+                          icon: const Icon(Icons.ios_share_rounded, size: 16),
+                          label: Text(
+                            context.tr(
+                                '系統分享 / WhatsApp 召集好友',
+                                'Share via WhatsApp / System'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
                       ),
@@ -1877,8 +2123,7 @@ class _BargainDetailScreenState extends State<BargainDetailScreen> {
                             onPressed: () {
                               Clipboard.setData(ClipboardData(
                                   text:
-                                      '🔪 【Coupon GO! 幫我砍一刀】${s.campaign?.name ?? ''}\n'
-                                      '現價 ${formatHkd(s.currentPrice)}，還差 ${formatHkd(s.remainingToFloor)} 到底價 ${formatHkd(s.floorPrice)}！'));
+                                      _inviteMessage(s, includeLink: false)));
                               showCgToast(
                                   context,
                                   context.tr('已複製示例助砍召集文案！',
