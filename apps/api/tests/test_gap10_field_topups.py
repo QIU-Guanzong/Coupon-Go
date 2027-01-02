@@ -114,7 +114,7 @@ def _create_package(client, name, shop_id=1, stock=5, price=150,
         "person_count": 2, "original_price": original,
         "package_price": price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "usage_rules": usage_rules or {"need_booking": True},
         "stock_total": stock, "refund_policy": refund_policy,
     }

@@ -208,6 +208,9 @@ def _etag_json(scope, payload, *, cache_control: str = "private, no-cache", etag
     return Response(content=body, media_type="application/json", headers=headers)
 
 
+_STATIC_META_CACHE: dict[str, dict] = {}
+
+
 class PreviewGateway:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -240,17 +243,20 @@ class PreviewGateway:
             "/api/v3/new-filter-details",
             "/api/v3/advertisement-banners",
         ):
-            def _load_static_meta():
-                with SessionLocal() as db:
-                    if path == "/api/v3/get-area-list":
-                        return get_areas(db)
-                    if path == "/api/v3/get-category-list":
-                        return get_categories(db)
-                    if path == "/api/v3/new-filter-details":
-                        return get_filters(db)
-                    return get_banners(db)
+            meta_payload = _STATIC_META_CACHE.get(path)
+            if meta_payload is None:
+                def _load_static_meta():
+                    with SessionLocal() as db:
+                        if path == "/api/v3/get-area-list":
+                            return get_areas(db)
+                        if path == "/api/v3/get-category-list":
+                            return get_categories(db)
+                        if path == "/api/v3/new-filter-details":
+                            return get_filters(db)
+                        return get_banners(db)
 
-            meta_payload = await run_in_threadpool(_load_static_meta)
+                meta_payload = await run_in_threadpool(_load_static_meta)
+                _STATIC_META_CACHE[path] = meta_payload
             resp = _etag_json(scope, meta_payload, cache_control="public, max-age=60")
             await resp(scope, receive, send)
             return

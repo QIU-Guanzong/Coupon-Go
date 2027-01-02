@@ -221,6 +221,9 @@ def _new_session():
                                        ('orders', ('created_at', 'paid_at')),
                                        ('wallet_items', ('claimed_at', 'used_at')),
                                        ('redemptions', ('scanned_at',)),
+                                       ('reviews', ('created_at', 'replied_at')),
+                                       ('point_transactions', ('created_at', 'expires_at')),
+                                       ('stamp_records', ('created_at',)),
                                        ('notifications', ('created_at',))):
                     if table not in existing_tables:
                         continue

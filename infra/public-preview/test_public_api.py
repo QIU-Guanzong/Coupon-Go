@@ -363,6 +363,17 @@ class PublicPreviewTest(unittest.TestCase):
                 r304_strong = self.client.get(route, headers={"If-None-Match": strong_tag})
                 self.assertEqual(r304_strong.status_code, 304)
 
+    def test_v59_seed_catalog_extends_active_demo_horizon_to_365_days(self):
+        pkgs = self.client.get("/api/v3/packages").json().get("packages", [])
+        self.assertGreater(len(pkgs), 10)
+        now_utc = real_datetime.now(timezone.utc).replace(tzinfo=None)
+        min_days = min(
+            (real_datetime.fromisoformat(str(p["valid_to"]).replace("Z", "+00:00")).replace(tzinfo=None) - now_utc).days
+            for p in pkgs
+            if p.get("status") == "active" and p.get("valid_to")
+        )
+        self.assertGreaterEqual(min_days, 360)
+
 
 if __name__ == "__main__":
     unittest.main()

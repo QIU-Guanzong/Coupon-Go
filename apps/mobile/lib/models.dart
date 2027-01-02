@@ -1396,6 +1396,7 @@ const _hkHolidays = <int, Set<int>>{
     2025: {101, 129, 130, 131, 404, 418, 419, 421, 501, 505, 531, 701, 1001, 1007, 1029, 1225, 1226},
     2026: {101, 217, 218, 219, 403, 404, 406, 407, 501, 525, 619, 701, 926, 1001, 1019, 1225, 1226},
     2027: {101, 206, 208, 209, 326, 327, 329, 405, 501, 513, 609, 701, 916, 1001, 1008, 1225, 1227},
+    2028: {101, 126, 127, 128, 404, 414, 415, 417, 501, 502, 529, 701, 1002, 1004, 1026, 1225, 1226},
 };
 
 ({bool today, bool now}) _diningWindow(DateTime now, Map rules, Iterable<String> slots,
@@ -1422,7 +1423,7 @@ const _hkHolidays = <int, Set<int>>{
         RegExp(r'(?:公眾)?假期(?:除外|不適用)').hasMatch(slot) ||
         RegExp(r'(?:公眾)?假期(?:除外|不適用)').hasMatch(nonFeeExcludes)) {
       final dates = _hkHolidays[hk.year];
-      if (dates == null || hk.weekday == DateTime.sunday || dates.contains(hk.month * 100 + hk.day)) {
+      if (hk.weekday == DateTime.sunday || (dates != null && dates.contains(hk.month * 100 + hk.day))) {
         return false;
       }
     }

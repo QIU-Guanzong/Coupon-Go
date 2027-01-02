@@ -77,7 +77,7 @@ def _create_package(client, shop_id, name, price=150, stock=5):
         "items": [{"name": "主菜一份", "qty": 1}],
         "person_count": 2, "original_price": price + 50, "package_price": price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "usage_rules": {"need_booking": True},
         "stock_total": stock, "refund_policy": "anytime",
     }, headers=_vendor_headers(client))

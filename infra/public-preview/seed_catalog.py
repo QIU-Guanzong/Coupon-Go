@@ -30,6 +30,28 @@ import sqlite3
 engine.dispose()
 if path.exists():
     with sqlite3.connect(path) as raw_conn:
+        # Preview mounts catalog.db read-only without per-session clock shifting;
+        # ensure active showcase items remain valid for at least 365 days of uptime.
+        existing_tables = {
+            row[0]
+            for row in raw_conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        for table, col in (
+            ("coupons", "valid_to"),
+            ("packages", "valid_to"),
+            ("bargain_campaigns", "expires_at"),
+            ("stamp_campaigns", "valid_to"),
+            ("mall_items", "valid_to"),
+        ):
+            if table in existing_tables:
+                raw_conn.execute(
+                    f"UPDATE {table} SET {col}=datetime('now', '+365 days') "
+                    f"WHERE status='active' AND {col} IS NOT NULL "
+                    f"AND {col} > datetime('now') AND {col} < datetime('now', '+365 days')"
+                )
+        raw_conn.commit()
         raw_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         raw_conn.execute("PRAGMA journal_mode=DELETE")
 print("Fresh isolated demo catalogue created")

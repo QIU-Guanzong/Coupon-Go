@@ -27,11 +27,12 @@ _DAY_COND_RE = re.compile(r"假期|(?:星期|週|周)[一二三四五六日天]|
 
 
 # Published general holidays, in addition to Sundays. Source: Hong Kong 1823
-# https://www.1823.gov.hk/common/ical/en.json (2025–2027 editions).
+# https://www.1823.gov.hk/common/ical/en.json (2025–2028 editions).
 _HK_HOLIDAYS = {
     2025: {101, 129, 130, 131, 404, 418, 419, 421, 501, 505, 531, 701, 1001, 1007, 1029, 1225, 1226},
     2026: {101, 217, 218, 219, 403, 404, 406, 407, 501, 525, 619, 701, 926, 1001, 1019, 1225, 1226},
     2027: {101, 206, 208, 209, 326, 327, 329, 405, 501, 513, 609, 701, 916, 1001, 1008, 1225, 1227},
+    2028: {101, 126, 127, 128, 404, 414, 415, 417, 501, 502, 529, 701, 1002, 1004, 1026, 1225, 1226},
 }
 
 
@@ -84,7 +85,7 @@ def _allowed_day(day, slot, rules, visit_day):
         or re.search(r"(?:公眾)?假期(?:除外|不適用)", non_fee_excludes)
     ):
         dates = _HK_HOLIDAYS.get(visit_day.year)
-        if dates is None or visit_day.weekday() == 6 or visit_day.month * 100 + visit_day.day in dates:
+        if visit_day.weekday() == 6 or (dates is not None and visit_day.month * 100 + visit_day.day in dates):
             return False
     if rules.get("weekday_only") and day.weekday() > 4:
         return False
@@ -227,11 +228,12 @@ def package_decision(p, assigned=None, eligible=()):
     return _branch_scope(decision, assigned, eligible)
 
 
-def coupon_decision(c, package, assigned, eligible):
+def coupon_decision(c, package, assigned, eligible, *, parsed_rules=None):
     if package is not None and c.kind == "package" and c.shop_id == package.shop_id:
         return package_decision(package, assigned, eligible)
     # A discount or a free claim alone does not establish the cost of a meal.
-    decision = dining_decision(c.usage_rules, c.discount_price if c.coupon_type == "Price" else None,
+    raw_rules = c.usage_rules if parsed_rules is None else parsed_rules
+    decision = dining_decision(raw_rules, c.discount_price if c.coupon_type == "Price" else None,
                                c.regular_price, 1, c.valid_from, c.valid_to,
                                c.remaining if c.status == "active" else 0)
     return _branch_scope(decision, assigned, eligible)

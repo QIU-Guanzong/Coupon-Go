@@ -164,7 +164,7 @@ def _create_coupon(client, name="午市 8 折券", sale_price=20, refund_policy=
         "shop_id": 1, "coupon_type": "Price", "coupon_name": name,
         "discount_price": discount_price, "regular_price": regular_price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "total": total, "sale_price": sale_price,
         "refund_policy": refund_policy,
     }
@@ -231,7 +231,7 @@ def test_vendor_create_paid_coupon_bad_price_or_policy(client):
     vh = _vendor_headers(client)
     base = {"shop_id": 1, "coupon_type": "Price", "coupon_name": "壞價券",
             "valid_from": "2026-11-01T00:00:00",
-            "valid_to": "2026-12-31T00:00:00", "total": 5}
+            "valid_to": "2028-12-31T00:00:00", "total": 5}
     r = client.post("/api/v3/coupon-previewed",
                     json={**base, "sale_price": -5}, headers=vh)
     assert r.status_code == 422

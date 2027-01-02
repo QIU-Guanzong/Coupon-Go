@@ -35,6 +35,9 @@ def _configure_sqlite_connection(dbapi_conn, _connection_record):
     try:
         dbapi_conn.execute("PRAGMA busy_timeout=5000")
         dbapi_conn.execute("PRAGMA temp_store=MEMORY")
+        dbapi_conn.execute("PRAGMA cache_size=-16000")
+        if not in_memory:
+            dbapi_conn.execute("PRAGMA mmap_size=67108864")
         if not read_only_uri and not in_memory:
             cur = dbapi_conn.execute("PRAGMA query_only")
             row = cur.fetchone()

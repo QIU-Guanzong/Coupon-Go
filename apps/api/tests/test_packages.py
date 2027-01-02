@@ -94,7 +94,7 @@ def _create_package(client, name="測試雙人套餐", refund_policy="anytime",
         "items": [{"name": "主菜一份", "qty": 1}, {"name": "飲品兩杯", "qty": 2}],
         "person_count": 2, "original_price": original, "package_price": price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "usage_rules": {"need_booking": True, "includes": ["加一服務費"]},
         "stock_total": stock, "refund_policy": refund_policy,
     }
@@ -167,7 +167,7 @@ def test_vendor_create_package_and_customer_forbidden(client):
     r = client.post("/api/v3/packages", json={
         "shop_id": 1, "name": "x", "original_price": 100,
         "package_price": 90, "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00"}, headers=h)
+        "valid_to": "2028-12-31T00:00:00"}, headers=h)
     assert r.status_code == 403
 
 
@@ -711,7 +711,7 @@ def test_package_builtin_cover_images_validated_and_versioned_safely(client):
             "original_price": 200,
             "package_price": 150,
             "valid_from": "2026-11-01T00:00:00",
-            "valid_to": "2026-12-31T00:00:00",
+            "valid_to": "2028-12-31T00:00:00",
             "stock_total": 5,
             "images": ["../outside.jpg"],
         },
@@ -729,7 +729,7 @@ def test_package_builtin_cover_images_validated_and_versioned_safely(client):
             "original_price": 388,
             "package_price": 268,
             "valid_from": "2026-11-01T00:00:00",
-            "valid_to": "2026-12-31T00:00:00",
+            "valid_to": "2028-12-31T00:00:00",
             "stock_total": 8,
             "images": ["assets/images/mvp-set-hotpot-for-four.jpg"],
         },

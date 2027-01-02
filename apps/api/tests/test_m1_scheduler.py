@@ -104,7 +104,7 @@ def _create_package(client, name="M1 套餐", refund_policy="anytime",
         "items": [{"name": "主菜一份", "qty": 1}],
         "person_count": 2, "original_price": original, "package_price": price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "usage_rules": {"need_booking": True, "includes": ["加一服務費"]},
         "stock_total": stock, "refund_policy": refund_policy,
     }

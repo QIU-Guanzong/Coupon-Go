@@ -77,14 +77,14 @@ def client():
                 shop_id=s.id, vendor_id=vendor.id, coupon_type="Discount",
                 coupon_name=f"{name} 券", percentage=90,
                 valid_from=datetime(2026, 1, 1),
-                valid_to=datetime(2027, 1, 1), total=10, remaining=10,
+                valid_to=datetime(2028, 12, 31), total=10, remaining=10,
                 status="active"))
         if has_package:
             db.add(models.Package(
                 shop_id=s.id, name=f"{name} 套餐",
                 original_price=200, package_price=150,
                 valid_from=datetime(2026, 1, 1),
-                valid_to=datetime(2027, 1, 1),
+                valid_to=datetime(2028, 12, 31),
                 stock_total=5, stock_left=5, status="active"))
     db.commit()
     db.close()

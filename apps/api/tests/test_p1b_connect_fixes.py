@@ -139,7 +139,7 @@ def _create_package(client, name, stock=5, price=150, original=200,
         "items": [{"name": "主菜一份", "qty": 1}],
         "person_count": 2, "original_price": original, "package_price": price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "stock_total": stock, "refund_policy": "anytime",
     }
     r = client.post("/api/v3/packages", json=body, headers=vh)

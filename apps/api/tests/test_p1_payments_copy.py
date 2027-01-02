@@ -87,7 +87,7 @@ def _create_package(client, name="P1 套餐", stock=5, price=150, original=200):
         "items": [{"name": "主菜一份", "qty": 1}],
         "person_count": 2, "original_price": original, "package_price": price,
         "valid_from": "2026-11-01T00:00:00",
-        "valid_to": "2026-12-31T00:00:00",
+        "valid_to": "2028-12-31T00:00:00",
         "usage_rules": {"need_booking": True},
         "stock_total": stock, "refund_policy": "anytime",
     }

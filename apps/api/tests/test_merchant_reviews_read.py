@@ -28,6 +28,8 @@ def _headers(actor):
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEED_ON_STARTUP", "0")
+    monkeypatch.setattr("app.main.init_db", lambda: None)
     engine = create_engine(f"sqlite:///{tmp_path / 'merchant_reviews.db'}")
 
     @event.listens_for(engine, "connect")

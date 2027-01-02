@@ -909,40 +909,50 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _HomeQuickAction(
-                          icon: Icons.pets_rounded,
-                          assetImage: 'assets/images/v4_icon_stamps.png',
-                          label: context.tr('印花卡', 'Stamps'),
-                          highlight: true,
-                          onTap: () =>
-                              Navigator.of(context).pushNamed('/stamps'),
+                        Flexible(
+                          child: _HomeQuickAction(
+                            icon: Icons.pets_rounded,
+                            assetImage: 'assets/images/v4_icon_stamps.png',
+                            label: context.tr('印花卡', 'Stamps'),
+                            highlight: true,
+                            onTap: () =>
+                                Navigator.of(context).pushNamed('/stamps'),
+                          ),
                         ),
-                        _HomeQuickAction(
-                          icon: Icons.local_fire_department_rounded,
-                          assetImage: 'assets/images/v4_icon_trending.png',
-                          label: context.tr('最多人搶', 'Trending'),
-                          onTap: _openPackageList,
+                        Flexible(
+                          child: _HomeQuickAction(
+                            icon: Icons.local_fire_department_rounded,
+                            assetImage: 'assets/images/v4_icon_trending.png',
+                            label: context.tr('最多人搶', 'Trending'),
+                            onTap: _openPackageList,
+                          ),
                         ),
-                        _HomeQuickAction(
-                          icon: Icons.storefront_rounded,
-                          assetImage: 'assets/images/v4_icon_shops.png',
-                          label: context.tr('常用商戶', 'Shops'),
-                          onTap: () =>
-                              Navigator.of(context).pushNamed('/nearby'),
+                        Flexible(
+                          child: _HomeQuickAction(
+                            icon: Icons.storefront_rounded,
+                            assetImage: 'assets/images/v4_icon_shops.png',
+                            label: context.tr('常用商戶', 'Shops'),
+                            onTap: () =>
+                                Navigator.of(context).pushNamed('/nearby'),
+                          ),
                         ),
-                        _HomeQuickAction(
-                          icon: Icons.monetization_on_rounded,
-                          assetImage: 'assets/images/v4_icon_mall.png',
-                          label: context.tr('Q Point 商城', 'Q Mall'),
-                          highlight: true,
-                          onTap: () =>
-                              Navigator.of(context).pushNamed('/points-mall'),
+                        Flexible(
+                          child: _HomeQuickAction(
+                            icon: Icons.monetization_on_rounded,
+                            assetImage: 'assets/images/v4_icon_mall.png',
+                            label: context.tr('Q Point 商城', 'Q Mall'),
+                            highlight: true,
+                            onTap: () =>
+                                Navigator.of(context).pushNamed('/points-mall'),
+                          ),
                         ),
-                        _HomeQuickAction(
-                          icon: Icons.bolt_rounded,
-                          assetImage: 'assets/images/v4_icon_limited.png',
-                          label: context.tr('限時搶購', 'Limited'),
-                          onTap: widget.onOpenLimited,
+                        Flexible(
+                          child: _HomeQuickAction(
+                            icon: Icons.bolt_rounded,
+                            assetImage: 'assets/images/v4_icon_limited.png',
+                            label: context.tr('限時搶購', 'Limited'),
+                            onTap: widget.onOpenLimited,
+                          ),
                         ),
                       ],
                     ),
@@ -1044,34 +1054,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF9F6),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFF1E3DF)),
+                    child: _HomeHkLivePulseBar(
+                      spec: buildHkDiningPulseSpec(
+                        nowUtc: DateTime.now().toUtc(),
+                        coupons: rawAreaCoupons,
+                        packages: _packages,
+                        area: _area,
+                        station: _mtrStation,
+                        english: context.tr('zh', 'en') == 'en',
                       ),
-                      child: Wrap(
-                        spacing: 14,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _HomeTrustChip(
-                            icon: Icons.verified_rounded,
-                            label: context.tr('免預約即領即用', 'Instant redeem'),
-                          ),
-                          _HomeTrustChip(
-                            icon: Icons.directions_subway_rounded,
-                            label: context.tr('港鐵沿線覆蓋', 'MTR nearby'),
-                          ),
-                          _HomeTrustChip(
-                            icon: Icons.autorenew_rounded,
-                            label: context.tr('過期自動退保障', 'Auto-refund'),
-                          ),
-                        ],
-                      ),
+                      availableNowOnly: _availableNowOnly,
+                      onToggleAvailableNow: () {
+                        unawaited(HapticFeedback.selectionClick());
+                        setState(() => _availableNowOnly = !_availableNowOnly);
+                      },
+                      onAskQbot: (spec) {
+                        unawaited(HapticFeedback.lightImpact());
+                        _qbotHintTimer?.cancel();
+                        Tooltip.dismissAllToolTips();
+                        Navigator.of(context).pushNamed(
+                          '/qbot',
+                          arguments: {
+                            'prompt': spec.qbotPrompt,
+                            'local': true,
+                            'contextLabel': spec.sealLabel,
+                          },
+                        );
+                      },
                     ),
                   ),
                   _HomeSavingsVaultStrip(
@@ -1872,69 +1881,73 @@ class _HomeHeroCarouselState extends State<_HomeHeroCarousel> {
                             ),
                             Padding(
                               padding:
-                                  const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                                  const EdgeInsets.fromLTRB(18, 10, 18, 10),
                               child: Align(
                                 alignment: Alignment.centerLeft,
-                                child: ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 270),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 2.5),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.28),
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          border: Border.all(
-                                            color: const Color(0xFFF7D47A)
-                                                .withValues(alpha: 0.55),
-                                            width: 0.8,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 270),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 2.5),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.28),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            border: Border.all(
+                                              color: const Color(0xFFF7D47A)
+                                                  .withValues(alpha: 0.55),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            slide.kicker,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                color: Color(0xFFFFE5B4),
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700),
                                           ),
                                         ),
-                                        child: Text(
-                                          slide.kicker,
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          slide.title,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                              color: Color(0xFFFFE5B4),
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        slide.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.w800),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 12, vertical: 4.5),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF6E3B4),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          slide.cta,
-                                          style: const TextStyle(
-                                              color: Color(0xFF5A2E00),
-                                              fontSize: 11.5,
+                                              color: Colors.white,
+                                              fontSize: 20,
                                               fontWeight: FontWeight.w800),
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(height: 10),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 4.5),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF6E3B4),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            slide.cta,
+                                            style: const TextStyle(
+                                                color: Color(0xFF5A2E00),
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2235,7 +2248,9 @@ class _HomeYieldTimeBar extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                         onTap: () => onSelect(i),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
                           padding: const EdgeInsets.symmetric(
                               horizontal: 4, vertical: 5),
                           decoration: BoxDecoration(
@@ -2253,28 +2268,29 @@ class _HomeYieldTimeBar extends StatelessWidget {
                                   : CgColors.warmBorder,
                             ),
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (i == liveIdx && i > 0) ...[
-                                    Container(
-                                      width: 5.5,
-                                      height: 5.5,
-                                      decoration: BoxDecoration(
-                                        color: selectedIndex == i
-                                            ? const Color(0xFF86EFAC)
-                                            : const Color(0xFF178046),
-                                        shape: BoxShape.circle,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (i == liveIdx && i > 0) ...[
+                                      Container(
+                                        width: 5.5,
+                                        height: 5.5,
+                                        decoration: BoxDecoration(
+                                          color: selectedIndex == i
+                                              ? const Color(0xFF86EFAC)
+                                              : const Color(0xFF178046),
+                                          shape: BoxShape.circle,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 3),
-                                  ],
-                                  Flexible(
-                                    child: Text(
+                                      const SizedBox(width: 3),
+                                    ],
+                                    Text(
                                       '${_waves[i].time} ${t(_waves[i].labelZh, _waves[i].labelEn)}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -2286,26 +2302,26 @@ class _HomeYieldTimeBar extends StatelessWidget {
                                             : CgColors.textSecondary,
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                t(_waves[i].discountZh, _waves[i].discountEn),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: selectedIndex == i
-                                      ? Colors.white
-                                      : CgColors.primary,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
                                   ],
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  t(_waves[i].discountZh, _waves[i].discountEn),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: selectedIndex == i
+                                        ? Colors.white
+                                        : CgColors.primary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -2322,28 +2338,307 @@ class _HomeYieldTimeBar extends StatelessWidget {
   }
 }
 
-class _HomeTrustChip extends StatelessWidget {
-  const _HomeTrustChip({required this.icon, required this.label});
+class HkDiningPulseSpec {
+  const HkDiningPulseSpec({
+    required this.waveId,
+    required this.sealLabel,
+    required this.summaryText,
+    required this.qbotPrompt,
+    required this.liveNowCount,
+    required this.assuredCount,
+  });
 
-  final IconData icon;
-  final String label;
+  final String waveId;
+  final String sealLabel;
+  final String summaryText;
+  final String qbotPrompt;
+  final int liveNowCount;
+  final int assuredCount;
+}
+
+HkDiningPulseSpec buildHkDiningPulseSpec({
+  required DateTime nowUtc,
+  required List<Coupon> coupons,
+  required List<Package> packages,
+  String area = '全部地區',
+  String? station,
+  required bool english,
+}) {
+  final hk = nowUtc.toUtc().add(const Duration(hours: 8));
+  final mins = hk.hour * 60 + hk.minute;
+  final (String waveId, String sealZh, String sealEn, String topicZh, String topicEn) =
+      switch (mins) {
+    >= 360 && < 660 => (
+        'morning',
+        '早茶點心',
+        'Morning Dim Sum',
+        '早茶點心優惠',
+        'dim sum & breakfast deals',
+      ),
+    >= 660 && < 870 => (
+        'lunch',
+        '午市即食',
+        'Express Lunch',
+        '免預約午餐優惠',
+        'walk-in lunch deals',
+      ),
+    >= 870 && < 1050 => (
+        'tea',
+        '三點三下午茶',
+        '3:15 Tea Break',
+        '下午茶精選優惠',
+        'afternoon tea deals',
+      ),
+    >= 1050 && < 1290 => (
+        'dinner',
+        '晚市開餐',
+        'Dinner Tonight',
+        '免預約2人晚餐套餐',
+        'walk-in dinner sets for 2',
+      ),
+    _ => (
+        'supper',
+        '宵夜糖水',
+        'Late Supper',
+        '宵夜精選優惠',
+        'late-night supper deals',
+      ),
+  };
+
+  final liveCoupons = coupons
+      .where((c) => c.remaining > 0 && isCouponAvailableNowHk(c, nowUtc))
+      .length;
+  final livePackages = packages
+      .where((p) => p.stockLeft > 0 && (p.decision.availableNow ?? true))
+      .length;
+  final liveNowCount = liveCoupons + livePackages;
+
+  final assuredCoupons = coupons
+      .where((c) =>
+          c.remaining > 0 &&
+          (c.decision.noService ||
+              c.decision.walkIn ||
+              c.refundPolicy == 'anytime'))
+      .length;
+  final assuredPackages = packages
+      .where((p) =>
+          p.stockLeft > 0 &&
+          (p.decision.noService ||
+              p.decision.walkIn ||
+              p.refundPolicy == 'anytime'))
+      .length;
+  final assuredCount = assuredCoupons + assuredPackages;
+
+  final scope = (station != null && station.trim().isNotEmpty)
+      ? station.trim()
+      : (area != '全部地區' && area.trim().isNotEmpty ? area.trim() : '');
+  const regionMapEn = {
+    '香港': 'Hong Kong Island',
+    '九龍': 'Kowloon',
+    '新界': 'New Territories',
+  };
+  final scopeEn = regionMapEn[scope] ?? scope;
+  final qbotPrompt = scope.isNotEmpty
+      ? (english ? 'Best $topicEn in $scopeEn' : '推薦$scope$topicZh')
+      : (english
+          ? 'Recommend $topicEn available right now'
+          : '推薦現在即食$topicZh');
+
+  final summaryText = liveNowCount > 0
+      ? (english
+          ? '$liveNowCount live now · $assuredCount walk-in / auto-refund'
+          : '現時即食 $liveNowCount 款 · 免加一/隨時退 $assuredCount 款')
+      : (english
+          ? 'Instant redeem · MTR nearby · Auto-refund'
+          : '免預約即領即用 · 港鐵沿線覆蓋 · 過期自動退');
+
+  return HkDiningPulseSpec(
+    waveId: waveId,
+    sealLabel: english ? sealEn : sealZh,
+    summaryText: summaryText,
+    qbotPrompt: qbotPrompt,
+    liveNowCount: liveNowCount,
+    assuredCount: assuredCount,
+  );
+}
+
+class _HomeHkLivePulseBar extends StatelessWidget {
+  const _HomeHkLivePulseBar({
+    required this.spec,
+    required this.availableNowOnly,
+    required this.onToggleAvailableNow,
+    required this.onAskQbot,
+  });
+
+  final HkDiningPulseSpec spec;
+  final bool availableNowOnly;
+  final VoidCallback onToggleAvailableNow;
+  final ValueChanged<HkDiningPulseSpec> onAskQbot;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 15, color: const Color(0xFF176836)),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF4A3B39),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final sealBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: CgColors.primary,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF7D47A),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            spec.sealLabel,
+            style: const TextStyle(
+              color: Color(0xFFFFFDF9),
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
+      ),
+    );
+    final summaryWidget = Text(
+      spec.summaryText,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        color: Color(0xFF3A2B28),
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    );
+    final toggleBtn = Semantics(
+      button: true,
+      toggled: availableNowOnly,
+      label: context.tr('只看現在即食優惠', 'Filter offers available right now'),
+      child: InkWell(
+        key: const ValueKey('home-hk-pulse-now-toggle'),
+        borderRadius: BorderRadius.circular(999),
+        onTap: onToggleAvailableNow,
+        child: AnimatedContainer(
+          duration:
+              reduceMotion ? Duration.zero : const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+          decoration: BoxDecoration(
+            color: availableNowOnly ? const Color(0xFF176836) : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: availableNowOnly
+                  ? const Color(0xFF176836)
+                  : const Color(0xFFDCC9B4),
+            ),
+          ),
+          child: Text(
+            availableNowOnly
+                ? context.tr('即食中 ✓', 'Live ✓')
+                : context.tr('只看即食', 'Live now'),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color:
+                  availableNowOnly ? Colors.white : const Color(0xFF4A3B39),
+            ),
           ),
         ),
-      ],
+      ),
+    );
+    final askQbotBtn = Semantics(
+      button: true,
+      label: context.tr('請 Q仔推薦當下時段 3 款好店', 'Ask Q仔 for top 3 deals now'),
+      child: InkWell(
+        key: const ValueKey('home-hk-pulse-ask-qbot'),
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => onAskQbot(spec),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF1DC),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0xFFDDB16A)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 12,
+                color: Color(0xFF7D4900),
+              ),
+              const SizedBox(width: 3.5),
+              Text(
+                context.tr('Q仔揀3款', 'Top 3'),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF7D4900),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Container(
+      key: const ValueKey('home-hk-live-pulse'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFAF4),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE7D4BE)),
+      ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final scaledTen = MediaQuery.textScalerOf(context).scale(10);
+        final singleLine = constraints.maxWidth >= 336 && scaledTen <= 12.5;
+        if (singleLine) {
+          return Row(
+            children: [
+              sealBadge,
+              const SizedBox(width: 7),
+              Expanded(child: summaryWidget),
+              const SizedBox(width: 6),
+              toggleBtn,
+              const SizedBox(width: 5),
+              askQbotBtn,
+            ],
+          );
+        }
+        return Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                sealBadge,
+                const SizedBox(width: 7),
+                Flexible(child: summaryWidget),
+              ],
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [toggleBtn, askQbotBtn],
+            ),
+          ],
+        );
+      }),
     );
   }
 }

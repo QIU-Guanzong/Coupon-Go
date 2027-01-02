@@ -29,12 +29,16 @@ def _json_list(text):
     return parsed if isinstance(parsed, list) else []
 
 
-def coupon_time_slots(coupon: models.Coupon) -> list[str]:
-    rules = _json_value(coupon.usage_rules, {})
-    slots = rules.get("time_slots") if isinstance(rules, dict) else None
+def _coupon_time_slots_from_rules(rules: dict) -> list[str]:
+    slots = rules.get("time_slots")
     if not isinstance(slots, list):
         return []
     return [slot for slot in slots if isinstance(slot, str) and slot.strip()]
+
+
+def coupon_time_slots(coupon: models.Coupon) -> list[str]:
+    rules = _json_value(coupon.usage_rules, {})
+    return _coupon_time_slots_from_rules(rules) if isinstance(rules, dict) else []
 
 
 def coupon_branch_ids(db: Session, coupon_id: int) -> list:
@@ -168,9 +172,13 @@ def coupon_out(db: Session, c: models.Coupon, user_id=None,
         "used_count": c.used_count,
         "status": c.status,
         "additional_terms": c.additional_terms or "",
-        "time_slots": coupon_time_slots(c),
-        "offer_decision": coupon_decision(c, package, branch_ids, [b["id"] for b in branches]),
-        "usage_rules": _json_value(c.usage_rules, {}) if isinstance(_json_value(c.usage_rules, {}), dict) else {},
+        **(lambda rules_dict: {
+            "time_slots": _coupon_time_slots_from_rules(rules_dict),
+            "offer_decision": coupon_decision(
+                c, package, branch_ids, [b["id"] for b in branches], parsed_rules=rules_dict
+            ),
+            "usage_rules": rules_dict,
+        })(_parsed if isinstance((_parsed := _json_value(c.usage_rules, {})), dict) else {}),
         "is_coupon_favorite": fav,
         "distance_km": distance_km,
         # Dianping §1.2: branches this coupon is valid at; [] = all

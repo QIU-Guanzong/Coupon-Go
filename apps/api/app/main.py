@@ -95,7 +95,13 @@ class ConditionalETagMiddleware:
                 mut.add_vary_header("Cookie")
                 if "cache-control" not in mut:
                     mut["Cache-Control"] = "private, no-cache"
-                if inm and (inm == "*" or etag in [t.strip() for t in inm.split(",")]):
+                norm_etag = etag[2:] if etag.startswith("W/") else etag
+                inm_tags = [
+                    (t.strip()[2:] if t.strip().startswith(("W/", "w/")) else t.strip())
+                    for t in inm.split(",")
+                    if t.strip()
+                ]
+                if inm and (inm == "*" or norm_etag in inm_tags):
                     not_mod_headers = [
                         (k, v)
                         for k, v in start_msg["headers"]
