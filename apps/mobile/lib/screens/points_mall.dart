@@ -440,6 +440,7 @@ class _PointsMallScreenState extends State<_MallBody> {
                         Row(
                           children: [
                             IconButton(
+                              tooltip: t('返回', 'Back'),
                               icon: const Icon(Icons.arrow_back_ios_new,
                                   color: Colors.white, size: 20),
                               onPressed: () => Navigator.of(context).maybePop(),
@@ -793,6 +794,7 @@ class _PointsMallScreenState extends State<_MallBody> {
                                   color: CgColors.textSecondary),
                               suffixIcon: _searchCtrl.text.isNotEmpty
                                   ? IconButton(
+                                      tooltip: t('清除搜尋', 'Clear search'),
                                       icon: const Icon(Icons.close,
                                           size: 18,
                                           color: CgColors.textSecondary),

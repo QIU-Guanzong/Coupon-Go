@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
 import '../feature_flags.dart';
@@ -354,7 +355,9 @@ class _PackageListScreenState extends State<PackageListScreen> {
                               onTap: () => _toggleCompare(p),
                               borderRadius: BorderRadius.circular(999),
                               child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
+                                duration: MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 160),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 9, vertical: 4),
                                 decoration: BoxDecoration(
@@ -809,6 +812,8 @@ class _PackageListScreenState extends State<PackageListScreen> {
                                           size: 20, color: CgColors.primary),
                                       suffixIcon: _searchCtrl.text.isNotEmpty
                                           ? IconButton(
+                                              tooltip: context.tr(
+                                                  '清除搜尋', 'Clear search'),
                                               icon: const Icon(Icons.close,
                                                   size: 18),
                                               onPressed: () {
@@ -1247,6 +1252,7 @@ class _PackageCompareSheetState extends State<PackageCompareSheet> {
                           color: Colors.white, size: 20),
                     ),
                     IconButton(
+                      tooltip: context.tr('關閉比價表', 'Close comparison'),
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close, color: Colors.white),
                     ),
@@ -1783,12 +1789,411 @@ class PackageDetailScreen extends StatefulWidget {
   State<PackageDetailScreen> createState() => _PackageDetailScreenState();
 }
 
+class PackageAaSplitSpec {
+  const PackageAaSplitSpec({
+    required this.diners,
+    required this.sets,
+    required this.singleSetAuthoritativeHkd,
+    required this.totalBillHkd,
+    required this.perDinerHkd,
+    required this.regularPerDinerHkd,
+    required this.feeBasisNote,
+    required this.collectMessage,
+  });
+
+  final int diners;
+  final int sets;
+  final double singleSetAuthoritativeHkd;
+  final double totalBillHkd;
+  final double perDinerHkd;
+  final double regularPerDinerHkd;
+  final String feeBasisNote;
+  final String collectMessage;
+}
+
+PackageAaSplitSpec buildPackageAaSplitSpec({
+  required Package pkg,
+  required int diners,
+  int sets = 1,
+  Uri? shareLink,
+  required bool english,
+}) {
+  final safeDiners = diners.clamp(2, 12);
+  final safeSets = sets.clamp(1, 4);
+  final singleSetAuthoritativeHkd =
+      pkg.decision.totalHkd ?? (pkg.packagePrice + pkg.decision.requiredExtra);
+  final totalBillHkd = singleSetAuthoritativeHkd * safeSets;
+  final perDinerHkd = (safeSets == 1 &&
+          safeDiners == pkg.personCount &&
+          pkg.decision.perPerson != null)
+      ? pkg.decision.perPerson!
+      : (totalBillHkd / safeDiners);
+  final regularPerDinerHkd = pkg.originalPrice > pkg.packagePrice
+      ? (pkg.originalPrice * safeSets) / safeDiners
+      : 0.0;
+  final includedHeadcount = pkg.personCount * safeSets;
+  final extraDiners = safeDiners > includedHeadcount;
+
+  final String feeBasisNote;
+  if (pkg.decision.noService && pkg.decision.requiredExtra <= 0) {
+    feeBasisNote = english
+        ? 'Service charge waived · Zero extra bill fees'
+        : '已包免加一 · 埋單零附加費';
+  } else if (pkg.decision.requiredExtra > 0) {
+    final extraHkd = formatHkd(pkg.decision.requiredExtra * safeSets);
+    feeBasisNote = english
+        ? 'Includes verified surcharge $extraHkd${extraDiners ? ' (extra headcount tea/add-ons per store)' : ''}'
+        : '已計入服務端核實附加費 $extraHkd${extraDiners ? '（多出人數茶位/加點以門市為準）' : ''}';
+  } else {
+    feeBasisNote = english
+        ? 'Split by voucher price · Any on-site service/tea fee per store'
+        : '按團購券面價攤分 · 現場加一／茶芥以門市為準';
+  }
+
+  final shopPrefix = pkg.shopName.isNotEmpty ? '${pkg.shopName} — ' : '';
+  final buf = StringBuffer();
+  if (english) {
+    buf.writeln('[Coupon!Go AA Bill Split] $shopPrefix${pkg.name}');
+    buf.writeln(
+        'Sets: $safeSets (serves $includedHeadcount) · Split $safeDiners ways');
+    buf.writeln('Total: ${formatHkd(totalBillHkd)} ($feeBasisNote)');
+    buf.write(
+        'Each pays: ${formatHkd(perDinerHkd)} / person (PayMe / FPS ready)');
+    if (shareLink != null) {
+      buf.write('\nPackage & branches: $shareLink');
+    }
+  } else {
+    buf.writeln('【Coupon!Go 飯局 AA 夾錢單】$shopPrefix${pkg.name}');
+    buf.writeln('份數：$safeSets 份（原定 $includedHeadcount 人份）｜共 $safeDiners 位夾');
+    buf.writeln('總額：${formatHkd(totalBillHkd)}（$feeBasisNote）');
+    buf.write('每位夾：${formatHkd(perDinerHkd)} / 位（PayMe / FPS 轉數快都得）');
+    if (shareLink != null) {
+      buf.write('\n套餐詳情及分店：$shareLink');
+    }
+  }
+
+  return PackageAaSplitSpec(
+    diners: safeDiners,
+    sets: safeSets,
+    singleSetAuthoritativeHkd: singleSetAuthoritativeHkd,
+    totalBillHkd: totalBillHkd,
+    perDinerHkd: perDinerHkd,
+    regularPerDinerHkd: regularPerDinerHkd,
+    feeBasisNote: feeBasisNote,
+    collectMessage: buf.toString(),
+  );
+}
+
+class _PackageAaSplitCard extends StatelessWidget {
+  const _PackageAaSplitCard({
+    required this.pkg,
+    required this.diners,
+    required this.sets,
+    required this.onDinersChanged,
+    required this.onSetsChanged,
+    required this.onCopySlip,
+    required this.onWhatsAppSplit,
+  });
+
+  final Package pkg;
+  final int diners;
+  final int sets;
+  final ValueChanged<int> onDinersChanged;
+  final ValueChanged<int> onSetsChanged;
+  final VoidCallback onCopySlip;
+  final VoidCallback onWhatsAppSplit;
+
+  @override
+  Widget build(BuildContext context) {
+    final english = context.tr('zh', 'en') == 'en';
+    final spec = buildPackageAaSplitSpec(
+      pkg: pkg,
+      diners: diners,
+      sets: sets,
+      english: english,
+    );
+    final savePerDiner = spec.regularPerDinerHkd > spec.perDinerHkd
+        ? spec.regularPerDinerHkd - spec.perDinerHkd
+        : 0.0;
+
+    return Container(
+      key: const ValueKey('package-aa-split-card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFCF7),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE7D6BE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.tr(
+              'AA SPLIT · 港式夾錢收數單',
+              'AA SPLIT · BILL & PAYME/FPS SLIP',
+            ),
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.9,
+              color: CgColors.brassGold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: const ValueKey('package-aa-minus'),
+                    tooltip: context.tr('減少夾錢人數', 'Fewer diners'),
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: spec.diners <= 2
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            onDinersChanged(spec.diners - 1);
+                          },
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      disabledBackgroundColor: const Color(0xFFF6EFE6),
+                      side: const BorderSide(color: Color(0xFFE2D1BA)),
+                    ),
+                    icon: const Icon(Icons.remove_rounded, size: 18),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      context.tr(
+                        '${spec.diners} 位夾',
+                        '${spec.diners} diners',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: CgColors.editorialInk,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('package-aa-plus'),
+                    tooltip: context.tr('增加夾錢人數', 'More diners'),
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: spec.diners >= 12
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            onDinersChanged(spec.diners + 1);
+                          },
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      disabledBackgroundColor: const Color(0xFFF6EFE6),
+                      side: const BorderSide(color: Color(0xFFE2D1BA)),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in const [1, 2, 3])
+                    Material(
+                      color: spec.sets == s ? CgColors.primary : Colors.white,
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                          color: spec.sets == s
+                              ? CgColors.primary
+                              : const Color(0xFFE2D1BA),
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: ValueKey('package-aa-sets-$s'),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onSetsChanged(s);
+                        },
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 36),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 7),
+                          alignment: Alignment.center,
+                          child: Text(
+                            context.tr('$s 份', '$s ${s == 1 ? 'set' : 'sets'}'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: spec.sets == s
+                                  ? Colors.white
+                                  : CgColors.editorialInk,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4F0),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFF0CFC8)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      context.tr('每位夾', 'Each pays'),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: CgColors.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      formatHkd(spec.perDinerHkd),
+                      key: const ValueKey('package-aa-per-diner'),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: CgColors.primary,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      context.tr(
+                        '共 ${formatHkd(spec.totalBillHkd)}',
+                        'Total ${formatHkd(spec.totalBillHkd)}',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: CgColors.editorialInk,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (savePerDiner >= 1)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFF0CFC8)),
+                        ),
+                        child: Text(
+                          context.tr(
+                            '每人省 ${formatHkd(savePerDiner)}',
+                            'Save ${formatHkd(savePerDiner)}/pp',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: CgColors.primary,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  spec.feeBasisNote,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: Color(0xFF6B5349),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('package-aa-copy-btn'),
+                onPressed: onCopySlip,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: CgColors.editorialInk,
+                  side: const BorderSide(color: Color(0xFFDCC7AA)),
+                  backgroundColor: Colors.white,
+                  minimumSize: const Size(0, 42),
+                  shape: const StadiumBorder(),
+                ),
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: Text(
+                  context.tr('複製收數單', 'Copy AA slip'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('package-aa-whatsapp-btn'),
+                onPressed: onWhatsAppSplit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: CgColors.primary,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 42),
+                  shape: const StadiumBorder(),
+                ),
+                icon: const Icon(Icons.send_rounded, size: 16),
+                label: Text(
+                  context.tr('WhatsApp 夾錢', 'WhatsApp split'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PackageDetailScreenState extends State<PackageDetailScreen> {
   Package? _pkg;
   bool _loading = true;
   bool _error = false;
   bool _checkingShare = false;
   int _page = 0;
+  int? _aaDiners;
+  int _aaSets = 1;
+  Uri? _cachedAaShareLink;
+  int? _cachedAaPkgId;
   bool _publicUnavailable = false;
   bool get _shared => widget.publicSlug != null || widget.isSharedLink;
 
@@ -1848,6 +2253,12 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
       }
       setState(() {
         _pkg = pkg;
+        if (_cachedAaPkgId != pkg.id) {
+          _cachedAaPkgId = pkg.id;
+          _aaDiners = (pkg.personCount >= 2 ? pkg.personCount : 2).clamp(2, 12);
+          _aaSets = 1;
+          _cachedAaShareLink = null;
+        }
         _loading = false;
         _error = false;
         _publicUnavailable = false;
@@ -2011,6 +2422,107 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
       }
     } finally {
       if (mounted) setState(() => _checkingShare = false);
+    }
+  }
+
+  Future<Uri?> _resolveAaShareUri(Package p) async {
+    final slug = widget.publicSlug;
+    if (slug != null && kIsWeb) {
+      return publicTrialPackageShareUri(Uri.base, slug);
+    }
+    if (widget.isSharedLink && p.id > 0) {
+      return customerShareUri(
+        'package',
+        widget.shareKey != null ? '${p.id}-${widget.shareKey}' : '${p.id}',
+      );
+    }
+    if (_cachedAaShareLink != null) return _cachedAaShareLink;
+    if (p.id <= 0 || customerShareUri('package', '${p.id}') == null) {
+      return null;
+    }
+    try {
+      final path = publicTrial
+          ? '/trial/public-package-items/${p.id}'
+          : '/public-packages/${p.id}';
+      final result = await widget.api
+          .get(
+            path,
+            query: widget.shareKey == null ? null : {'key': widget.shareKey!},
+          )
+          .timeout(const Duration(seconds: 3));
+      final rawPkg = result['package'];
+      if (rawPkg is! Map<String, dynamic>) return null;
+      final key = result['share_key'] as String?;
+      final link = customerShareUri(
+        'package',
+        publicTrial && key != null ? '${p.id}-$key' : '${p.id}',
+      );
+      if (link != null) _cachedAaShareLink = link;
+      return link;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _copyAaSlip(Package p) async {
+    final english = context.tr('zh', 'en') == 'en';
+    final diners =
+        (_aaDiners ?? (p.personCount >= 2 ? p.personCount : 2)).clamp(2, 12);
+    final sets = _aaSets;
+    final copiedMsg = context.tr(
+      '已複製 PayMe / FPS 夾錢收數單',
+      'AA split slip copied for PayMe / FPS',
+    );
+    final shareLink = await _resolveAaShareUri(p);
+    final spec = buildPackageAaSplitSpec(
+      pkg: p,
+      diners: diners,
+      sets: sets,
+      shareLink: shareLink,
+      english: english,
+    );
+    try {
+      await Clipboard.setData(ClipboardData(text: spec.collectMessage));
+      HapticFeedback.selectionClick();
+      if (mounted) showCgToast(context, copiedMsg);
+    } catch (_) {
+      if (mounted) {
+        showCgToast(
+          context,
+          context.tr('未能複製收數單，請重試', 'Could not copy AA split slip'),
+        );
+      }
+    }
+  }
+
+  Future<void> _shareAaWhatsApp(Package p) async {
+    final english = context.tr('zh', 'en') == 'en';
+    final diners =
+        (_aaDiners ?? (p.personCount >= 2 ? p.personCount : 2)).clamp(2, 12);
+    final sets = _aaSets;
+    final fallbackMsg = context.tr(
+      '已複製夾錢收數單，可直接貼到 WhatsApp 群組',
+      'AA split slip copied — paste in WhatsApp',
+    );
+    final shareLink = await _resolveAaShareUri(p);
+    final spec = buildPackageAaSplitSpec(
+      pkg: p,
+      diners: diners,
+      sets: sets,
+      shareLink: shareLink,
+      english: english,
+    );
+    final waUri = Uri.parse(
+      'https://wa.me/?text=${Uri.encodeComponent(spec.collectMessage)}',
+    );
+    final opened = await launchUrl(
+      waUri,
+      mode: LaunchMode.externalApplication,
+    ).catchError((_) => false);
+    if (!opened) {
+      await Clipboard.setData(ClipboardData(text: spec.collectMessage));
+      HapticFeedback.selectionClick();
+      if (mounted) showCgToast(context, fallbackMsg);
     }
   }
 
@@ -2456,8 +2968,12 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                                       children: List.generate(
                                         images.length,
                                         (i) => AnimatedContainer(
-                                          duration: const Duration(
-                                              milliseconds: 180),
+                                          duration:
+                                              MediaQuery.disableAnimationsOf(
+                                                      context)
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 180),
                                           width: i == _page ? 18 : 7,
                                           height: 7,
                                           margin: const EdgeInsets.symmetric(
@@ -2991,14 +3507,18 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                             if (p.originalPrice > p.packagePrice) ...[
                               Row(
                                 children: [
-                                  Text(
-                                    sharedText('門市總價值', 'Regular total'),
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      color: CgColors.textSecondary,
+                                  Expanded(
+                                    child: Text(
+                                      sharedText('門市總價值', 'Regular total'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: CgColors.textSecondary,
+                                      ),
                                     ),
                                   ),
-                                  const Spacer(),
+                                  const SizedBox(width: 8),
                                   Text(
                                     formatHkd(p.originalPrice),
                                     style: const TextStyle(
@@ -3015,14 +3535,18 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                               const SizedBox(height: 4),
                               Row(
                                 children: [
-                                  Text(
-                                    sharedText('團購優惠立減', 'Bundle discount'),
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      color: CgColors.primary,
+                                  Expanded(
+                                    child: Text(
+                                      sharedText('團購優惠立減', 'Bundle discount'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: CgColors.primary,
+                                      ),
                                     ),
                                   ),
-                                  const Spacer(),
+                                  const SizedBox(width: 8),
                                   Text(
                                     '-${formatHkd(p.originalPrice - p.packagePrice)}',
                                     style: const TextStyle(
@@ -3038,47 +3562,56 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                               ),
                               const SizedBox(height: 8),
                             ],
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Text(sharedText('合計', 'Total'),
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800)),
-                                if (p.originalPrice > p.packagePrice) ...[
-                                  const SizedBox(width: 8),
-                                  Transform.rotate(
-                                    angle: -0.05,
-                                    child: Container(
-                                      key: const ValueKey(
-                                          'package-receipt-seal'),
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFFF4F2),
-                                        borderRadius: BorderRadius.circular(5),
-                                        border: Border.all(
-                                          color: CgColors.primary
-                                              .withValues(alpha: 0.72),
-                                          width: 1.2,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        sharedText(
-                                          '立省 ${formatHkd(p.originalPrice - p.packagePrice)}',
-                                          'SAVE ${formatHkd(p.originalPrice - p.packagePrice)}',
-                                        ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(sharedText('合計', 'Total'),
                                         style: const TextStyle(
-                                          color: CgColors.primary,
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w900,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures()
-                                          ],
+                                            fontWeight: FontWeight.w800)),
+                                    if (p.originalPrice > p.packagePrice)
+                                      Transform.rotate(
+                                        angle: -0.05,
+                                        child: Container(
+                                          key: const ValueKey(
+                                              'package-receipt-seal'),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFF4F2),
+                                            borderRadius:
+                                                BorderRadius.circular(5),
+                                            border: Border.all(
+                                              color: CgColors.primary
+                                                  .withValues(alpha: 0.72),
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            sharedText(
+                                              '立省 ${formatHkd(p.originalPrice - p.packagePrice)}',
+                                              'SAVE ${formatHkd(p.originalPrice - p.packagePrice)}',
+                                            ),
+                                            style: const TextStyle(
+                                              color: CgColors.primary,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w900,
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures()
+                                              ],
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                ],
-                                const Spacer(),
+                                  ],
+                                ),
                                 Text(formatHkd(p.packagePrice),
                                     style: const TextStyle(
                                         color: CgColors.primary,
@@ -3095,6 +3628,32 @@ class _PackageDetailScreenState extends State<PackageDetailScreen> {
                     ),
                   ),
                 ),
+                if (p.packagePrice > 0) ...[
+                  const SizedBox(height: 12),
+                  _PackageAaSplitCard(
+                    pkg: p,
+                    diners: (_aaDiners ??
+                            (p.personCount >= 2 ? p.personCount : 2))
+                        .clamp(2, 12),
+                    sets: _aaSets,
+                    onDinersChanged: (next) =>
+                        setState(() => _aaDiners = next.clamp(2, 12)),
+                    onSetsChanged: (next) => setState(() {
+                      final prevSets = _aaSets;
+                      final currentDiners = (_aaDiners ??
+                              (p.personCount >= 2 ? p.personCount : 2))
+                          .clamp(2, 12);
+                      _aaSets = next.clamp(1, 4);
+                      if (currentDiners == prevSets * p.personCount) {
+                        _aaDiners = (_aaSets *
+                                (p.personCount >= 1 ? p.personCount : 2))
+                            .clamp(2, 12);
+                      }
+                    }),
+                    onCopySlip: () => _copyAaSlip(p),
+                    onWhatsAppSplit: () => _shareAaWhatsApp(p),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 // 第 4 卡：適用分店與結構化購買須知表
                 Container(

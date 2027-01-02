@@ -44,7 +44,8 @@ enum MealFilter {
 
 class OfferDecision {
   const OfferDecision(this.today, this.walkIn, this.noService, this.perPerson,
-      this.requiredExtra, this.feesConfirmed, this.optionalExtras, {this.availableNow});
+      this.requiredExtra, this.feesConfirmed, this.optionalExtras,
+      {this.availableNow, this.totalHkd, this.serviceCharge});
 
   factory OfferDecision.fromJson(Map json, {DateTime? at}) {
     final data = json['offer_decision'];
@@ -54,7 +55,9 @@ class OfferDecision {
           data['no_service'] == true, (data['per_person_hkd'] as num?)?.toDouble(),
           (data['required_extra'] as num?)?.toDouble() ?? 0, data['fees_confirmed'] == true,
           (data['optional_extras'] as List? ?? []).whereType<String>().toList(),
-          availableNow: data['available_now'] as bool?);
+          availableNow: data['available_now'] as bool?,
+          totalHkd: (data['total_hkd'] as num?)?.toDouble(),
+          serviceCharge: (data['service_charge'] as num?)?.toDouble());
     }
     Iterable<String> terms(dynamic value) =>
         value is List ? value.whereType<String>() : value is String ? [value] : const [];
@@ -135,12 +138,17 @@ class OfferDecision {
         stock != null && stock > 0 && (json['status'] == null || json['status'] == 'active'));
     return OfferDecision(availability.today, rules['need_booking'] == false, free,
         price == null || people <= 0 ? null : (price + fee) / people, fee, feesConfirmed,
-        notes.where((n) => RegExp('升級|特飲另加|打包盒|可選|加購').hasMatch(n)).toList(), availableNow: availability.now);
+        notes.where((n) => RegExp('升級|特飲另加|打包盒|可選|加購').hasMatch(n)).toList(),
+        availableNow: availability.now,
+        totalHkd: price == null ? null : price + fee,
+        serviceCharge: service);
   }
 
   final bool today, walkIn, noService, feesConfirmed;
   final bool? availableNow;
   final double? perPerson;
+  final double? totalHkd;
+  final double? serviceCharge;
   final double requiredExtra;
   final List<String> optionalExtras;
 

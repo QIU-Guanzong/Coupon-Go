@@ -745,6 +745,7 @@ class _OnboardingReviewScreenState extends State<OnboardingReviewScreen> {
                         suffixIcon: _query.isEmpty
                             ? null
                             : IconButton(
+                                tooltip: context.tr('清除搜尋', 'Clear search'),
                                 icon: const Icon(Icons.close, size: 18),
                                 onPressed: () {
                                   _searchCtrl.clear();
@@ -1252,6 +1253,7 @@ class _OrdersAdminScreenState extends State<OrdersAdminScreen> {
                           suffixIcon: _query.isEmpty
                               ? null
                               : IconButton(
+                                  tooltip: context.tr('清除搜尋', 'Clear search'),
                                   icon: const Icon(Icons.close, size: 18),
                                   onPressed: () {
                                     _searchCtrl.clear();

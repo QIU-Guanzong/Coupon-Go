@@ -2271,6 +2271,7 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                                 const Icon(Icons.search_rounded, size: 19),
                             suffixIcon: _useQuery.isNotEmpty
                                 ? IconButton(
+                                    tooltip: context.tr('清除搜尋', 'Clear search'),
                                     onPressed: () {
                                       _useSearchCtrl.clear();
                                       setState(() => _useQuery = '');

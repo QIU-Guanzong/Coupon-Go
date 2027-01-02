@@ -2011,7 +2011,9 @@ class _HomeHeroCarouselState extends State<_HomeHeroCarousel> {
                               child: GestureDetector(
                                 onTap: () => _goTo(i),
                                 child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
+                                  duration: MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 200),
                                   curve: Curves.easeOut,
                                   width: i == _index ? 18 : 7,
                                   height: 7,
@@ -2683,7 +2685,9 @@ class _HomeQuickActionState extends State<_HomeQuickAction> {
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 150),
           curve: Curves.easeOut,
           transform: Matrix4.translationValues(
             0,

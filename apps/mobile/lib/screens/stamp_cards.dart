@@ -109,6 +109,7 @@ class _StampCardsScreenState extends State<_StampCardsScreenBody> {
                         Row(
                           children: [
                             IconButton(
+                              tooltip: t('返回', 'Back'),
                               icon: const Icon(Icons.arrow_back_ios_new,
                                   color: Colors.white, size: 20),
                               onPressed: () => Navigator.of(context).maybePop(),
@@ -408,7 +409,9 @@ class _TabPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
         height: 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(

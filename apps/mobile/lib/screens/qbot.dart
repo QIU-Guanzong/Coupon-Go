@@ -550,7 +550,9 @@ class _QBotScreenState extends State<QBotScreen> {
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: active ? CgColors.primary : Colors.white,
@@ -1827,12 +1829,20 @@ class _QBotScreenState extends State<QBotScreen> {
                         ),
                       ),
                     Expanded(
-                        child: ListView(
+                        child: ListView.builder(
+                            key: const ValueKey('qbot-chat-list'),
                             controller: _scroll,
+                            cacheExtent: 640,
                             keyboardDismissBehavior:
                                 ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                            children: [
+                            itemCount: _messages.length + 2,
+                            itemBuilder: (context, itemIndex) {
+                              if (itemIndex == 0) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
                           if (_messages.isEmpty) ...[
                             Container(
                               margin: const EdgeInsets.only(bottom: 14),
@@ -2003,10 +2013,14 @@ class _QBotScreenState extends State<QBotScreen> {
                           ),
                           _activeContextStrip(),
                           if (_messages.isNotEmpty) const SizedBox(height: 6),
-                          for (var idx = 0; idx < _messages.length; idx++) ...[
-                            Builder(builder: (context) {
-                              final m = _messages[idx];
-                              return Align(
+                                  ],
+                                );
+                              }
+                              if (itemIndex <= _messages.length) {
+                                final idx = itemIndex - 1;
+                                final m = _messages[idx];
+                                return RepaintBoundary(
+                                  child: Align(
                                 alignment: m.$1 == 'user'
                                     ? Alignment.centerRight
                                     : Alignment.centerLeft,
@@ -2379,9 +2393,13 @@ class _QBotScreenState extends State<QBotScreen> {
                                           ),
                                       ]),
                                 ),
-                              );
-                            }),
-                          ],
+                              ),
+                                );
+                              }
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
                           if (_latestLookup case final lookup?
                               when lookup.needsLocation || lookup.empty)
                             Wrap(spacing: 8, children: [
@@ -2528,7 +2546,9 @@ class _QBotScreenState extends State<QBotScreen> {
                                         position: _location),
                                     child: Text(t('重試', 'Retry'))),
                             ]),
-                        ])),
+                                ],
+                              );
+                            })),
                     Container(
                       decoration: BoxDecoration(
                         color: Colors.white,

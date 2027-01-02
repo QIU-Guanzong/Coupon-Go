@@ -798,9 +798,10 @@ class _ReviewFormScreenState extends State<ReviewFormScreen> {
         ...List.generate(5, (i) {
           final n = i + 1;
           return IconButton(
+            tooltip: context.tr('$label $n 星', '$label $n stars'),
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 34),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 40),
             iconSize: 20,
             icon: Icon(n <= value ? Icons.star : Icons.star_border,
                 color: CgColors.amber),

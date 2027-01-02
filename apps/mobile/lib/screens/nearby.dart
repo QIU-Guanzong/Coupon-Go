@@ -1190,7 +1190,9 @@ class _MarkerMap extends StatelessWidget {
                       child: GestureDetector(
                         onTap: () => onSelect(s),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
                           padding: EdgeInsets.symmetric(
                             horizontal: s.nearbyKey == selectedLocation ? 9 : 7,
                             vertical: s.nearbyKey == selectedLocation ? 4.5 : 3,

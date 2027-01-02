@@ -655,6 +655,7 @@ class _CashbackScreenState extends State<CashbackScreen> with WalletUpdates<Cash
             label: '關閉提示',
             button: true,
             child: IconButton(
+              tooltip: context.tr('關閉提示', 'Dismiss notice'),
               icon: const Icon(Icons.close, size: 20),
               onPressed: () => setState(() => _ruleDismissed = true),
             ),
