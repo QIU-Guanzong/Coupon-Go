@@ -22,6 +22,68 @@ import 'reviews_admin.dart';
 import 'merchant_staff.dart';
 
 /// Q Wallet combines points, orders and the existing coupon actions.
+class WalletExpiryAlertSpec {
+  const WalletExpiryAlertSpec({
+    required this.totalSoonCount,
+    required this.urgent3dCount,
+    required this.giftableExpiringCount,
+    required this.isUrgent72h,
+    required this.headline,
+    required this.subline,
+  });
+
+  final int totalSoonCount;
+  final int urgent3dCount;
+  final int giftableExpiringCount;
+  final bool isUrgent72h;
+  final String headline;
+  final String subline;
+}
+
+WalletExpiryAlertSpec? buildWalletExpiryAlertSpec({
+  required List<WalletItem> items,
+  required DateTime now,
+  required bool english,
+}) {
+  final soon = <(WalletItem item, int daysLeft)>[];
+  for (final item in items) {
+    if (!item.canPresent) continue;
+    final days = hongKongDaysLeft(item.validTo, now);
+    if (days != null && days >= 0 && days <= 14) {
+      soon.add((item, days));
+    }
+  }
+  if (soon.isEmpty) return null;
+  soon.sort((a, b) => a.$2 != b.$2
+      ? a.$2.compareTo(b.$2)
+      : a.$1.id.compareTo(b.$1.id));
+  final urgent3dCount = soon.where((e) => e.$2 <= 3).length;
+  final giftableExpiringCount = soon
+      .where((e) => e.$1.status == 1 && e.$1.giftEligible)
+      .length;
+  final lead = soon.first;
+  final isUrgent72h = urgent3dCount > 0;
+  final headline = isUrgent72h
+      ? (english
+          ? '$urgent3dCount pass(es) expire within 72h'
+          : '緊急到期提醒 · $urgent3dCount 張券 72 小時內到期')
+      : (english
+          ? '${soon.length} pass(es) expire within 14 days'
+          : '到期優先提醒 · ${soon.length} 張券 14 日內到期');
+  final whenText = lead.$2 == 0
+      ? (english ? 'Expires today' : '今天到期')
+      : (english ? 'Soonest in ${lead.$2} d' : '最快剩 ${lead.$2} 日');
+  final subline = '${lead.$1.couponName} · $whenText';
+  return WalletExpiryAlertSpec(
+    totalSoonCount: soon.length,
+    urgent3dCount: urgent3dCount,
+    giftableExpiringCount: giftableExpiringCount,
+    isUrgent72h: isUrgent72h,
+    headline: headline,
+    subline: subline,
+  );
+}
+
 class WalletScreen extends StatefulWidget {
   const WalletScreen({
     super.key,
@@ -1924,13 +1986,17 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
               children: [
                 Icon(icon, size: 14, color: Colors.white),
                 const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
@@ -2298,6 +2364,145 @@ class _WalletScreenState extends State<WalletScreen> with WalletUpdates<WalletSc
                           ),
                         ),
                       ),
+                    if (!widget.guest && !_loading && !_error && _items.isNotEmpty)
+                      Builder(builder: (context) {
+                        final expiryAlert = buildWalletExpiryAlertSpec(
+                          items: _items,
+                          now: now,
+                          english: context.tr('zh', 'en') == 'en',
+                        );
+                        if (expiryAlert == null) {
+                          return const SizedBox.shrink();
+                        }
+                        final bg = expiryAlert.isUrgent72h
+                            ? const Color(0xFFFFF3F1)
+                            : const Color(0xFFFFFAF0);
+                        final border = expiryAlert.isUrgent72h
+                            ? const Color(0xFFF2C2BA)
+                            : const Color(0xFFE7D3AD);
+                        final fg = expiryAlert.isUrgent72h
+                            ? CgColors.primary
+                            : const Color(0xFF7D4900);
+                        return Container(
+                          key: const ValueKey('wallet-expiry-priority-strip'),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: border),
+                          ),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    expiryAlert.headline,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: fg,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    expiryAlert.subline,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: CgColors.textSecondary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  InkWell(
+                                    key: const ValueKey(
+                                        'wallet-expiry-strip-filter'),
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() => _useFilter =
+                                          _useFilter == 'expiring'
+                                              ? 'all'
+                                              : 'expiring');
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: _useFilter == 'expiring'
+                                            ? fg
+                                            : Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(color: border),
+                                      ),
+                                      child: Text(
+                                        _useFilter == 'expiring'
+                                            ? context.tr('顯示全部 ✓', 'All ✓')
+                                            : context.tr('只看快到期', 'Expiring'),
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: _useFilter == 'expiring'
+                                              ? Colors.white
+                                              : fg,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (couponGiftAvailable &&
+                                      expiryAlert.giftableExpiringCount > 0 &&
+                                      _useFilter != 'giftable')
+                                    InkWell(
+                                      key: const ValueKey(
+                                          'wallet-expiry-strip-giftable'),
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        setState(() => _useFilter = 'giftable');
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(color: border),
+                                        ),
+                                        child: Text(
+                                          context.tr('轉贈免浪費', 'Gift friend'),
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: fg,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                     if (!widget.guest && !_loading && !_error && _items.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
@@ -4403,6 +4608,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Image.asset('assets/images/ic_notification_cat.png',
+                      cacheHeight: 320,
                       height: 120,
                       errorBuilder: (_, __, ___) => const Icon(
                           Icons.notifications_none,
@@ -5088,6 +5294,7 @@ class CouponGoAboutScreen extends StatelessWidget {
                             ),
                             child: Image.asset(
                               'assets/images/img_logo_cropped.png',
+                              cacheWidth: 180,
                               fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => const Icon(
                                 Icons.pets_rounded,

@@ -219,6 +219,430 @@ List<({IconData icon, String title, String detail, Color tone})>
   return insights;
 }
 
+class MerchantClosingTicketSpec {
+  const MerchantClosingTicketSpec({
+    required this.hkStamp,
+    required this.claimsText,
+    required this.redemptionsText,
+    required this.conversionText,
+    required this.grossText,
+    required this.netText,
+    required this.withdrawableText,
+    required this.pendingText,
+    required this.topShopLine,
+    required this.topOfferLine,
+    required this.bossReportText,
+  });
+
+  final String hkStamp;
+  final String claimsText;
+  final String redemptionsText;
+  final String conversionText;
+  final String grossText;
+  final String netText;
+  final String? withdrawableText;
+  final String? pendingText;
+  final String? topShopLine;
+  final String? topOfferLine;
+  final String bossReportText;
+}
+
+MerchantClosingTicketSpec buildMerchantClosingTicketSpec({
+  required Map report,
+  Map? balance,
+  required int days,
+  DateTime? nowUtc,
+  required bool english,
+}) {
+  final hk = (nowUtc ?? DateTime.now()).toUtc().add(const Duration(hours: 8));
+  String p2(int n) => n.toString().padLeft(2, '0');
+  final hkStamp =
+      '${hk.year}-${p2(hk.month)}-${p2(hk.day)} ${p2(hk.hour)}:${p2(hk.minute)} HKT';
+  final totals = _map(report['totals']);
+  final claimsText = _count(totals['claims']);
+  final redemptionsText = _count(totals['redemptions']);
+  final conversionText = _rate(totals['conversion_rate'], totals['claims']);
+  final grossText = _money(totals['gross_amount']);
+  final netText = _money(totals['net_amount']);
+  final withdrawableText = balance != null && balance['withdrawable'] is num
+      ? _money(balance['withdrawable'])
+      : null;
+  final pendingText = balance != null && balance['pending_settlement'] is num
+      ? _money(balance['pending_settlement'])
+      : null;
+
+  final shops = _rows(report['shops']).where((s) => s['shop_id'] is int);
+  String? topShopLine;
+  if (shops.isNotEmpty) {
+    final s = shops.first;
+    final st = _map(s['totals']);
+    final sname = '${s['shop_name'] ?? (english ? 'Shop' : '店舖')}';
+    topShopLine = english
+        ? '$sname (${_count(st['redemptions'])} redeemed · ${_money(st['gross_amount'])})'
+        : '$sname（核銷 ${_count(st['redemptions'])} · 成交 ${_money(st['gross_amount'])}）';
+  }
+  final topOffers = _rows(report['top_offers']);
+  String? topOfferLine;
+  if (topOffers.isNotEmpty) {
+    final o = topOffers.first;
+    final oname = '${o['offer_name'] ?? (english ? 'Top offer' : '熱門優惠')}';
+    topOfferLine = english
+        ? '$oname (${_count(o['redemptions'])} redeemed · ${_money(o['gross_amount'])})'
+        : '$oname（核銷 ${_count(o['redemptions'])} · 成交 ${_money(o['gross_amount'])}）';
+  }
+
+  final lines = <String>[
+    english
+        ? '[Coupon!Go Boss Closing Z-Report · Last $days days]'
+        : '【Coupon!Go 掌櫃打烊交班日報 · 近 $days 日】',
+    english ? 'Printed: $hkStamp' : '打印時間：$hkStamp',
+    english
+        ? 'Redemptions: $redemptionsText (Claims $claimsText · Conversion $conversionText)'
+        : '核銷筆數：$redemptionsText 筆（領券 $claimsText · 到店轉化 $conversionText）',
+    english
+        ? 'Gross sales: $grossText | Net settlement: $netText'
+        : '總成交額：$grossText｜商戶淨額：$netText',
+    if (withdrawableText != null || pendingText != null)
+      english
+          ? 'Balance: Withdrawable ${withdrawableText ?? '—'} · Pending ${pendingText ?? '—'}'
+          : '結算帳戶：可提現 ${withdrawableText ?? '—'} · 待結算 ${pendingText ?? '—'}',
+    if (topShopLine != null)
+      english ? 'Top shop: $topShopLine' : '主力店舖：$topShopLine',
+    if (topOfferLine != null)
+      english ? 'Top offer: $topOfferLine' : '爆款項目：$topOfferLine',
+  ];
+
+  return MerchantClosingTicketSpec(
+    hkStamp: hkStamp,
+    claimsText: claimsText,
+    redemptionsText: redemptionsText,
+    conversionText: conversionText,
+    grossText: grossText,
+    netText: netText,
+    withdrawableText: withdrawableText,
+    pendingText: pendingText,
+    topShopLine: topShopLine,
+    topOfferLine: topOfferLine,
+    bossReportText: lines.join('\n'),
+  );
+}
+
+Future<void> showMerchantClosingTicketSheet(
+  BuildContext context, {
+  required Map report,
+  Map? balance,
+  required int days,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetCtx) {
+      final english = sheetCtx.tr('zh', 'en') == 'en';
+      final spec = buildMerchantClosingTicketSpec(
+        report: report,
+        balance: balance,
+        days: days,
+        english: english,
+      );
+      Widget kpiTile(String label, String value, {bool highlight = false}) =>
+          Container(
+            width: 128,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: highlight ? const Color(0xFFFFF3EE) : Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: highlight
+                    ? const Color(0xFFF0C7C0)
+                    : const Color(0xFFE7DDD0),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: CgColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w900,
+                    color: highlight ? CgColors.primary : _ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          );
+
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: ClipPath(
+                key: const ValueKey('merchant-closing-z-ticket'),
+                clipper: const CgTicketClipper(
+                  borderRadius: 18,
+                  notchRadius: 9,
+                  verticalSplitFraction: 0.70,
+                ),
+                child: CustomPaint(
+                  foregroundPainter: const CgTicketBorderPainter(
+                    borderColor: Color(0xFFE2D4BC),
+                    perforationColor: Color(0xFFD5B7AC),
+                    borderRadius: 18,
+                    notchRadius: 9,
+                    verticalSplitFraction: 0.70,
+                  ),
+                  child: Material(
+                    color: const Color(0xFFFFFCF6),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  sheetCtx.tr(
+                                    'Z-REPORT · 掌櫃打烊交班票根',
+                                    'Z-REPORT · CLOSING SETTLEMENT TICKET',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.9,
+                                    color: CgColors.brassGold,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: sheetCtx.tr('關閉票根', 'Close ticket'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => Navigator.of(sheetCtx).pop(),
+                                icon: const Icon(Icons.close_rounded, size: 19),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            sheetCtx.tr(
+                              '打烊結算對數單（近 $days 日）',
+                              'Closing Z-Report (Last $days days)',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              color: _ink,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${spec.hkStamp} · ${_period(_map(report['period']))}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: CgColors.textSecondary,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              kpiTile(
+                                sheetCtx.tr('總核銷', 'Redemptions'),
+                                spec.redemptionsText,
+                                highlight: true,
+                              ),
+                              kpiTile(
+                                sheetCtx.tr('到店轉化', 'Conversion'),
+                                spec.conversionText,
+                              ),
+                              kpiTile(
+                                sheetCtx.tr('成交總額', 'Gross sales'),
+                                spec.grossText,
+                              ),
+                              kpiTile(
+                                sheetCtx.tr('商戶淨額', 'Net settlement'),
+                                spec.netText,
+                                highlight: true,
+                              ),
+                            ],
+                          ),
+                          if (spec.withdrawableText != null ||
+                              spec.pendingText != null) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              sheetCtx.tr(
+                                '結算帳戶：可提現 ${spec.withdrawableText ?? '—'} · 待結算 ${spec.pendingText ?? '—'}',
+                                'Balance: Withdrawable ${spec.withdrawableText ?? '—'} · Pending ${spec.pendingText ?? '—'}',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _ink,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                          if (spec.topShopLine != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              sheetCtx.tr(
+                                '主力店舖：${spec.topShopLine}',
+                                'Top shop: ${spec.topShopLine}',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                          if (spec.topOfferLine != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              sheetCtx.tr(
+                                '爆款項目：${spec.topOfferLine}',
+                                'Top offer: ${spec.topOfferLine}',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: CgColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          Transform.rotate(
+                            angle: -0.04,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF4F2),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color:
+                                      CgColors.primary.withValues(alpha: 0.72),
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Text(
+                                sheetCtx.tr(
+                                  '核對無誤 · Z-VERIFIED',
+                                  'AUDITED · Z-VERIFIED',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: CgColors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                key: const ValueKey('merchant-closing-copy-btn'),
+                                onPressed: () async {
+                                  final msg = sheetCtx.tr(
+                                    '已複製掌櫃打烊老闆日報',
+                                    'Boss closing report copied',
+                                  );
+                                  await Clipboard.setData(
+                                      ClipboardData(text: spec.bossReportText));
+                                  HapticFeedback.selectionClick();
+                                  if (!context.mounted) return;
+                                  showCgToast(context, msg);
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _ink,
+                                  side: const BorderSide(
+                                      color: Color(0xFFDCC7AA)),
+                                  backgroundColor: Colors.white,
+                                  minimumSize: const Size(0, 42),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: Text(
+                                  sheetCtx.tr('複製老闆日報', 'Copy boss slip'),
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              FilledButton.icon(
+                                key: const ValueKey(
+                                    'merchant-closing-whatsapp-btn'),
+                                onPressed: () async {
+                                  final fallbackMsg = sheetCtx.tr(
+                                    '已複製老闆日報，可直接貼到 WhatsApp 傳送。',
+                                    'Boss closing report copied for WhatsApp.',
+                                  );
+                                  final waUri = Uri.parse(
+                                    'https://wa.me/?text=${Uri.encodeComponent(spec.bossReportText)}',
+                                  );
+                                  final opened = await launchUrl(
+                                    waUri,
+                                    mode: LaunchMode.externalApplication,
+                                  ).catchError((_) => false);
+                                  if (!opened) {
+                                    await Clipboard.setData(ClipboardData(
+                                        text: spec.bossReportText));
+                                    HapticFeedback.selectionClick();
+                                    if (!context.mounted) return;
+                                    showCgToast(context, fallbackMsg);
+                                  }
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: CgColors.primary,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(0, 42),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(Icons.send_rounded, size: 16),
+                                label: Text(
+                                  sheetCtx.tr('WhatsApp 報數', 'WhatsApp boss'),
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// Overview of the accounts and shops this merchant may view.
 class MerchantDashboardScreen extends StatefulWidget {
   const MerchantDashboardScreen({super.key, required this.api});
@@ -477,6 +901,18 @@ class _MerchantDashboardScreenState extends State<MerchantDashboardScreen> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (report != null && shops.isNotEmpty) ...[
+                  TextButton.icon(
+                    key: const ValueKey('merchant-open-closing-ticket'),
+                    onPressed: () => showMerchantClosingTicketSheet(
+                      context,
+                      report: report,
+                      balance: _balance,
+                      days: _days,
+                    ),
+                    icon: const Icon(Icons.confirmation_number_outlined,
+                        size: 16),
+                    label: Text(context.tr('打烊交班票根', 'Closing ticket')),
+                  ),
                   TextButton.icon(
                     key: const ValueKey('merchant-copy-digest'),
                     onPressed: () async {

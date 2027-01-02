@@ -980,6 +980,7 @@ class _CgBrandLoaderState extends State<CgBrandLoader>
             ),
             child: Image.asset(
               'assets/images/img_logo_cropped.png',
+              cacheWidth: 120,
               fit: BoxFit.contain,
               errorBuilder: (_, __, ___) => const Icon(
                 Icons.pets_rounded,

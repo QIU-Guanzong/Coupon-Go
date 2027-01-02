@@ -501,6 +501,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       child: Image.asset(
                         'assets/images/img_logo_cropped.png',
+                        cacheWidth: 120,
                         fit: BoxFit.contain,
                         excludeFromSemantics: true,
                       ),
@@ -591,6 +592,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             child: Image.asset(
               'assets/images/img_logo_cropped.png',
+              cacheWidth: 120,
               fit: BoxFit.contain,
               excludeFromSemantics: true,
               errorBuilder: (_, __, ___) => const Icon(
@@ -796,6 +798,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       label: context.tr('問 Q仔', 'Ask Q仔'),
                                       child: Image.asset(
                                         'assets/images/qbot_peeking.png',
+                                        cacheHeight: 174,
                                         height: 58,
                                         fit: BoxFit.contain,
                                         errorBuilder: (_, __, ___) =>
@@ -832,6 +835,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       label: context.tr('問 Q仔', 'Ask Q仔'),
                                       child: Image.asset(
                                         'assets/images/qbot_peeking.png',
+                                        cacheHeight: 174,
                                         height: 56,
                                         fit: BoxFit.contain,
                                         errorBuilder: (_, __, ___) =>
@@ -2763,6 +2767,7 @@ class _HomeQuickActionState extends State<_HomeQuickAction> {
                               borderRadius: BorderRadius.circular(13),
                               child: Image.asset(
                                 widget.assetImage!,
+                                cacheWidth: 138,
                                 width: 46,
                                 height: 46,
                                 fit: BoxFit.cover,

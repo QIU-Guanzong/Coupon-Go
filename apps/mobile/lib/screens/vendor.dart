@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api_client.dart';
 import '../feature_flags.dart';
@@ -396,6 +397,7 @@ class _VendorHomeScreenState extends State<VendorHomeScreen> {
                 border: Border.all(color: const Color(0xFFF7D47A), width: 1.2),
               ),
               child: Image.asset('assets/images/img_logo_cropped.png',
+                cacheWidth: 96,
                 fit: BoxFit.contain,
                 excludeFromSemantics: true,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink()),
@@ -1973,6 +1975,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     constraints:
                         const BoxConstraints(maxWidth: 180, maxHeight: 180),
                     child: Image.asset('assets/images/ic_scan_frame.png',
+                        cacheWidth: 540,
                         excludeFromSemantics: true,
                         errorBuilder: (_, __, ___) => Center(
                                 child: Container(
@@ -2210,6 +2213,217 @@ class ShiftHandoverSummary {
   final String? topCouponName;
   final int topCouponCount;
   final String clipboardText;
+}
+
+Future<void> showShiftHandoverTicketSheet(
+  BuildContext context,
+  ShiftHandoverSummary handover, {
+  String? scopeLabel,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetCtx) {
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: ClipPath(
+                key: const ValueKey('vendor-shift-handover-ticket'),
+                clipper: const CgTicketClipper(
+                  borderRadius: 18,
+                  notchRadius: 9,
+                  verticalSplitFraction: 0.68,
+                ),
+                child: CustomPaint(
+                  foregroundPainter: const CgTicketBorderPainter(
+                    borderColor: Color(0xFFE2D4BC),
+                    perforationColor: Color(0xFFD5B7AC),
+                    borderRadius: 18,
+                    notchRadius: 9,
+                    verticalSplitFraction: 0.68,
+                  ),
+                  child: Material(
+                    color: const Color(0xFFFFFCF6),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  sheetCtx.tr(
+                                    'CASHIER SHIFT · 收銀交更票根',
+                                    'CASHIER SHIFT · HANDOVER TICKET',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.9,
+                                    color: CgColors.brassGold,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: sheetCtx.tr('關閉交更票根', 'Close ticket'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => Navigator.of(sheetCtx).pop(),
+                                icon: const Icon(Icons.close_rounded, size: 19),
+                              ),
+                            ],
+                          ),
+                          if (scopeLabel != null && scopeLabel.isNotEmpty) ...[
+                            Text(
+                              scopeLabel,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: CgColors.textSecondary,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            children: [
+                              Text(
+                                sheetCtx.tr('有效核銷：${handover.activeCount}',
+                                    'Active: ${handover.activeCount}'),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: CgColors.primary,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              Text(
+                                sheetCtx.tr('已撤銷：${handover.revokedCount}',
+                                    'Reversed: ${handover.revokedCount}'),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: CgColors.editorialInk,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              Text(
+                                sheetCtx.tr('涉及分店：${handover.shopCount}',
+                                    'Shops: ${handover.shopCount}'),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: CgColors.textSecondary,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (handover.topCouponName != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              sheetCtx.tr(
+                                '熱銷優惠券：${handover.topCouponName}（${handover.topCouponCount} 筆）',
+                                'Top coupon: ${handover.topCouponName} (${handover.topCouponCount})',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: CgColors.editorialInk,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                key: const ValueKey('vendor-shift-ticket-copy'),
+                                onPressed: () async {
+                                  final msg = sheetCtx.tr(
+                                    '已複製收銀交更票根',
+                                    'Shift handover slip copied',
+                                  );
+                                  await Clipboard.setData(ClipboardData(
+                                      text: handover.clipboardText));
+                                  HapticFeedback.selectionClick();
+                                  if (!context.mounted) return;
+                                  showCgToast(context, msg);
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: CgColors.editorialInk,
+                                  side: const BorderSide(
+                                      color: Color(0xFFDCC7AA)),
+                                  backgroundColor: Colors.white,
+                                  minimumSize: const Size(0, 42),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: Text(
+                                  sheetCtx.tr('複製交更單', 'Copy shift slip'),
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              FilledButton.icon(
+                                key: const ValueKey(
+                                    'vendor-shift-ticket-whatsapp'),
+                                onPressed: () async {
+                                  final fallbackMsg = sheetCtx.tr(
+                                    '已複製交更單，可直接貼到 WhatsApp 群組。',
+                                    'Shift slip copied for WhatsApp.',
+                                  );
+                                  final waUri = Uri.parse(
+                                    'https://wa.me/?text=${Uri.encodeComponent(handover.clipboardText)}',
+                                  );
+                                  final opened = await launchUrl(
+                                    waUri,
+                                    mode: LaunchMode.externalApplication,
+                                  ).catchError((_) => false);
+                                  if (!opened) {
+                                    await Clipboard.setData(ClipboardData(
+                                        text: handover.clipboardText));
+                                    HapticFeedback.selectionClick();
+                                    if (!context.mounted) return;
+                                    showCgToast(context, fallbackMsg);
+                                  }
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: CgColors.primary,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(0, 42),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(Icons.send_rounded, size: 16),
+                                label: Text(
+                                  sheetCtx.tr('WhatsApp 交更', 'WhatsApp shift'),
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 ShiftHandoverSummary? buildShiftHandoverSummary(
@@ -2644,7 +2858,7 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                     if (!_loading && _error == null && _records.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Builder(builder: (context) {
-                        final en = LanguageScope.of(context).english;
+                        final en = context.tr('zh', 'en') == 'en';
                         final scopeLabel = switch (_range) {
                           (from: final from?, to: final to?) => context.tr(
                               '${_dateLabel(from)} 至 ${_dateLabel(to)}',
@@ -2674,25 +2888,29 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                             border:
                                 Border.all(color: const Color(0xFFF0D9A7)),
                           ),
-                          child: Row(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  context.tr(
-                                    '有效核銷 $activeCount 筆 · 已撤銷 $revokedCount 筆',
-                                    '$activeCount active · $revokedCount reversed',
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF7A4E00),
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures()
-                                    ],
-                                  ),
+                              Text(
+                                context.tr(
+                                  '有效核銷 $activeCount 筆 · 已撤銷 $revokedCount 筆',
+                                  '$activeCount active · $revokedCount reversed',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF7A4E00),
+                                  fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                               ),
-                              if (revokedCount > 0 || _revokedOnly) ...[
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                              if (revokedCount > 0 || _revokedOnly)
                                 InkWell(
                                   key: const ValueKey(
                                       'vendor-filter-revoked-only'),
@@ -2729,8 +2947,32 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                              ],
+                              InkWell(
+                                key: const ValueKey(
+                                    'vendor-preview-shift-ticket'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => showShiftHandoverTicketSheet(
+                                  context,
+                                  handover,
+                                  scopeLabel: scopeLabel,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFC82832),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    context.tr('交更票根', 'Ticket'),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
                               InkWell(
                                 key: const ValueKey(
                                     'vendor-copy-shift-handover'),
@@ -2762,6 +3004,8 @@ class _RedemptionRecordsScreenState extends State<RedemptionRecordsScreen> {
                                     ),
                                   ),
                                 ),
+                              ),
+                                ],
                               ),
                             ],
                           ),
@@ -3046,6 +3290,7 @@ class SubscriptionScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(CgTheme.pageInset),
                 children: [
                   Image.asset('assets/images/ic_program_card.png',
+                      cacheWidth: 960,
                       height: 120,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox()),

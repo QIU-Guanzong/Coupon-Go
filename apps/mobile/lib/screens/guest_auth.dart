@@ -65,6 +65,7 @@ Future<bool> guestLoginPrompt(BuildContext context) async {
                   Positioned(
                       top: -46,
                       child: Image.asset('assets/images/img_cornor_cat.png',
+                          cacheHeight: 180,
                           height: 60)),
                 ]),
           ),
@@ -513,6 +514,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                           child: Image.asset(
                               'assets/images/img_logo_cropped.png',
+                              cacheWidth: 180,
                               fit: BoxFit.contain),
                         ),
                         const SizedBox(height: 12),

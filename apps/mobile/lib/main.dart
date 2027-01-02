@@ -566,6 +566,7 @@ class SplashScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(10),
                     child: Image.asset(
                       'assets/images/img_logo_cropped.png',
+                      cacheWidth: 180,
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const Icon(Icons.pets_rounded,
                           color: CgColors.primary, size: 36),
@@ -1440,6 +1441,7 @@ class _HomeShellState extends State<HomeShell> {
                         ],
                       ),
                       child: Image.asset('assets/images/img_logo_cropped.png',
+                          cacheWidth: 120,
                           fit: BoxFit.contain,
                           errorBuilder: (_, __, ___) => const Icon(
                               Icons.pets_rounded,
@@ -1946,6 +1948,75 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           onPressed: _load, child: Text(context.tr('重試', 'Retry'))),
                     ),
                   ),
+                if (!widget.guest && !_loading && !_hasError)
+                  Builder(builder: (context) {
+                    final now = DateTime.now();
+                    final expiringSaved = _coupons.where((c) {
+                      final d = hongKongDaysLeft(c.validTo, now);
+                      return c.remaining > 0 && d != null && d >= 0 && d <= 7;
+                    }).toList()
+                      ..sort((a, b) => (a.validTo ?? DateTime(2099))
+                          .compareTo(b.validTo ?? DateTime(2099)));
+                    if (expiringSaved.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final first = expiringSaved.first;
+                    final d = hongKongDaysLeft(first.validTo, now) ?? 0;
+                    return Container(
+                      key: const ValueKey('favorites-expiry-alert-strip'),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFAF0),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE7D3AD)),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            context.tr(
+                              '心水優惠快將截止 · ${expiringSaved.length} 張收藏券 7 日內到期（${first.name}，${d == 0 ? '今天截止' : '剩 $d 日'}）',
+                              '${expiringSaved.length} saved deal(s) end within 7 days (${first.name})',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF7D4900),
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          InkWell(
+                            key: const ValueKey('favorites-expiry-open-btn'),
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => widget.onOpenCoupon(first),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                border:
+                                    Border.all(color: const Color(0xFFE2C38E)),
+                              ),
+                              child: Text(
+                                context.tr('立即查看', 'View'),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF7D4900),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                 if (!widget.guest)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
